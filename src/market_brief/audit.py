@@ -7,6 +7,10 @@ and fails when an expected checkpoint has none, so GitHub's existing failure ema
 no collection, model call, publication, replay or recovery. A run that started and failed already emails; its
 receipt still counts here, because the exit code answers only whether the wake happened.
 
+A third verdict (MI-BRIEF-RELIABILITY-01) judges the required data sources from the receipts' own `sources` records: a
+source unavailable or degraded at the last SOURCE_RUN or more consecutive checkpoints fails the audit with its own exit
+code (3), so a successful workflow cannot conceal a source that stays down.
+
 Beside that answer it reports each found checkpoint's stage health (WP-MB-RECOVERY-01): collection, synthesis,
 page, evidence and continuity, read from the receipt payload inside the artifact. The artifact's existence is never
 publication health, and a page counts as published only when its run also concluded `success`; a data-only page
@@ -39,6 +43,11 @@ LOOKBACK_DAYS = 7
 MAX_PAGES = 10
 # A receipt is a few kilobytes; anything far larger is not one.
 MAX_RECEIPT_BYTES = 1_000_000
+# A required source that is unavailable or degraded at this many consecutive latest checkpoints of the session is
+# failing (a day has six to nine checkpoints, so three in a row is no blip). Exit code for that verdict.
+SOURCE_RUN = 3
+SOURCE_FAILURE = 3
+SOURCE_STATUSES = ("AVAILABLE", "DEGRADED", "UNAVAILABLE")
 
 
 def expected_checkpoints(session_date):
@@ -173,6 +182,58 @@ def receipt_health(receipt, details):
             f"continuity {str(continuity).replace('_', ' ')}"), state
 
 
+def source_verdict(session_date, expected, receipts):
+    """`(failing, line)`: the session's required-source verdict from the receipts' own `sources` records.
+
+    `receipts` maps checkpoint -> payload (or None when unreadable). A source is failing when its status is not
+    AVAILABLE at the last SOURCE_RUN or more consecutive checkpoints that reported it; one that failed earlier and is
+    AVAILABLE at its latest report is named as recovered. Only checkpoints that reported the source count: a
+    checkpoint with no receipt payload, no `sources`, a malformed entry or an unknown status is skipped, never counted
+    as available or as down. A flapping source that is never down three reports in a row is not failing. A receipt
+    without `sources` (an older run, a run that collected nothing) reports nothing."""
+    series = {}
+    for checkpoint in expected:
+        sources = (receipts.get(checkpoint) or {}).get("sources")
+        if not isinstance(sources, dict):
+            continue
+        for ident, entry in sources.items():
+            if isinstance(entry, dict) and entry.get("status") in SOURCE_STATUSES:
+                series.setdefault(ident, []).append((checkpoint, entry))
+    if not series:
+        return {}, f"SOURCES / {session_date} / not reported by these receipts"
+    failing, recovered, watch = {}, [], []
+    for ident, entries in sorted(series.items()):
+        run = 0
+        for _, entry in reversed(entries):
+            if entry["status"] == "AVAILABLE":
+                break
+            run += 1
+        latest = entries[-1][1]
+        if run >= SOURCE_RUN:
+            reason = str(latest.get("reason") or "no reason recorded")
+            through = latest.get("observed_through")
+            names = [name for name, _ in entries[-run:]]
+            failing[ident] = (f"{ident} ({latest['status']} at {run} consecutive reporting checkpoints, "
+                              f"{names[0]} to {names[-1]}: {reason}; "
+                              + (f"daily data through {through}" if through else "no daily observation from it") + ")")
+        elif run:
+            watch.append(f"{ident} ({latest['status']} at the last {run} reporting checkpoints, below the "
+                         f"{SOURCE_RUN} that count as failing)")
+        elif any(entry["status"] != "AVAILABLE" for _, entry in entries):
+            recovered.append(ident)
+    parts = []
+    if failing:
+        parts.append("FAILING: " + "; ".join(failing.values()))
+    if recovered:
+        parts.append("recovered: " + ", ".join(recovered) + " (not available earlier in the session, available at "
+                     "the latest checkpoint)")
+    if watch:
+        parts.append("watch: " + "; ".join(watch))
+    if not parts:
+        parts.append(f"all {len(series)} required sources available at the latest checkpoint")
+    return failing, f"SOURCES / {session_date} / " + " · ".join(parts)
+
+
 def list_artifacts(gh_json, repository, session_date):
     """This repository's artifacts, newest first, down to the day before the session. A listing that hits MAX_PAGES
     before reaching that day is incomplete and raises: a partial list would report real receipts as missing."""
@@ -190,8 +251,10 @@ def list_artifacts(gh_json, repository, session_date):
 
 
 def audit(now, gh_json, repository, session_date=None, branch="main", gh_bytes=None):
-    """(exit code, report lines). 0: every expected checkpoint left a receipt, or nothing is due; 1: missing.
-    Line one is that wake verdict; line two is the separate publication verdict (`PUBLICATION / ...`).
+    """(exit code, report lines). 0: every expected checkpoint left a receipt, or nothing is due; 1: missing; 3: every
+    wake was observed but a required source stayed down (a `SOURCE FAILURE /` headline then precedes the wake verdict).
+    A missed wake keeps exit 1 and no headline, whatever the sources did. The wake verdict comes next, then the
+    separate publication verdict (`PUBLICATION / ...`) and the source verdict (`SOURCES / ...`).
 
     The exit code answers only whether each wake happened. Each found checkpoint's line also reports its stage
     health from the receipt payload (`gh_bytes(request)` downloads the artifact; without it the payload is unread)
@@ -213,6 +276,7 @@ def audit(now, gh_json, repository, session_date=None, branch="main", gh_bytes=N
     missing = [checkpoint for checkpoint in expected if checkpoint not in found]
     lines = []
     published, data_only = [], 0
+    payloads = {}
     for checkpoint in expected:
         if checkpoint in found:
             artifact, details = kept[checkpoint]
@@ -223,8 +287,8 @@ def audit(now, gh_json, repository, session_date=None, branch="main", gh_bytes=N
                     archive = gh_bytes([f"repos/{repository}/actions/artifacts/{artifact.get('id')}/zip"])
                 except (ValueError, OSError):
                     archive = None  # an unreadable payload is reported, never a missed wake
-                health, state = receipt_health(receipt_payload(archive, session_date, checkpoint,
-                                                               found[checkpoint]), details)
+                payloads[checkpoint] = receipt_payload(archive, session_date, checkpoint, found[checkpoint])
+                health, state = receipt_health(payloads[checkpoint], details)
             if state is not None:
                 published.append(checkpoint)
             data_only += state == "published_data_only"
@@ -247,11 +311,17 @@ def audit(now, gh_json, repository, session_date=None, branch="main", gh_bytes=N
         publication = (f"PUBLICATION / {session_date} / FAILED OR UNVERIFIED for {len(unverified)} of "
                        f"{len(expected)} checkpoints: {', '.join(unverified)}; {counted}" if unverified else
                        f"PUBLICATION / {session_date} / all {counted}")
+    # Third verdict: the required data sources. A run that publishes while a source stays down is a green workflow,
+    # so the receipts' own source records are judged here, with their own exit code and headline.
+    failing, sources_line = ({}, f"SOURCES / {session_date} / UNVERIFIED: receipt payloads not read") \
+        if gh_bytes is None else source_verdict(session_date, expected, payloads)
+    headline = ([f"SOURCE FAILURE / {session_date} / {len(failing)} required source"
+                 f"{'s' if len(failing) != 1 else ''} failing: {', '.join(failing)}"] if failing else [])
     if missing:
         return 1, [f"MISSED / {session_date} / {len(missing)} of {len(expected)} checkpoints left no receipt from "
-                   "their wake: " + ", ".join(missing), publication, *lines]
-    return 0, [f"AUDIT / {session_date} / all {len(expected)} checkpoints left a receipt (all wakes observed; "
-               "wakes only, not publication)", publication, *lines]
+                   "their wake: " + ", ".join(missing), publication, sources_line, *lines]
+    return (SOURCE_FAILURE if failing else 0), [*headline, f"AUDIT / {session_date} / all {len(expected)} checkpoints "
+               "left a receipt (all wakes observed; wakes only, not publication)", publication, sources_line, *lines]
 
 
 def utc_now():

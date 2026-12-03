@@ -2,7 +2,9 @@ name: Receipt audit
 # Independent missed-wake detection. Every checkpoint run writes a receipt artifact; a wake that never started writes
 # none and fails nothing, so no failure email is sent. This job runs on GitHub's own schedule (not Cloudflare's)
 # after the session's close and fails when a checkpoint the NYSE calendar expected left no receipt, so GitHub's
-# existing failure email reports it. Read-only: no collection, model call, publication, replay or recovery.
+# existing failure email reports it. It also fails (exit code 3) when a required data source stays down across the
+# session's latest checkpoints, which a green run would otherwise hide. Read-only: no collection, model call,
+# publication, replay or recovery.
 
 on:
   schedule:

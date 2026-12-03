@@ -28,6 +28,7 @@ from .actuals import (
     read_release,
     release_rows,
 )
+from .curve import curve_freshness
 from .evidence import ET as EASTERN
 from .evidence import ROOT, ohlc_ranges, read_json, timestamp
 from .issuer import NVIDIA_IR, IssuerError, conference_calls, nvidia_releases
@@ -36,7 +37,9 @@ from .schedule import next_session_date, prior_session_date
 from .stats_can import SCHEDULE as STATCAN_SCHEDULE
 from .stats_can import StatisticsCanadaError, lfs_actual, lfs_schedule
 
-TREASURY = "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml"
+# Treasury's official static archive: one XML file per curve and year, the same Atom/OData fields the retired
+# `pages/xml?data=...&field_tdr_date_value=<year>` query returned (HTTP 404 from 2026-12-01 17:01Z).
+TREASURY = "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rate-archives"
 BLS = "https://www.bls.gov/schedule/news_release/bls.ics"
 # BEA's release-schedule subscription file: the one URL ever requested on BEA, for the dates of its releases only.
 BEA = "https://www.bea.gov/news/schedule/ics/online-calendar-subscription.ics"
@@ -152,13 +155,56 @@ def xml_root(text):
 
 
 def treasury_url(year):
-    return f"{TREASURY}?data=daily_treasury_yield_curve&field_tdr_date_value={year}"
+    return f"{TREASURY}/par-yield-curve-rates-{year}.xml"
 
 
 def treasury_real_url(year):
     """Treasury's official daily real (TIPS) par curve: the same host and feed family, fields `TC_<n>YEAR`, 5 to
     30 years (there is no 2-year real yield)."""
-    return f"{TREASURY}?data=daily_treasury_real_yield_curve&field_tdr_date_value={year}"
+    return f"{TREASURY}/par-real-yield-curve-rates-{year}.xml"
+
+
+EMPTY_FEED = '<feed xmlns="http://www.w3.org/2005/Atom"/>'
+NOMINAL_REQUIRED = {f"{term}Y": f"BC_{term}YEAR" for term in (2, 5, 10, 30)}
+REAL_REQUIRED = {f"{term}Y": f"TC_{term}YEAR" for term in (5, 10, 30)}
+
+
+JANUARY_GRACE_DAYS = 10
+
+
+def treasury_year_text(fetcher, build, year, deadline, now):
+    """`(text, note)`: the current year's file. Treasury publishes a year's file with its first observation, so during
+    the first JANUARY_GRACE_DAYS days of January (ET) a 404 for this year's file is a year with no entries yet: the
+    previous year supplies the level and `note` says so. A 404 at any other time is a failure and stays one (it is
+    exactly how the retired endpoint failed), so a file that never appears surfaces as HTTP 404 after that."""
+    try:
+        return fetcher(build(year), deadline), ""
+    except SourceError as exc:
+        today = now.astimezone(EASTERN)
+        if str(exc) == "HTTP 404" and today.year == year and today.month == 1 and today.day <= JANUARY_GRACE_DAYS:
+            return EMPTY_FEED, f"this year's file is not published yet (HTTP 404), so the level is from {year - 1}"
+        raise
+
+
+def treasury_health(entries, required, now):
+    """Plain-words problems with a collected feed: each required maturity its latest entry lacks, and a curve older
+    than `curve.STALE_AFTER_DAYS` (the page's own staleness rule, so a holiday never reads as a fault). A problem
+    degrades the source; nothing is filled or inferred."""
+    if not entries:
+        return []
+    day, fields = max(dict(entries).items())
+    problems = []
+    missing = [tenor for tenor, field in required.items() if not (fields.get(field) or "").strip()]
+    if missing:
+        problems.append(f"latest entry {day} lacks {', '.join(missing)}")
+    try:
+        freshness = curve_freshness(date.fromisoformat(day), now.astimezone(EASTERN).date())
+    except ValueError:
+        problems.append(f"latest entry date {day} is unreadable")
+        return problems
+    if freshness["status"] == "stale":
+        problems.append(f"latest observation {day} is stale ({freshness['age_days']} days old)")
+    return problems
 
 
 def treasury_entries(text, now):
@@ -1123,7 +1169,7 @@ def collect_live(now, include_cuttingboard=False, fetcher=fetch):
                                      "UNAVAILABLE", "switched off in config/sources.json"))
     for ident, name, kind, url, request_url in jobs:
         record = source(ident, name, kind, url, now)
-        fallback, merged = "", False
+        fallback, merged, year_note = "", False, ""
         try:
             if ident == "bls":
                 sources, events, rows = bls_collection(now, deadline, fetcher)
@@ -1135,7 +1181,11 @@ def collect_live(now, include_cuttingboard=False, fetcher=fetch):
                 raw["events"].extend(events)
                 raw["observations"].extend(rows)
                 continue
-            body = fetcher(request_url, deadline)
+            if ident in ("treasury", "treasury-real"):
+                build = treasury_url if ident == "treasury" else treasury_real_url
+                body, year_note = treasury_year_text(fetcher, build, year, deadline, now)
+            else:
+                body = fetcher(request_url, deadline)
             if ident in ("treasury", "treasury-real"):
                 entries = treasury_entries(body, now)
                 if len(entries) < 2:
@@ -1157,12 +1207,19 @@ def collect_live(now, include_cuttingboard=False, fetcher=fetch):
             retrieved = datetime.now(timezone.utc)
             record["retrieved_at"] = retrieved.isoformat()
             if ident == "treasury":
+                if fallback and not entries:
+                    raise SourceError("; ".join(["no prior daily yield observation", year_note, fallback]
+                                                if year_note else ["no prior daily yield observation", fallback]))
                 raw["observations"].extend(yield_rows(entries, retrieved))
                 raw["rates_history"]["treasury"] = dict(source_id="treasury", retrieved_at=retrieved.isoformat(),
                     series=treasury_series(entries, NOMINAL_FIELDS, NOMINAL_KEEP), note=history_note)
+                if fallback:
+                    # The level stands; the missing change is reported, never silently dropped.
+                    record.update(status="DEGRADED", reason=f"{fallback}, so no daily yield change")
             elif ident == "treasury-real":
                 if fallback and not entries:
-                    raise SourceError(f"no prior daily real yield observation; {fallback}")
+                    raise SourceError("; ".join(["no prior daily real yield observation", year_note, fallback]
+                                                if year_note else ["no prior daily real yield observation", fallback]))
                 raw["observations"].extend(real_yield_rows(entries, retrieved))
                 raw["rates_history"]["treasury-real"] = dict(
                     source_id="treasury-real", retrieved_at=retrieved.isoformat(),
@@ -1170,6 +1227,14 @@ def collect_live(now, include_cuttingboard=False, fetcher=fetch):
                 if fallback:
                     # The level stands; the missing change is reported, never silently dropped.
                     record.update(status="DEGRADED", reason=f"{fallback}, so no daily real yield change")
+            if year_note and not record["reason"]:
+                record["reason"] = year_note  # informational: the source stays available, the diagnosis is on record
+            if ident in ("treasury", "treasury-real"):
+                # Any required maturity the latest entry lacks, or staleness it carries: the source's own health, so a
+                # fetched-but-useless file is never recorded as plainly available.
+                problems = treasury_health(entries, NOMINAL_REQUIRED if ident == "treasury" else REAL_REQUIRED, now)
+                if problems:
+                    record.update(status="DEGRADED", reason="; ".join(filter(None, [record["reason"], *problems])))
             else:
                 raw["context_items"].extend(fed_context(body, now))
         except (SourceError, ValueError, ET.ParseError, UnicodeError, OverflowError) as exc:

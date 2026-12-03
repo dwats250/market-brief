@@ -38,7 +38,7 @@ from .continuity import (
 from .evidence import ROOT, USABLE, digest, finalize_coverage, normalize_packet, read_json, timestamp
 from .memory import MEMORY_FILE, eligible, session_memory
 from .metrics import annotate_magnitude, derive
-from .receipts import build_receipt, write_receipt
+from .receipts import build_receipt, source_health, write_receipt
 from .render import render
 from .schedule import (
     CHECKPOINTS,
@@ -552,8 +552,8 @@ def run(args):
                     meaningful_premarket=packet["run"]["session"]["meaningful_premarket"],
                     checkpoint=checkpoint, kind=kind, actual_started_at=started.isoformat(),
                     scheduled_checkpoint_at=checkpoint_data["scheduled_at"],
-                    coverage=packet["coverage"]["status"], evidence_hash=evidence_hash,
-                    context_schema=context["schema_version"] if context else None,
+                    coverage=packet["coverage"]["status"], sources=source_health(packet),
+                    evidence_hash=evidence_hash, context_schema=context["schema_version"] if context else None,
                     context_hash=digest(context) if context else None,
                     validation="NOT_RUN", model_route="none", synthesis=dict(kind=kind, calls=0),
                     experiment=experiment, commissioning=commissioning,
@@ -777,7 +777,8 @@ def _gh_bytes(args, runner=subprocess.run):
 
 
 def audit_receipts(args, runner=subprocess.run):
-    """Fail (exit 1) when a checkpoint the calendar expected left no receipt; read-only. See audit.py."""
+    """Fail (exit 1) when a checkpoint the calendar expected left no receipt, and (exit 3) when a required data source
+    stayed down across the session's latest checkpoints; read-only. See audit.py."""
     repository = args.repository or os.environ.get("GITHUB_REPOSITORY")
     if not repository:
         raise ValueError("repository not configured")

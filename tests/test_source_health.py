@@ -46,8 +46,9 @@ def record(ident, status="AVAILABLE", reason=""):
     return dict(id=ident, status=status, reason=reason)
 
 
-def test_required_sources_are_the_daily_data_the_page_depends_on():
-    assert set(REQUIRED_SOURCES) == {"treasury", "treasury-real", "nyfed-sofr", "nyfed-effr", "bls", "bea", "fed"}
+def test_required_sources_are_the_data_the_page_depends_on():
+    assert set(REQUIRED_SOURCES) == {"treasury", "treasury-real", "nyfed-sofr", "nyfed-effr", "bls", "bea", "fed",
+                                     "alpaca-daily", "alpaca-iex"}
 
 
 def test_source_health_records_status_reason_and_the_date_the_data_runs_through():
@@ -221,3 +222,31 @@ def test_a_missed_wake_prints_no_source_headline():
     artifacts = [a for a in artifacts if "HOURLY_1300" not in a["name"]]
     code, lines = audit.audit(EVENING, FakeGitHub(artifacts), REPO, gh_bytes=Payloads(archives))
     assert code == 1 and not any(text.startswith("SOURCE FAILURE") for text in lines)
+
+
+# --- INC-MB-01: the two Alpaca price feeds are required ----------------------------------------------------------
+
+REFUSED = dict(status="UNAVAILABLE", reason="Alpaca HTTP 401", observed_through=None)
+NO_TRADE_YET = dict(status="DEGRADED", observed_through=None,
+                    reason="no current print for 10 of 22 symbols \u2014 XLK, XLF (no IEX trade yet this session)")
+
+
+def test_a_refused_price_credential_for_three_checkpoints_fails_the_audit_naming_the_feed():
+    """The 2026-12-04 shape: both feeds read `Alpaca HTTP 401` at every checkpoint of the session."""
+    refused = dict(**{"alpaca-daily": REFUSED, "alpaca-iex": REFUSED})
+    code, lines = audited({checkpoint: refused for checkpoint in audit.CHECKPOINTS[3:]})
+    assert code == 3 and lines[0].startswith(f"SOURCE FAILURE / {MON} / 2 required sources failing")
+    sources = next(t for t in lines if t.startswith("SOURCES /"))
+    assert "alpaca-iex (UNAVAILABLE at 6 consecutive reporting checkpoints" in sources
+    assert "alpaca-daily (UNAVAILABLE at 6 consecutive reporting checkpoints" in sources
+    assert "Alpaca HTTP 401" in sources
+
+
+def test_the_routine_premarket_reading_of_the_iex_feed_never_fails_the_audit():
+    """In the published history since 2026-11-01 `alpaca-iex` reads DEGRADED at PREMARKET on about one session in ten
+    ("no IEX trade yet this session") and AVAILABLE at every later checkpoint: one reading, never three in a row."""
+    quiet = {"alpaca-iex": NO_TRADE_YET}
+    up = {"alpaca-iex": dict(status="AVAILABLE", reason="", observed_through=None)}
+    code, lines = audited({c: (quiet if c == "PREMARKET" else up) for c in audit.CHECKPOINTS})
+    assert code == 0 and lines[0].startswith("AUDIT /")
+

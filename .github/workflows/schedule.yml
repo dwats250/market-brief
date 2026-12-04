@@ -176,6 +176,19 @@ jobs:
       - name: Full Alpaca coverage probe
         if: github.event_name == 'workflow_dispatch' && inputs.cloudflare_wakeup != true && steps.checkpoint.outputs.run == 'true'
         run: python -m market_brief alpaca-probe --full
+      - name: Alpaca credential check
+        # INC-MB-01: a refused price credential (HTTP 401/403) is named in the log and as an annotation before the
+        # checkpoint runs, and the last step of this job ends the run red for it. This step itself never fails and
+        # never blocks the checkpoint (the page and its policy are unchanged; the continuity upload still inherits
+        # success() from the steps before it), and any other probe failure (timeout, 5xx) is not an alarm. Manual
+        # dispatches already run the probe steps above, which fail on their own.
+        id: alpaca_auth
+        if: steps.checkpoint.outputs.run == 'true' && inputs.experiment != true && inputs.commissioning != true && (github.event_name != 'workflow_dispatch' || inputs.cloudflare_wakeup == true)
+        timeout-minutes: 2
+        run: |
+          rc=0
+          python -m market_brief alpaca-probe > /dev/null || rc=$?
+          if [ "$rc" -eq 3 ]; then echo "refused=true" >> "$GITHUB_OUTPUT"; fi
       - name: Collect, synthesize, validate, and render manually
         id: manual
         if: github.event_name == 'workflow_dispatch' && inputs.cloudflare_wakeup != true && steps.checkpoint.outputs.run == 'true'
@@ -302,6 +315,14 @@ jobs:
         if: steps.deployment.outcome == 'failure'
         id: deployment_retry
         uses: actions/deploy-pages@v4
+      - name: End the run red for a refused price credential
+        # After every step that can publish, before the always() archive, attempt record and receipt, so none of them
+        # is touched and the page it published stands. Without this a synthesis checkpoint publishes "no print" and
+        # ends green, so GitHub's failure email is never sent.
+        if: always() && steps.alpaca_auth.outputs.refused == 'true'
+        run: |
+          echo "::error title=Market Brief price credential refused::Alpaca refused APCA_API_KEY_ID / APCA_API_SECRET_KEY. See the Alpaca credential check step for the fix."
+          exit 1
       - name: Archive this run's evidence, context, narrative, and metadata
         # Outside the Pages payload and Git history; thirty-day retention, not a historical store. Diagnostic only,
         # so it comes after the continuity upload and publication, where its own failure can gate neither, and runs

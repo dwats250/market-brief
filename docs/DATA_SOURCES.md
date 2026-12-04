@@ -84,6 +84,10 @@ unavailable. Optional failures are visible and do not invite invented facts.
   `.../par-real-yield-curve-rates-<year>.xml`. During the first ten days of January (New York time) a 404 for the new year's file
   means no entry yet: the previous year supplies the level and the source reason says so. A 404 at any other time is
   a failure and stays visible.
+- **Alpaca credential:** `APCA_API_KEY_ID` and `APCA_API_SECRET_KEY` repository secrets. HTTP 401 means the pair is
+  refused; replace both and re-check without spending or publishing by dispatching *Scheduled Market Brief* with
+  checkpoint `HOURLY_1400` and *experiment* on (a refresh checkpoint: no model call; experiments never publish), then read
+  the two Alpaca probe steps. Both Alpaca sources are required sources of the receipt audit.
 - **[S5] FRED:** observations require a registered API key. Its "real-time
   periods" concern information vintages/revisions, not tick freshness. Series
   usage rights must still be checked individually.

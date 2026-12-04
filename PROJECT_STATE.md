@@ -340,6 +340,17 @@ fails with exit code 3 and a `SOURCE FAILURE` headline when one is unavailable o
 consecutive checkpoints of the session, so a green workflow cannot hide a source that stays down. Overnight funding
 (NY Fed SOFR and EFFR) is untouched and is one of the required sources.
 
+**Price-feed authentication (2026-12-04, INC-MB-01).** Alpaca answered HTTP 401 from 14:01Z: eight of twelve runs failed
+with a generic message and the one synthesis checkpoint published "no print" and ended green. The repository secrets
+were replaced (not a code change). `alpaca-daily` and `alpaca-iex` are now required sources, so a price outage that
+persists for three checkpoints fails the receipt audit like any other required source (a single PREMARKET "no IEX trade
+yet this session" reading of `alpaca-iex` is routine, about one session in ten, and never three in a row). Every
+production checkpoint also runs `alpaca-probe` first: an HTTP 401/403 prints one `ALARM / alpaca_authentication` line and a
+GitHub annotation naming the two secrets and the free re-check, and the run ends red after publication so GitHub's
+failure email is sent even when a page was published. Any other probe failure is not an alarm. Not changed: the page's
+policy on a price outage, the schedule, the paid-synthesis gate (a synthesis checkpoint still pays for an analysis when
+prices are refused).
+
 ## Direction after v0.1
 
 v0.1 freezes after merge except for defects found in live use. Future work favors reduction, clarity,

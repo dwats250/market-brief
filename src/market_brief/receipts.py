@@ -22,11 +22,14 @@ STEPS = ("resolve", "restore", "pipeline", "continuity", "publish", "current",
 # workflow run's own conclusion to be success before it counts one as published.
 PAGE_CLASSES = {"published": "published", "published_degraded": "published",
                 "published_data_only": "published_data_only"}
-# The daily data sources the page depends on whose failure does not fail the run: an outage is recorded in the receipt
-# (`source_health`) and judged by the receipt audit, so a green workflow cannot conceal one that stays down. Alpaca
-# prices are not listed: a refusal on stale prints already fails the run. Optional feeds (NVIDIA, Cuttingboard) and the
+# The data sources the page depends on whose failure does not always fail the run: an outage is recorded in the receipt
+# (`source_health`) and judged by the receipt audit, so a green workflow cannot conceal one that stays down. The two
+# Alpaca price feeds are listed because a synthesis checkpoint publishes a page that declares "no print" and ends green
+# (INC-MB-01, 2026-12-04: HTTP 401 from 14:01Z, one such page at 15:01Z). Their DEGRADED reading at PREMARKET ("no IEX
+# trade yet this session") is routine and is never three in a row. Optional feeds (NVIDIA, Cuttingboard) and the
 # deliberately unautomated Fed calendar are not required.
-REQUIRED_SOURCES = ("treasury", "treasury-real", "nyfed-sofr", "nyfed-effr", "bls", "bea", "fed")
+REQUIRED_SOURCES = ("treasury", "treasury-real", "nyfed-sofr", "nyfed-effr", "bls", "bea", "fed",
+                    "alpaca-daily", "alpaca-iex")
 REASON_LIMIT = 160
 # GitHub step outcomes; an absent step (never reached, or not in this run's path) reads as "" and is unknown.
 OUTCOMES = {"success", "failure", "cancelled", "skipped"}

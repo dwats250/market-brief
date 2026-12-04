@@ -7,6 +7,9 @@ annotation that name the two secrets and the non-spending way to prove the fix, 
 before every production checkpoint, never blocks the checkpoint on it, and ends the run red afterwards.
 """
 
+import os
+import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -87,14 +90,53 @@ def step(name):
 def test_the_credential_check_runs_before_collection_and_never_blocks_it():
     check = step("Alpaca credential check")
     assert "id: alpaca_auth" in check and "continue-on-error" not in check.replace("# ", "")  # never quiet, never fails
-    assert "python -m market_brief alpaca-probe" in check and "-eq 3" in check  # only a refusal is an alarm
+    assert "alpaca-probe" in check and "-eq 3" in check  # only a refusal is an alarm
     assert "exit 1" not in check and 'refused=true" >> "$GITHUB_OUTPUT"' in check
+    assert "/dev/null" not in check  # the alarm and its annotation are on stdout: they must reach the log
     assert "inputs.experiment != true" in check and "inputs.commissioning != true" in check
     assert "github.event_name != 'workflow_dispatch' || inputs.cloudflare_wakeup == true" in check
     for later in ("Collect, synthesize, validate, and render manually",
                   "Collect, synthesize, validate, and render from Cloudflare wake-up",
                   "Collect, synthesize, validate, and render on GitHub schedule"):
         assert WORKFLOW.index(check) < WORKFLOW.index(f"      - name: {later}\n")
+
+
+def run_check_step(tmp_path, probe, limit="1"):
+    """Execute the credential check step's own shell script, as GitHub does (`bash -e`), with a fake `python` that
+    behaves as `probe` says. Returns (exit status, stdout, GITHUB_OUTPUT text, seconds)."""
+    import time
+    script = re.search(r"\n        run: \|\n((?:          .*\n|\n)+)", step("Alpaca credential check") + "\n").group(1)
+    script = "\n".join(line[10:] for line in script.splitlines()).replace(
+        "timeout --kill-after=5 60", f"timeout --kill-after=1 {limit}")
+    (tmp_path / "bin").mkdir()
+    fake = tmp_path / "bin" / "python"
+    fake.write_text("#!/bin/bash\n" + probe + "\n")
+    fake.chmod(0o755)
+    output = tmp_path / "out"
+    output.write_text("")
+    env = dict(os.environ, PATH=f"{tmp_path / 'bin'}:{os.environ['PATH']}", GITHUB_OUTPUT=str(output))
+    began = time.monotonic()
+    done = subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True, text=True, timeout=30)
+    return done.returncode, done.stdout, output.read_text(), time.monotonic() - began
+
+
+def test_the_step_logs_a_refusal_records_it_and_still_ends_green(tmp_path):
+    status, out, recorded, _ = run_check_step(
+        tmp_path, 'echo "ALARM / alpaca_authentication / replace the secrets"; echo "::error title=x::y"; exit 3')
+    assert status == 0 and recorded == "refused=true\n"
+    assert "ALARM / alpaca_authentication" in out and "::error title=x::y" in out
+
+
+@pytest.mark.parametrize("probe", ["exit 0", "echo '{\"authenticated\": true}'; exit 0", "exit 1", "exit 2",
+                                   "kill -9 $$"])
+def test_any_other_probe_outcome_is_not_an_alarm_and_the_step_still_ends_green(tmp_path, probe):
+    status, _, recorded, _ = run_check_step(tmp_path, probe)
+    assert status == 0 and recorded == ""
+
+
+def test_a_hung_probe_is_killed_and_the_step_still_ends_green(tmp_path):
+    status, _, recorded, seconds = run_check_step(tmp_path, "sleep 600", limit="1")
+    assert status == 0 and recorded == "" and seconds < 15
 
 
 def test_the_run_ends_red_after_every_publication_step_and_before_the_always_accounting_steps():

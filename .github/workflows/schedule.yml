@@ -184,10 +184,13 @@ jobs:
         # dispatches already run the probe steps above, which fail on their own.
         id: alpaca_auth
         if: steps.checkpoint.outputs.run == 'true' && inputs.experiment != true && inputs.commissioning != true && (github.event_name != 'workflow_dispatch' || inputs.cloudflare_wakeup == true)
-        timeout-minutes: 2
+        timeout-minutes: 3
         run: |
+          # The probe's own 45 s deadline does not bound a slowly arriving response: kill it well inside the step's
+          # limit, so a hung probe is a non-alarm that ends this step green and never skips collection. Its stdout is
+          # the log: the ALARM line and the annotation on a refusal, a status summary otherwise (no credential value).
           rc=0
-          python -m market_brief alpaca-probe > /dev/null || rc=$?
+          timeout --kill-after=5 60 python -m market_brief alpaca-probe || rc=$?
           if [ "$rc" -eq 3 ]; then echo "refused=true" >> "$GITHUB_OUTPUT"; fi
       - name: Collect, synthesize, validate, and render manually
         id: manual

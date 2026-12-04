@@ -331,6 +331,26 @@ near-close prints; an extended-hours-only print means no session print, no page,
 continuity the next morning, which is the honest outcome). Then decide on the watch-resolution question the
 deterministic close leaves open: the opening-structure watches are judged only by the next premarket.
 
+**Treasury endpoint and source health (2026-12-03, MI-BRIEF-RELIABILITY-01).** Treasury retired its `pages/xml` query
+endpoint (HTTP 404 from 2026-12-01 17:01Z; every later page read "the official curve is unavailable", with green
+workflows). The collector now reads Treasury's static archive files for the nominal and real par curves; the parser and
+rows are unchanged. A feed that is fetched but stale (more than five days) or lacks a required maturity degrades its
+source. Each receipt now records the required sources' status (`receipts.REQUIRED_SOURCES`), and the receipt audit
+fails with exit code 3 and a `SOURCE FAILURE` headline when one is unavailable or degraded at the last three or more
+consecutive checkpoints of the session, so a green workflow cannot hide a source that stays down. Overnight funding
+(NY Fed SOFR and EFFR) is untouched and is one of the required sources.
+
+**Price-feed authentication (2026-12-04, INC-MB-01).** Alpaca answered HTTP 401 from 14:01Z: eight of twelve runs failed
+with a generic message and the one synthesis checkpoint published "no print" and ended green. The repository secrets
+were replaced (not a code change). `alpaca-daily` and `alpaca-iex` are now required sources, so a price outage that
+persists for three checkpoints fails the receipt audit like any other required source (a single PREMARKET "no IEX trade
+yet this session" reading of `alpaca-iex` is routine, about one session in ten, and never three in a row). Every
+production checkpoint also runs `alpaca-probe` first: an HTTP 401/403 prints one `ALARM / alpaca_authentication` line and a
+GitHub annotation naming the two secrets and the free re-check, and the run ends red after publication so GitHub's
+failure email is sent even when a page was published. Any other probe failure is not an alarm. Not changed: the page's
+policy on a price outage, the schedule, the paid-synthesis gate (a synthesis checkpoint still pays for an analysis when
+prices are refused).
+
 ## Direction after v0.1
 
 v0.1 freezes after merge except for defects found in live use. Future work favors reduction, clarity,

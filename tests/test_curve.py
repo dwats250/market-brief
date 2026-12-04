@@ -6,6 +6,7 @@ October entries are synthetic: they stand in for a week that has not happened ye
 bond-market holiday on Monday, October 12, 2026.
 """
 
+import re
 from datetime import date, datetime, timezone
 
 import pytest
@@ -58,6 +59,11 @@ def by_id(rows):
     return {row["id"]: row for row in rows}
 
 
+def year_of(url):
+    """The year in one of Treasury's static archive file names (`par-yield-curve-rates-2026.xml`)."""
+    return int(re.search(r"-(\d{4})\.xml$", url).group(1))
+
+
 def collected(now, texts):
     """Run the live collector against canned Treasury feeds keyed by requested year; other sources fail."""
     calls = []
@@ -65,15 +71,15 @@ def collected(now, texts):
     def fetcher(url, deadline):
         calls.append(url)
         if url.startswith(TREASURY):
-            year = int(url.rsplit("=", 1)[1])
+            year = year_of(url)
             # The real curve (W43 S3a) is served only when a test supplies it as ("real", year).
-            key = ("real", year) if "daily_treasury_real_yield_curve" in url else year
+            key = ("real", year) if "par-real-yield-curve" in url else year
             if key not in texts:
                 raise SourceError("HTTP 404")
             return texts[key]
         raise SourceError("offline")
     raw = collect_live(now, fetcher=fetcher)
-    return raw, [url for url in calls if url.startswith(TREASURY) and "daily_treasury_real_yield_curve" not in url]
+    return raw, [url for url in calls if url.startswith(TREASURY) and "par-real-yield-curve" not in url]
 
 
 def rates_packet(now, rows, events=(), context_items=(), checkpoint="PREMARKET", thresholds=None):
@@ -136,7 +142,7 @@ def test_first_session_of_the_year_takes_december_as_the_level():
     now = utc("2026-01-02T14:00:00+00:00")  # Friday, January 2, 2026: the year's first session, before its curve
     raw, calls = collected(now, {2026: (FIXTURES / "treasury.2026-01.xml").read_text(),
                                  2025: (FIXTURES / "treasury.2025-12.xml").read_text()})
-    assert [url.rsplit("=", 1)[1] for url in calls] == ["2026", "2025"]
+    assert [year_of(url) for url in calls] == [2026, 2025]
     rows = by_id(raw["observations"])
     assert rows["treasury-10y"]["observed_at"] == "2025-12-31" and rows["treasury-10y"]["value"] == 4.18
     assert rows["treasury-10y-change"]["value"] == 4 and rows["treasury-10y-change"]["baseline"] == \
@@ -149,7 +155,7 @@ def test_second_session_measures_the_change_against_december():
     now = utc("2026-01-05T14:00:00+00:00")  # Monday, January 5: one entry this year (January 2)
     raw, calls = collected(now, {2026: (FIXTURES / "treasury.2026-01.xml").read_text(),
                                  2025: (FIXTURES / "treasury.2025-12.xml").read_text()})
-    assert [url.rsplit("=", 1)[1] for url in calls] == ["2026", "2025"]
+    assert [year_of(url) for url in calls] == [2026, 2025]
     rows = by_id(raw["observations"])
     assert rows["treasury-2y"]["observed_at"] == "2026-01-02" and rows["treasury-2y"]["value"] == 3.47
     assert rows["treasury-2y-change"]["baseline"] == "daily observation 2025-12-31"
@@ -162,7 +168,7 @@ def test_third_session_needs_no_previous_year():
     raw, calls = collected(now, {2026: (FIXTURES / "treasury.2026-01.xml").read_text()})
     # The level and its change need no previous year; the rates history asks for it once, and its failure (here a
     # 404) costs only the history's depth, never the curve.
-    assert [url.rsplit("=", 1)[1] for url in calls] == ["2026", "2025"]
+    assert [year_of(url) for url in calls] == [2026, 2025]
     assert "history is shorter" in raw["rates_history"]["treasury"]["note"]
     rows = by_id(raw["observations"])
     assert rows["treasury-10y"]["observed_at"] == "2026-01-05"
@@ -200,7 +206,9 @@ def test_previous_year_failure_keeps_what_this_year_supplied():
     rows = by_id(raw["observations"])
     assert rows["treasury-10y"]["observed_at"] == "2026-01-02"
     assert not any(ident.endswith("-change") for ident in rows)  # no prior entry, no change
-    assert raw["sources"][0]["status"] == "AVAILABLE"
+    # The level stands but its missing change is reported, as the real curve already did (MI-BRIEF-RELIABILITY-01).
+    assert raw["sources"][0]["status"] == "DEGRADED"
+    assert raw["sources"][0]["reason"] == "previous year's feed failed (HTTP 404), so no daily yield change"
     # With nothing before today in either feed, the source is unavailable, as before.
     raw, _ = collected(utc("2026-01-02T14:00:00+00:00"), {2026: (FIXTURES / "treasury.2026-01.xml").read_text()})
     assert raw["sources"][0]["status"] == "UNAVAILABLE" and not raw["observations"]

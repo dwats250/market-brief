@@ -22,6 +22,15 @@ STEPS = ("resolve", "restore", "pipeline", "continuity", "publish", "current",
 # workflow run's own conclusion to be success before it counts one as published.
 PAGE_CLASSES = {"published": "published", "published_degraded": "published",
                 "published_data_only": "published_data_only"}
+# The data sources the page depends on whose failure does not always fail the run: an outage is recorded in the receipt
+# (`source_health`) and judged by the receipt audit, so a green workflow cannot conceal one that stays down. The two
+# Alpaca price feeds are listed because a synthesis checkpoint publishes a page that declares "no print" and ends green
+# (INC-MB-01, 2026-12-04: HTTP 401 from 14:01Z, one such page at 15:01Z). Their DEGRADED reading at PREMARKET ("no IEX
+# trade yet this session") is routine and is never three in a row. Optional feeds (NVIDIA, Cuttingboard) and the
+# deliberately unautomated Fed calendar are not required.
+REQUIRED_SOURCES = ("treasury", "treasury-real", "nyfed-sofr", "nyfed-effr", "bls", "bea", "fed",
+                    "alpaca-daily", "alpaca-iex")
+REASON_LIMIT = 160
 # GitHub step outcomes; an absent step (never reached, or not in this run's path) reads as "" and is unknown.
 OUTCOMES = {"success", "failure", "cancelled", "skipped"}
 
@@ -115,6 +124,25 @@ def stage_health(outcomes, metadata, outcome, bundle=False):
                 "synthesis")
 
 
+def source_health(packet):
+    """Each required source's status for the receipt: `{id: {status, reason, observed_through}}`, from the run's own
+    packet. `observed_through` is the latest daily observation date the source supplied (None when it supplied none).
+    A source switched off in config is not a failure and is left out; so is every source not required."""
+    through = {}
+    for row in packet.get("observations") or []:
+        ident, day = row.get("source_id"), row.get("observed_at")
+        if ident in REQUIRED_SOURCES and row.get("frequency") == "daily" and isinstance(day, str):
+            through[ident] = max(through.get(ident, day), day)
+    result = {}
+    for record in packet.get("sources") or []:
+        ident, reason = record.get("id"), str(record.get("reason") or "")
+        if ident not in REQUIRED_SOURCES or reason.startswith("switched off"):
+            continue
+        result[ident] = dict(status=record.get("status"), reason=reason[:REASON_LIMIT],
+                             observed_through=through.get(ident))
+    return result
+
+
 def build_receipt(environment, root, now):
     """The receipt for this run from its environment (`RECEIPT_*` step outcomes, the checkpoint, the run identity)."""
     checkpoint = environment.get("RECEIPT_CHECKPOINT", "")
@@ -148,7 +176,7 @@ def build_receipt(environment, root, now):
         outcome=outcome,
         validation=(metadata or {}).get("validation"), publication=(metadata or {}).get("publication"),
         error=(metadata or {}).get("error"),
-        coverage=(metadata or {}).get("coverage"), synthesis=synthesis,
+        coverage=(metadata or {}).get("coverage"), sources=(metadata or {}).get("sources"), synthesis=synthesis,
         degraded_from=(metadata or {}).get("degraded_from"),
         publish_sha=environment.get("RECEIPT_PUBLISH_SHA") or None,
         # Deployed is GitHub's word; delivery is the reader's page, verified separately (S1b).

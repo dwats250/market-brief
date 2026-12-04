@@ -13,7 +13,7 @@ from pathlib import Path
 
 from . import __version__, glance
 from . import audit as receipt_audit
-from .collect import ALPACA_UNIVERSE, alpaca_probe, collect_live, cuttingboard_record
+from .collect import ALPACA_UNIVERSE, SourceError, alpaca_probe, collect_live, cuttingboard_record
 from .context import analyst_context, edition_profile
 from .continuity import (
     ARTIFACT_NAME,
@@ -38,7 +38,7 @@ from .continuity import (
 from .evidence import ROOT, USABLE, digest, finalize_coverage, normalize_packet, read_json, timestamp
 from .memory import MEMORY_FILE, eligible, session_memory
 from .metrics import annotate_magnitude, derive
-from .receipts import build_receipt, write_receipt
+from .receipts import build_receipt, source_health, write_receipt
 from .render import render
 from .schedule import (
     CHECKPOINTS,
@@ -552,8 +552,8 @@ def run(args):
                     meaningful_premarket=packet["run"]["session"]["meaningful_premarket"],
                     checkpoint=checkpoint, kind=kind, actual_started_at=started.isoformat(),
                     scheduled_checkpoint_at=checkpoint_data["scheduled_at"],
-                    coverage=packet["coverage"]["status"], evidence_hash=evidence_hash,
-                    context_schema=context["schema_version"] if context else None,
+                    coverage=packet["coverage"]["status"], sources=source_health(packet),
+                    evidence_hash=evidence_hash, context_schema=context["schema_version"] if context else None,
                     context_hash=digest(context) if context else None,
                     validation="NOT_RUN", model_route="none", synthesis=dict(kind=kind, calls=0),
                     experiment=experiment, commissioning=commissioning,
@@ -777,7 +777,8 @@ def _gh_bytes(args, runner=subprocess.run):
 
 
 def audit_receipts(args, runner=subprocess.run):
-    """Fail (exit 1) when a checkpoint the calendar expected left no receipt; read-only. See audit.py."""
+    """Fail (exit 1) when a checkpoint the calendar expected left no receipt, and (exit 3) when a required data source
+    stayed down across the session's latest checkpoints; read-only. See audit.py."""
     repository = args.repository or os.environ.get("GITHUB_REPOSITORY")
     if not repository:
         raise ValueError("repository not configured")
@@ -917,6 +918,35 @@ def scheduled(args):
     return result
 
 
+# INC-MB-01 (2026-12-04): Alpaca refused the repository credential (HTTP 401) from 14:01Z; every refresh failed with a
+# generic message and the one synthesis checkpoint published "no print" and ended green, so nothing named the cause.
+# The probe now says what to replace and how to re-check it, as a log line and a GitHub annotation, and exits 3.
+# Same line and annotation shape as the other operational alarms, so one grep finds them all.
+ALPACA_REFUSED = {"Alpaca HTTP 401": "refused the credential (HTTP 401)",
+                  "Alpaca HTTP 403": "refused the request (HTTP 403, the key is not entitled to the IEX feed)"}
+ALPACA_ALARM = dict(kind="alpaca_authentication", title="price credential refused")
+
+
+def announce(alarm):
+    """One greppable line, and a GitHub annotation when running in Actions."""
+    print(f"ALARM / {alarm['kind']} / {alarm['action']}", flush=True)
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        print(f"::error title=Market Brief {alarm['title']}::{alarm['action']}", flush=True)
+
+
+def alpaca_refusal(exc):
+    """The alarm for an Alpaca refusal of the credential, or None for any other failure (a timeout or a 5xx is not
+    one, and a retry may well succeed). Names the secrets to replace and the non-spending way to prove the fix."""
+    why = ALPACA_REFUSED.get(str(exc))
+    if why is None:
+        return None
+    return dict(ALPACA_ALARM, action=(
+        f"Alpaca {why}, so no price can be collected. Replace the APCA_API_KEY_ID and APCA_API_SECRET_KEY repository "
+        "secrets with a working pair for the IEX feed; retrying will not help. Prove it without spending or "
+        "publishing: dispatch Scheduled Market Brief with checkpoint HOURLY_1400 and experiment on, and read the "
+        "Alpaca probe steps."))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="One local pre-market briefing, grounded in evidence")
     parser.add_argument("command", choices=["premarket", "schedule", "resolve-scheduled",
@@ -946,7 +976,14 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.command == "alpaca-probe":
-            result = alpaca_probe(datetime.now(timezone.utc), ALPACA_UNIVERSE if args.full else ("SPY", "QQQ"))
+            try:
+                result = alpaca_probe(datetime.now(timezone.utc), ALPACA_UNIVERSE if args.full else ("SPY", "QQQ"))
+            except SourceError as exc:
+                alarm = alpaca_refusal(exc)
+                if alarm is None:
+                    raise
+                announce(alarm)
+                return 3
             print(json.dumps(result, sort_keys=True))
             return 0
         if args.command == "open":

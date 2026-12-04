@@ -78,6 +78,16 @@ unavailable. Optional failures are visible and do not invite invented facts.
 - **[S4] Treasury:** the documented XML feed supplies daily interest rates. It is
   a concrete small background collector, not a source of intraday 2Y reactions.
   [Treasury Daily Interest Rate XML Feed](https://home.treasury.gov/treasury-daily-interest-rate-xml-feed)
+  Treasury retired the `pages/xml?data=...&field_tdr_date_value=<year>` query endpoint (HTTP 404 from 2026-12-01).
+  The collector reads its static archive files instead, one per curve and year, with the same Atom/OData fields:
+  `.../interest-rates/daily-treasury-rate-archives/par-yield-curve-rates-<year>.xml` and
+  `.../par-real-yield-curve-rates-<year>.xml`. During the first ten days of January (New York time) a 404 for the new year's file
+  means no entry yet: the previous year supplies the level and the source reason says so. A 404 at any other time is
+  a failure and stays visible.
+- **Alpaca credential:** `APCA_API_KEY_ID` and `APCA_API_SECRET_KEY` repository secrets. HTTP 401 means the pair is
+  refused; replace both and re-check without spending or publishing by dispatching *Scheduled Market Brief* with
+  checkpoint `HOURLY_1400` and *experiment* on (a refresh checkpoint: no model call; experiments never publish), then read
+  the two Alpaca probe steps. Both Alpaca sources are required sources of the receipt audit.
 - **[S5] FRED:** observations require a registered API key. Its "real-time
   periods" concern information vintages/revisions, not tick freshness. Series
   usage rights must still be checked individually.

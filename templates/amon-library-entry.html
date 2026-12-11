@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{ doc.title }} — {{ entry.title }} — Amon Hen</title>
+<style>{% include 'amon-foundation.css' %}</style>
+<style>{% include 'amon.css' %}</style>
+<style>{% include "_amon_publication.css" %}</style></head>
+<body>
+<a class="skip" href="#reading">Skip to reading</a>
+<div class="ah-frame">
+{% set site_root = "../../.." %}
+{% set current = "research" %}
+{% include '_amon_masthead.html.j2' %}
+<main class="reading ah-entry" id="reading">
+<nav class="breadcrumb" aria-label="Breadcrumb"><a href="../../index.html">Research &amp; Reference Library</a> / <span>{{ entry.domain | title }}</span> / <span>{{ entry.title }}</span></nav>
+<p class="eyebrow">{{ entry.kicker }} · {{ entry.domain | title }}</p>
+<h1{% if doc.anchors and doc.anchors[0] != "reading" %} id="{{ doc.anchors[0] }}"{% endif %}>{{ entry.title }}</h1>
+<p class="deck">{{ entry.deck }}</p>
+
+<nav aria-label="Entry documents">
+<ul class="docs">
+{% for sibling in entry.documents %}
+<li><a href="{{ sibling.slug }}.html"{% if sibling.slug == doc.slug %} aria-current="page"{% endif %}>{{ sibling.label }}</a></li>
+{% endfor %}
+</ul>
+</nav>
+
+<details class="ah-disclosure">
+<summary>Provenance, audience &amp; source record</summary>
+<dl class="record">
+<dt>Identity</dt><dd><code>{{ entry.identity }}</code></dd>
+<dt>Observed through</dt><dd>{{ entry.observed_through }}</dd>
+<dt>Status</dt><dd>{{ entry.status }}</dd>
+<dt>Audience</dt><dd>{{ entry.audience }}</dd>
+<dt>Source commit</dt><dd><code>b6c422f</code></dd>
+<dt>Document</dt><dd><span class="ah-num">{{ doc.words }}</span> words · {% if doc.verbatim %}verbatim record{% else %}edited record{% endif %}</dd>
+{% if entry.provenance_assets %}
+<dt>Provenance assets</dt>
+<dd>{% for asset in entry.provenance_assets %}{% if asset is mapping %}<a href="../../../{{ asset.href or asset.path }}">{{ asset.label or asset.name or asset.path }}</a>{% else %}<a href="../../../{{ asset }}">{{ asset.split('/')[-1] }}</a>{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</dd>
+{% endif %}
+</dl>
+</details>
+
+{% if doc.anchors %}
+<details class="ah-disclosure">
+<summary>On this page</summary>
+<nav class="toc" aria-label="On this page">
+<ul>
+{% for anchor in doc.anchors %}
+<li><a href="#{{ anchor }}">{{ anchor | replace("-", " ") | capitalize }}</a></li>
+{% endfor %}
+</ul>
+</nav>
+</details>
+{% endif %}
+
+{{ fragment_html }}
+</main>
+<div class="ah-context-return"><a href="../../index.html">Return to Research &amp; Reference Library</a></div>
+</div>
+{% from "_amon_publication.html.j2" import footer %}{{ footer(site_root) }}</body>
+</html>

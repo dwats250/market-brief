@@ -1,0 +1,62 @@
+"""Candidate behaviours that ship dark (MI-WEEKEND-01 WP2-B).
+
+`config/experiments.json` lists each candidate as a boolean flag, false in production. A flag is read when it is
+asked about, from that file alone (no environment variable, no network), so a flag's state is visible in review and
+recorded with the run (`metadata.experiments`). An unknown name, a missing file entry or a value that is not exactly
+`true` reads as off; a malformed file reads as everything off. Nothing here activates a candidate: turning one on is
+a reviewed edit of the config file.
+"""
+
+import json
+
+from .evidence import ROOT
+
+CONFIG = ROOT / "config/experiments.json"
+FLAGS = ("source_health_gate", "session_handoff_line", "continuity_line", "session_relative_label", "synopsis",
+         "session_timeline", "observation_contract", "participation_digest",
+         # MI-CONVERGENCE-05, native reading surface only: each adds one composition to the Amon Hen Brief and
+         # leaves the production page, the analyst request and every stored record unchanged.
+         "macro_relationships", "participation_section", "analysis_depth",
+         # MI-BRIEF-COMPOSITION-01, native reading surface only: recomposes the page (order, hierarchy, what is
+         # shown open) from views the page already holds; it adds no measurement and changes no stored record.
+         "brief_composition")
+
+
+def section(name, path=None):
+    """One section of the flag file as a dict, read now (no cache: an edit is seen by the next read). A file that is
+    missing or unreadable, is not JSON, or whose root or section is not an object gives `{}`, so every flag in it
+    reads off. The one parser for every flag in the file."""
+    try:
+        listed = json.loads((path or CONFIG).read_text()).get(name, {})
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return listed if isinstance(listed, dict) else {}
+
+
+def load(path=None):
+    """`{flag: bool}` for every known flag; anything unreadable or not exactly `true` is off."""
+    listed = section("flags", path)
+    return {name: listed.get(name) is True for name in FLAGS}
+
+
+# Analyst-request candidates (MI-CONVERGENCE-03 WP4), kept apart from the presentation flags above: they change the
+# synthesis request or its accounting, never the page. Same rules: read from the `analysis` section of the same file,
+# anything not exactly `true` is off.
+ANALYSIS_FLAGS = ("context_projection", "usage_record", "session_basis_labels", "depth_fields")
+
+
+def analysis_enabled(name, path=None):
+    if name not in ANALYSIS_FLAGS:
+        raise KeyError(f"unknown analysis flag: {name}")
+    return section("analysis", path).get(name) is True
+
+
+def enabled(name):
+    if name not in FLAGS:
+        raise KeyError(f"unknown experiment flag: {name}")
+    return load()[name]
+
+
+def active():
+    """The names of the flags that are on (recorded in a run's metadata only when there are any)."""
+    return sorted(name for name, on in load().items() if on)

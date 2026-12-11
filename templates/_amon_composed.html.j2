@@ -1,0 +1,41 @@
+{#- The composed Brief's body after the opening (MI-BRIEF-COMPOSITION-01 and -02, flag brief_composition). Reading
+    order: what is still ahead at this page's clock, directly after the read; the equity market as one composition
+    (the stored read, breadth at the open, sector rotation, mega-caps, flagged names); Macro & rates; then the record:
+    what this read and earlier reads watched whose horizon has passed, releases whose time passed, the state of
+    earlier watches and the detailed record. It only places and groups what the page already holds; the event list
+    and the watch, earlier-watch and retired-watch cards are the standard page's own macros (brief.html.j2:
+    events_block, watch_card, earlier_card, retired_card), so a watch reads the same wherever it stands. -#}
+{%- set eq = composition.equity -%}
+{%- set nx = composition.ahead -%}
+{%- set past = nx.past -%}
+{%- set read_clock = interpretation_clock|replace(' Vancouver time', '') -%}
+{%- import "_amon_composition.html.j2" as cmpn with context -%}
+{% if nx.watches or nx.earlier or nx.events or nx.paragraphs %}<section class="next ahead" id="next"><h2>What matters next</h2>
+{% if carried and (nx.watches or nx.paragraphs) %}<p class="ah-basis">From the {{ read_clock }} read</p>{% endif %}
+{% for p in nx.paragraphs %}{{ paragraph(p) }}{% endfor %}{{ events_block(nx.events) }}
+{% if nx.watches or nx.earlier %}<span class="eyebrow">Watches</span>{% endif %}
+{% for w in nx.watches %}{{ watch_card(w) }}{% endfor %}{% for c in nx.earlier %}{{ earlier_card(c) }}{% endfor %}
+</section>{% endif %}
+{% if equities.paragraphs or equities.rows or sectors.rows or participation_view or next.attention %}<section class="equity-market" id="equities"><h2>Equity structure</h2>
+{% if carried and equities.paragraphs %}<p class="read-kicker in-flow">The {{ read_clock }} read</p>{% endif %}{% for p in equities.paragraphs %}{{ paragraph(p) }}{% endfor %}
+{% if participation_view and composition.participation_role != 'reference' %}{% include "_amon_participation.html.j2" %}{% endif %}
+{% if sectors.rows %}<div class="eq-block" id="sector-view">{% if eq.shared %}{{ caption('Sector ETFs', none, 'vs SPY · strongest to weakest', '') }}{% else %}{{ caption('Sector ETFs', sectors.spread_label, sectors.change_label, sectors.asof) }}{% endif %}{{ instrument_table(sectors.rows, 'Sector', 'vs SPY', true, 'relative') }}{% if not eq.shared %}{% for note in sectors.notes %}<p class="fine">{{ note }}</p>{% endfor %}{{ table_proof(sectors.proof) }}{% endif %}</div>{% endif %}
+{% if equities.rows %}<div class="eq-block" id="mega-caps">{% if eq.shared %}{{ caption('Mega-cap snapshot', none, 'vs QQQ', '') }}{% else %}{{ caption('Mega-cap snapshot', equities.spread_label, equities.change_label, equities.asof) }}{% endif %}{{ instrument_table(equities.rows, 'Symbol', 'vs QQQ', false, 'relative') }}{% if not eq.shared %}{% for note in equities.notes %}<p class="fine">{{ note }}</p>{% endfor %}{{ table_proof(equities.proof) }}{% endif %}</div>{% endif %}
+{% for symbol, state in equities.lookback.items() %}<p class="fine">{{ symbol }} 20-session return unavailable: {{ state.sessions }} sessions of history.</p>{% endfor %}
+{% if eq.shared %}{% set key = composition.equity_key %}<dl class="eq-key" id="equity-basis" aria-label="Both tables">{% for r in key.rows %}<div><dt>{{ r.term }}</dt><dd>{{ r.text }}</dd></div>{% endfor %}</dl>{% for note in key.loose %}<p class="fine">{{ note }}</p>{% endfor %}<details class="cite proof"><summary>View exact values &amp; baselines</summary><p class="ah-label">Sector ETFs</p>{{ proof_lines(sectors.proof) }}<p class="ah-label">Mega-cap snapshot</p>{{ proof_lines(equities.proof) }}</details>{% endif %}
+{{ flagged_block('Flagged names') }}
+{% if participation_view and composition.participation_role == 'reference' %}{% include "_amon_participation.html.j2" %}{% endif %}
+</section>{% endif %}
+{% include "_amon_macro.html.j2" %}
+{%- set read_past = past.watches or past.paragraphs -%}
+{%- set tallied = composition.continuity and composition.continuity.groups -%}
+{%- set kept = read_past or past.earlier or past.retired or tallied or (analysis_depth and (analysis_depth.sessions or analysis_depth.earlier_calls or analysis_depth.changed)) -%}
+{% if kept or past.events or composition.since_note %}<section class="next record{% if not kept %} quiet{% endif %}" id="record">{% if kept %}<h2>The record</h2>{% endif %}
+{% if composition.since_note %}<p class="ah-basis">{{ composition.since_note }}</p>{% endif %}
+{% if read_past %}<span class="eyebrow">{% if carried %}The {{ read_clock }} read{% else %}This read{% endif %} · horizons passed</span>{% for p in past.paragraphs %}{{ paragraph(p) }}{% endfor %}{% for w in past.watches %}{{ watch_card(w, true) }}{% endfor %}{% endif %}
+{% if past.earlier %}<span class="eyebrow">From earlier reads</span>{% for c in past.earlier %}{{ earlier_card(c, true) }}{% endfor %}{% endif %}
+{% if past.retired %}<details class="drawer retired"><summary>{{ past.retired|length }} more from earlier reads <span>· ended without a verdict</span></summary>{% for c in past.retired %}{{ retired_card(c) }}{% endfor %}</details>{% endif %}
+{{ events_block(past.events, 'Scheduled releases · time passed') }}
+{{ cmpn.continuity(composition) }}
+{{ depth_held(analysis_depth) }}
+</section>{% endif %}

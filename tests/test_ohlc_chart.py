@@ -31,8 +31,9 @@ DRAWER = re.compile(r'<details class="cite">.*?</details>', re.S)
 FIGURE = re.compile(r'<span class="evidence">.*?</svg></span></span>', re.S)
 LINE = re.compile(r"<line [^>]*/>")
 COORDINATE = re.compile(r'="[\d.%-]+"')  # an attribute whose whole value is a number or a percentage
-# What the code before this change (88294b0) rendered for the sample page's `<details class="cite">` drawers.
-PRE_CHANGE_DRAWERS = 12, "7944651fe876b70afc9c6c9ec6e6001c5a97d7a33c3af913a7cd3e5f8460ddc2"
+# What the code before this change (88294b0) rendered for the sample page's `<details class="cite">` drawers, re-pinned
+# by WP2-A (a text alternative and a dot at each close on every evidence figure; no number or label changed).
+PRE_CHANGE_DRAWERS = 12, "1e9bf24e825fed1dc9bf6df7d542f9134772899bcd1b32dfe245c1fb2b1de0b3"
 SENTINEL = 987654.32  # a high no real bar could print: it must never turn up anywhere the analyst reads
 
 

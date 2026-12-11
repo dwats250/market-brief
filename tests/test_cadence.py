@@ -618,9 +618,10 @@ def theme_tokens(css, selector):
 
 def test_secondary_text_keeps_readable_contrast_in_both_themes():
     css = (ROOT / "templates/brief.html.j2").read_text()
-    light, dark = theme_tokens(css, ":root{"), theme_tokens(css, 'html[data-theme="dark"]{')
-    system_dark = theme_tokens(css, "html:not([data-theme]){")
-    assert dark == system_dark  # the explicit dark choice and the system preference share one palette
+    # Dark is the default palette (WP2-A, Nord-derived); light is chosen explicitly or by the system preference.
+    dark, light = theme_tokens(css, ":root{"), theme_tokens(css, 'html[data-theme="light"]{')
+    system_light = theme_tokens(css, "html:not([data-theme]){")
+    assert light == system_light  # the explicit light choice and the system preference share one palette
     for tokens in (light, dark):
         paper = tokens["paper"]
         assert contrast(tokens["ink"], paper) >= 7
@@ -643,6 +644,7 @@ def test_secondary_text_keeps_readable_contrast_in_both_themes():
     # The retuned light set (R4) and its muted-teal accent, not the #35 brown. The paper is one step darker than
     # R4's #e6dfcc (2026-10-03): it read as near white on a phone. It is the darkest the 4.5:1 floors allow.
     assert light["paper"] == "#e2dac6" and light["teal"] == "#3f6660"
+    assert dark["paper"] == "#2e3440" and dark["ink"] == "#eceff4"  # the Nord-derived dark page (WP2-A)
 
 
 def phone_layout_width(page, tmp_path, width=390):

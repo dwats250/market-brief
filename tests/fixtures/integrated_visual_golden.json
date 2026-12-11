@@ -1,0 +1,7 @@
+{
+  "base": "7e95fa8",
+  "note": "Flags-off page of the INTEGRATED tree (7e95fa8 + WP2-A dark-first presentation layer + WP2-B behaviours, all flags off). flag_off_golden.json pins what WP2-A does not change (prompts, schemas, markdown, visible text, all derived from a clean export of 7e95fa8); this file pins the bytes WP2-A does change (markup and CSS). Re-pin deliberately when the visual layer changes, never when a flag's logic changes.",
+  "render.html": "135180a5b68d66124c5293820b3aabec7f4ffdf5ba5b84f60fbbd4c46e4e76a2",
+  "render.html_bytes": 85925,
+  "render.markdown": "f99e079c8e725d65b47d3f5b78dd8adde7c8d310f7d375226a06f82b77528857"
+}

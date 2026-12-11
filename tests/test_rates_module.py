@@ -267,7 +267,9 @@ def test_ghost_needs_every_tenor_the_current_curve_has():
 def test_chart_markup_is_inline_quiet_and_theme_aware():
     _, page = render(rates_packet(), narrative())
     svg = re.search(r'<div class="curve-chart"><svg[^>]*>.*?</svg>', page, re.S).group(0)
-    assert 'aria-hidden="true"' in svg and 'focusable="false"' in svg and 'height="120"' in svg
+    assert 'role="img"' in svg  # WP2-A: a text alternative replaces aria-hidden
+    assert 'aria-label="U.S. Treasury par curve: 2Y, 5Y, 10Y, 30Y;' in svg
+    assert 'focusable="false"' in svg and 'height="120"' in svg
     assert svg.count('vector-effect="non-scaling-stroke"') == 14  # 3+3 segments, 4+4 dots
     assert "<img" not in page and "<path" not in svg  # straight segments only, no smoothing
     assert "stroke-dasharray:4 4" in page.split("</style>", 1)[0]

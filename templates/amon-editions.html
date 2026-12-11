@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recorded editions · Amon Hen</title><style>{% include 'amon-foundation.css' %}</style><style>{% include 'amon.css' %}
+.edition-list{list-style:none;padding:0}.edition-list li{border-top:1px solid var(--rule);padding:.8rem 0}
+.edition-list .when{display:block;font:var(--label);letter-spacing:var(--label-track);color:var(--teal);text-transform:uppercase}
+.edition-list .headline{display:block;font:400 21px/1.35 var(--serif);margin:var(--s1) 0}
+.edition-list .headline a{color:var(--ink);text-decoration:none}.edition-list .headline a:hover{text-decoration:underline}
+.edition-list small{color:var(--muted);font-size:13px}.edition-list{max-width:var(--measure)}</style><style>{% include "_amon_publication.css" %}</style></head>
+<body><a class="skip" href="#reading">Skip to reading</a>
+<div class="ah-frame">{% set site_root = ".." %}{% set current = "editions" %}{% include "_amon_masthead.html.j2" %}
+<main class="reading" id="reading"><article><header><p class="eyebrow">Market Brief · archive</p><h1>Recorded editions</h1>
+<p class="deck">Each edition is kept as it was accepted, with its own clocks and evidence. The newest opens as the Brief.</p>
+<p class="limit">Local replay of recorded archives. Nothing here is live.</p></header>
+<ol class="edition-list">{% for r in records %}<li><span class="when">{{ r.session_label }} · {{ r.checkpoint_label }}{% if r.sample %} · sample, not a scheduled brief{% endif %}{% if r.reconstructed %} · analysis unavailable · rebuilt afterward from the recorded run, no page was published{% elif r.publication == 'DATA_ONLY' %} · analysis unavailable{% elif r.carried %} · refreshed observations{% endif %}</span>
+<span class="headline"><a href="../{{ r.native }}">{{ r.headline }}</a></span>
+<small>{% if r.carried %}Analysis carried from the {{ r.carried_from }} · {% endif %}Evidence through {{ r.observed }}</small></li>{% endfor %}</ol>
+</article></main></div>{% from "_amon_publication.html.j2" import footer %}{{ footer(site_root) }}</body></html>

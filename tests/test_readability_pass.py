@@ -154,7 +154,7 @@ def test_an_opened_marker_draws_the_cited_instruments_closes_and_isolated_prints
     # The closes are one joined path; the prints are circles with no segment between them.
     closes = figure.split('<g class="closes">', 1)[1].split("</g>", 1)[0]
     prints = figure.split('<g class="prints">', 1)[1].split("</g>", 1)[0]
-    assert closes.count("<line") == 20 and closes.count("<circle") == 1
+    assert closes.count("<line") == 20 and closes.count("<circle") == 21  # a dot at each close (WP2-A), one the prior
     assert prints.count("<circle") == 2 and "<line" not in prints
     assert '<text x="' in prints and ">5:41 AM</text>" in prints and ">12:06 PM</text>" in prints
     # Direction colour on the prints carries the sign the text already states.

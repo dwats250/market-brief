@@ -1,0 +1,38 @@
+{#- The composed Brief (MI-BRIEF-COMPOSITION-01 and -02, flag brief_composition). Composition only: every string and
+    number comes from amon_composition.compose or from views the page already holds. Import with context.
+      since_read(c, read) on a page that carries an earlier read, in the Take row: the read's lead instruments at
+                          the latest print, the tick and small figure marking their print at the read; the caption
+                          states the rows' own clock, delayed state and basis, never the page's market-data clock
+      read_kicker(read)   the carried read's own clock, directly above its headline
+      standouts(c)        after the Take: at most three observations extreme on their own stated scale
+      rel_head(...)       the visible head of one rates relationship; its disclosure follows it directly
+      continuity(c)       the stored outcomes of earlier watches as marks, above the detailed record: at most
+                          MAX_MARKS drawn, in proportion beyond it; the key and text alternative keep every count -#}
+{%- import "_amon_components.html.j2" as ah with context -%}
+
+{%- macro since_read(c, read) -%}
+{%- set l = c.latest -%}
+<figure class="signed since-read" aria-labelledby="since-read-title"><figcaption id="since-read-title"><b>Latest prints · {{ l.clock|replace(' Vancouver time', '') }}</b><span>observed, not the written analysis · {% if l.delayed %}delayed · {% endif %}{% if l.provisional %}provisional · {% endif %}{{ l.basis }} · tick and small figure at the {{ read.value }} read</span></figcaption>
+<div class="signed-rows" role="img" aria-label="{{ l.summary }}; signed changes on one scale with a common zero.">{% for r in l.rows %}<div class="signed-row"><span class="who">{{ r.topic }}{% if r.note %}<small>{{ r.note }}</small>{% endif %}</span><span class="track" aria-hidden="true"><i class="zero" style="left:{{ '%.2f'|format(l.zero) }}%"></i><i class="bar {{ r.tone }}" style="left:{{ '%.2f'|format(r.start) }}%;width:{{ '%.2f'|format([r.length, 0.6]|max) }}%"></i><i class="then" style="left:{{ '%.2f'|format(r.tick) }}%"></i></span><a class="value direction-{{ r.direction }}" href="#{{ r.anchor_id }}">{{ r.now_display }}<small>{{ r.then_display }}</small></a></div>{% endfor %}</div></figure>
+{%- endmacro -%}
+
+{%- macro read_kicker(read) -%}
+<p class="read-kicker"><b>The {{ read.value }} read</b><span>as written, unchanged</span></p>
+{%- endmacro -%}
+
+{%- macro standouts(c) -%}
+{%- if c and c.standouts %}<aside class="standouts" aria-labelledby="standouts-title"><p class="ah-label" id="standouts-title">Standing out in the evidence<span>by fixed rule{% if not data_only %} · not the written analysis{% endif %}</span></p>
+<ul>{% for s in c.standouts %}<li><span class="so-group">{{ s.group }}</span><span class="so-body"><b>{{ s.text }}</b> · {{ s.detail }}{% if s.when and s.when not in s.detail %}<small>{{ s.when }}</small>{% endif %}</span></li>{% endfor %}</ul></aside>{% endif -%}
+{%- endmacro -%}
+
+{%- macro rel_head(ident, kind, title, sub, pv, sentence=none, note=none, promoted=false) -%}
+<div class="rel-head{% if promoted %} promoted{% endif %}" id="{{ ident }}"><p class="ah-label">{{ title }}<span>{{ sub }}</span></p>
+{% if pv %}<p class="rel-key">{{ ah.preview(kind, pv) }}</p>{% endif %}{% if note %}<p class="rel-note">{{ note[:1]|upper }}{{ note[1:] }}.</p>{% endif %}{% if sentence %}<p class="x-read">{{ sentence }}</p>{% endif %}{{ caller() }}</div>
+{%- endmacro -%}
+
+{%- macro continuity(c) -%}
+{%- if c and c.continuity and c.continuity.groups %}{% set k = c.continuity %}<div class="continuity" id="continuity"><p class="ah-label">Earlier watches<span>{{ k.window.first_day }} to {{ k.window.last_day }}</span></p>
+<div class="tally" role="img" aria-label="{{ k.total }} earlier watch{{ 'es' if k.total != 1 }} ended: {% for g in k.groups %}{{ g.n }} {{ g.label }}{% if not loop.last %}, {% endif %}{% endfor %}">{% for g in k.groups %}{% for i in range(g.drawn) %}<i class="t-{{ g.key }}"></i>{% endfor %}{% endfor %}</div>
+<ul class="tally-key">{% for g in k.groups %}<li><i class="t-{{ g.key }}" aria-hidden="true"></i><b>{{ g.n }}</b> {{ g.label }}</li>{% endfor %}</ul>
+<p class="fine">{% if k.scaled %}The marks are drawn in proportion, at most {{ k.cap }}; the key gives every count. Each group is what the analyst stored at the time.{% else %}One mark per ended watch, by what the analyst stored at the time.{% endif %}{% if k.awaiting %} {{ k.awaiting }} more {{ 'are' if k.awaiting != 1 else 'is' }} past {{ 'their' if k.awaiting != 1 else 'its' }} horizon, not yet judged.{% endif %} Counts, not a score: {{ k.reason[:1]|lower }}{{ k.reason[1:] }}</p></div>{% endif -%}
+{%- endmacro -%}

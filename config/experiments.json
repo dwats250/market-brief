@@ -1,0 +1,25 @@
+{
+  "version": "v1",
+  "note": "WP2-B candidate behaviours (MI-WEEKEND-01). Every flag is false in production; none is activated by the code that adds it. A flag changes only what its own key describes. Flags read at run time from this file only: no environment switch, no network. session_timeline (MI-WEEKEND-02) is switched by flags.session_timeline; the optional `session_timeline` section below holds only its display configuration.",
+  "flags": {
+    "source_health_gate": false,
+    "session_handoff_line": false,
+    "continuity_line": false,
+    "session_relative_label": false,
+    "synopsis": false,
+    "session_timeline": false,
+    "observation_contract": false,
+    "participation_digest": false,
+    "macro_relationships": false,
+    "participation_section": false,
+    "analysis_depth": false,
+    "brief_composition": false
+  },
+  "analysis": {
+    "context_projection": false,
+    "usage_record": false,
+    "session_basis_labels": false,
+    "depth_fields": false
+  },
+  "session_timeline": {}
+}

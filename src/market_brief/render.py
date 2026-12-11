@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
+from . import amon_macro, editorial, experiments
 from .actuals import CHANGE as PERCENT_CHANGE
 from .actuals import (
     COMBINED,
@@ -70,6 +71,7 @@ from .evidence import (
 )
 from .metrics import rank_by_spread
 from .schedule import CHECKPOINT_KINDS, VANCOUVER_LABEL, checkpoint_kind, next_checkpoint, session_relation
+from .session_timeline import for_packet as timeline_view
 from .state import divergence
 from .state import snapshot as market_snapshot
 
@@ -84,6 +86,9 @@ PHASE_PHRASES = {"PREMARKET": "before the open", "OPEN_1M": "in the opening minu
                  "HOURLY_1200": "during the morning session", "HOURLY_1300": "during the afternoon session",
                  "HOURLY_1400": "during the afternoon session", "HOURLY_1500": "during the afternoon session",
                  "CLOSE_1M": "after the close"}
+PHASE_PILLS = {"before the open": "Before the open", "in the opening minutes": "Opening minutes",
+               "during the morning session": "Morning session", "during the afternoon session": "Afternoon session",
+               "after the close": "After the close"}
 SECTOR_LABELS = {
     "XLK": "Technology", "XLF": "Financials", "XLE": "Energy",
     "XLI": "Industrials", "XLY": "Consumer Discretionary", "XLP": "Consumer Staples",
@@ -94,6 +99,14 @@ SECTORS = set(SECTOR_LABELS)
 MEGACAPS = ("AAPL", "MSFT", "NVDA", "META", "AMZN", "GOOG")
 METALS = ("GLD", "SLV", "GDX")
 INSTRUMENT_LABELS = {"GLD": "Gold fund", "SLV": "Silver ETF proxy", "GDX": "Gold miners"}
+# AH-BRIEF-06: what each ticker a native page can show stands for, in reader words. The first use on a page is marked
+# with its name (the analysis text itself is never edited) and the reader guide lists every ticker the page uses.
+TICKER_NAMES = {"SPY": "S&P 500 fund", "QQQ": "Nasdaq-100 fund", "GLD": "gold fund", "SLV": "silver fund",
+                "GDX": "gold-miners fund", "AAPL": "Apple", "MSFT": "Microsoft", "NVDA": "Nvidia",
+                "META": "Meta Platforms", "AMZN": "Amazon", "GOOG": "Alphabet (Google)",
+                **{t: f"{name} sector fund" for t, name in SECTOR_LABELS.items()},
+                "DXY": "US dollar index", "VIX": "Cboe Volatility Index", "USDJPY": "dollar–yen exchange rate"}
+TICKER_PATTERN = re.compile(r"(?<![\w&.-])(" + "|".join(sorted(TICKER_NAMES, key=len, reverse=True)) + r")(?![\w-])")
 HORIZON_LABELS = {"daily return": "1d", "twenty-session return": "20s", "fifty-session average": "50d avg",
                   "distance from 50DMA": "vs 50DMA"}
 LEDGER_NOTE = "Exact values and baselines for every cell are in the evidence ledger."
@@ -1343,8 +1356,390 @@ def state_notice(interpretation, packet, carried, refs, catalog):
                 later_namespace="live-state" if stopped else "evidence")
 
 
+def opening_comparison(refs, frozen):
+    """Plot a cited group only when its signed changes share the same unit and basis."""
+    groups = {}
+    for ref in refs:
+        row = frozen.get(ref["id"], {})
+        if (row.get("unit") not in {"%", "pp", "bp"} or not row.get("baseline")
+                or not isinstance(row.get("value"), (int, float))
+                or row.get("status") not in USABLE):
+            continue
+        key = (row["metric"], row["unit"], row["baseline"], row.get("source_id"))
+        group = groups.setdefault(key, {})
+        group.setdefault(ref["topic"], dict(ref, value=row["value"], observed_at=row.get("observed_at")))
+    for (_, unit, baseline, source), group in groups.items():
+        rows = list(group.values())[:4]
+        if len(rows) < 2:
+            continue
+        extent = max(abs(row["value"]) for row in rows)
+        low, high = min(0, *(row["value"] for row in rows)), max(0, *(row["value"] for row in rows))
+        span = (high - low) or 1
+        zero = 100 * -low / span  # the common zero sits where the plotted range puts it, not at an arbitrary midline
+        for row in rows:
+            row["width"] = 50 * abs(row["value"]) / extent if extent else 0
+            row["start"] = zero + 100 * min(row["value"], 0) / span
+            row["length"] = 100 * abs(row["value"]) / span
+        return dict(rows=rows, baseline=baseline, unit=unit, source=source, zero=zero)
+    return None
+
+
+def native_clocks(view, packet, recorded):
+    """The reading desk's one clock group: market date, market data, analysis, next update. Each has one readable
+    value and a short description. A replay is recorded: its next update is historical, never a countdown. Evidence
+    cutoff, run IDs and publication time stay in Technical details."""
+    zone = f" {VANCOUVER_LABEL}"
+    prices = view["prices_clock"]
+    intraday = [row for row in evidence_catalog(packet).values()
+                if row.get("frequency") == "intraday" and isinstance(row.get("value"), (int, float))]
+    # delayed describes the print the value names, not any other row on the page
+    delayed = any(row.get("status") == "DELAYED" and pacific_time(row["observed_at"]) == prices
+                  for row in intraday if row.get("observed_at"))
+    if prices == NO_PRINT:
+        data = dict(value="No print", note="The price feed returned no current print for this edition.", gap=True)
+    elif prices.startswith("prior close"):
+        data = dict(value=prices.removeprefix("prior close ").strip(), note="Prior close; no print yet this session.")
+    else:
+        data = dict(value=prices.removesuffix(zone),
+                    note=f"{VANCOUVER_LABEL} · latest print" + (", delayed (collected after the trade)" if delayed
+                                                                 else ""))
+    if view["data_only"]:
+        analysis = dict(value="Unavailable", note="No analysis was accepted for this checkpoint; nothing is carried.",
+                        gap=True)
+    elif view["carried"]:
+        made = next((c["text"] for c in view["clocks"] if c["label"] == "Analysis"), "").split(" · ")[-1]
+        analysis = dict(value=view["interpretation_clock"].removesuffix(zone),
+                        note=f"Carried from the {made} edition, unchanged; only prices refreshed.")
+    else:
+        analysis = dict(value=view["interpretation_clock"].removesuffix(zone),
+                        note=f"{VANCOUVER_LABEL} · written for this edition")
+    upcoming = next((c for c in view["clocks"] if c["label"] == "Next"), None)
+    words = view["next_update"].split(" · ")
+    when, kind = " · ".join(words[:-1]).replace(zone, ""), words[-1]
+    nxt = dict(value=when, note=(f"Was scheduled then: {kind}. A replay, so this is history, not a countdown."
+                                 if recorded else f"{VANCOUVER_LABEL} · {kind}"),
+               next_at=None if recorded or not upcoming else upcoming.get("next_at"),
+               next_when=upcoming.get("next_when") if upcoming else None,
+               grace_minutes=upcoming.get("grace_minutes") if upcoming else None)
+    # AH-BRIEF-04: the opening shows market data and analysis small, under the headline, each with a short note; the
+    # full notes and the other two clocks open from Session details. A short note never says more than its full note.
+    if data.get("gap"):
+        data["short"] = "no current print"
+    elif prices.startswith("prior close"):
+        data["short"] = "prior close; no print yet"
+    else:
+        data["short"] = "latest print" + (", delayed" if delayed else "")
+    if analysis.get("gap"):
+        analysis["short"] = "none accepted"
+    elif view["carried"]:
+        analysis["short"] = f"carried from the {made} edition"
+    else:
+        analysis["short"] = "written for this edition"
+    times = view.get("clock_times") or {}
+    if not data.get("gap") and not prices.startswith("prior close"):
+        data["ny"] = new_york(times.get("prices"), False)
+    if not analysis.get("gap"):
+        analysis["ny"] = new_york(times.get("analysis"), False)
+    # the next update already names its day, so New York names its own
+    nxt["ny"] = new_york(times.get("next"), True)
+    return [dict(label="Market Brief", value=view["masthead_date"], note=view["edition_label"]),
+            dict(label="Market data", **data), dict(label="Analysis", **analysis),
+            dict(label="Next update", **nxt)]
+
+
+def new_york(value, beside):
+    """The New York clock for an instant shown in Vancouver time (AH-BRIEF-05): 'h:mm AM ET', with the New York date
+    when it has rolled past the Vancouver one beside it (9:02 PM Mon in Vancouver is 12:02 AM Tue in New York)."""
+    if not value:
+        return ""
+    at = value if isinstance(value, datetime) else datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    there, here = at.astimezone(ET), at.astimezone(PACIFIC)
+    day = f" {there:%a, %b} {there.day}" if there.date() != here.date() or beside else ""
+    return f"{there:%-I:%M %p} ET{day}"
+
+
+def edition_status(view, packet, recorded, timeline):
+    """The opening's session-status pill (AH-BRIEF-04): one short phase name and what it is measured against.
+
+    With the session timeline (its own flag) the pill names the exchange phase at generation, the timeline's own
+    state; its script moves a live page's pill to now. Without it the pill names the phase the edition's checkpoint
+    belongs to. Either way the note says whose moment it is, and a recorded edition says so."""
+    checkpoint = packet["run"].get("checkpoint")
+    if timeline:
+        label, basis = timeline["state"]["exchange"]["label"], "exchange · at generation"
+    else:
+        label, basis = PHASE_PILLS.get(PHASE_PHRASES.get(checkpoint), ""), view["edition_label"]
+    if not label:
+        return None
+    return dict(label=label, basis=basis + (" · recorded edition" if recorded else ""), live=bool(timeline) and
+                not recorded)
+
+
+def macro_prominence(view, frozen, support_ids=()):
+    """Which macro and cross-asset observations enter the reading flow (AH-BRIEF-03): only rows the accepted analysis
+    cites, in its own order, under the group the page already shows them in. Nothing is ranked, inferred or fetched;
+    every other observation stays in the page's secondary disclosure, and nothing is removed from the ledger."""
+    macro, groups = view["macro"], {}
+    for card in macro["releases"]:
+        groups.update((r["id"], "Releases") for r in card["proof"])
+    for r in macro["yields_proof"] + macro["panel_proof"] + macro["facts_proof"]:
+        source = (frozen.get(r["id"]) or {}).get("source_id") or ""
+        groups.setdefault(r["id"], "Funding" if source.startswith("nyfed") else "Rates")
+    groups.update((r["id"], "Metals") for r in view["cross_asset"]["proof"])
+
+    def cells(refs, skip):
+        out = []
+        for ref in refs:
+            row = frozen.get(ref["id"]) or {}
+            if ref["id"] not in groups or ref["id"] in skip or not ref["display"] or ref in out:
+                continue
+            unit, value, metric = row.get("unit"), row.get("value"), (row.get("metric") or "").lower()
+            if unit == "bp" and isinstance(value, (int, float)):
+                tone = "bp-up" if value > 0 else "bp-down" if value < 0 else "bp-flat"
+            elif isinstance(value, (int, float)) and value and (unit == "pp" or (unit == "%" and any(
+                    word in metric for word in ("return", "prior close", "relative")))):
+                tone = "direction-positive" if value > 0 else "direction-negative"
+            else:
+                tone = ""
+            topic, _, measure = ref["label"].partition(" · ")
+            out.append(dict(ref, group=groups[ref["id"]], topic=topic, measure=measure, tone=tone))
+        return out
+
+    narrative = [r for p in view["summary"] for r in p["refs"]] + ((view["take"] or {}).get("refs") or [])
+    # AH-BRIEF-05: no display cap. Citation decides what enters; a fixed count would suppress consequential rows.
+    opening = cells(narrative, set(support_ids))
+    shown = {c["id"] for c in opening} | set(support_ids)
+    section = cells([r for p in macro["paragraphs"] for r in p["refs"]], shown)
+    cited_refs = narrative + [r for p in macro["paragraphs"] for r in p["refs"]]
+    cited_ids = {r["id"] for r in cited_refs}
+    return dict(opening=opening, section=section, cited=sorted({groups[i] for i in cited_ids if i in groups}),
+                lead_releases=[n for n, card in enumerate(macro["releases"])
+                               if any(r["id"] in cited_ids for r in card["proof"])])
+
+
+# -- Macro & rates composition (AH-BRIEF-05, AH-EDITORIAL-GRAMMAR-01) ----------------------------------------------
+# The Director's accepted composition: a dated basis and the analysis's own sentence; "The broader backdrop" when
+# the analysis cites the 10-year's recent history; the Treasury curve table in the reading flow with its date
+# qualification; then one titled disclosure per relationship (the curve's spreads, what makes up the 10-year,
+# history and volatility, overnight funding), and the exact values grouped by relationship. Everything is composed
+# from rows the page already holds; nothing is fetched, ranked or inferred.
+
+BACKDROP = {  # cited history measures, in reading order: what the inset calls them and over what
+    "treasury-10y-change-20s": ("10-year yield", "over 20 sessions"),
+    "treasury-10y-change-5s": ("10-year yield", "over 5 sessions"),
+    "treasury-real-10y-change-20s": ("10-year real yield", "over 20 sessions"),
+    "treasury-real-10y-change-5s": ("10-year real yield", "over 5 sessions"),
+    "treasury-10y-vol20-pct": ("Yield volatility", "historical percentile"),
+}
+UNUSUAL = 90  # a percentile at or above this (or at or below 100 - this) is called unusual; a fixed, stated rule
+VALUE_GROUPS = (("values-nominal", "Nominal by maturity"), ("values-spreads", "Curve spreads"),
+                ("values-parts", "Nominal, real and inflation compensation"),
+                ("values-history", "History and volatility"), ("values-funding", "Funding"))
+FED_REAL_YIELDS = "https://www.federalreserve.gov/data/yield-curve-tables/feds200805_1.html"
+# The Reference Library entry each Macro relationship links to (AH-BRIEF-05). The first value is the entry's stable id
+# in the AH-LIBRARY-01 collection; the second is the anchor it has today on the section page. Until the collection's
+# routes resolve on this site the link goes to today's anchor and the disclosure keeps its own explanation; at
+# integration only this table changes (docs/ah-brief-05/RESEARCH_LIBRARY_HANDOFF.md).
+LIBRARY_ROUTES = {"curve": ("yield-curve", "yield-curve"), "real": ("real-yields-and-breakevens", "real-yields"),
+                  "funding": ("overnight-money", "funding")}
+
+
+def library_links():
+    return {key: f"research/index.html#{today}" for key, (_stable, today) in LIBRARY_ROUTES.items()}
+
+
+def ordinal(n):
+    n = round(n)
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def value_group(ident):
+    if ident.startswith("nyfed-"):
+        return "values-funding"
+    if "real" in ident or "inflation-comp" in ident:
+        return "values-history" if ident.endswith(("-5s", "-20s")) else "values-parts"
+    if ident.endswith(("-5s", "-20s")) or "vol20" in ident:
+        return "values-history"
+    if re.search(r"treasury-\d+[ms]\d+[ym]", ident) or re.search(r"treasury-\d+s\d+s", ident):
+        return "values-spreads"
+    return "values-nominal"
+
+
+def macro_composition(view, frozen, catalog, packet=None):
+    """The native Macro & rates composition: which relationships the section shows, in which order, and the numbers
+    each one draws. Returns None when the edition holds no rates (the template then keeps the plain section)."""
+    macro, curve, panel = view["macro"], view["macro"].get("curve"), view["macro"].get("panel")
+    if not curve and not panel:
+        return None
+    cited = [r["id"] for p in macro["paragraphs"] for r in p["refs"]]
+    cited += [c["id"] for c in (view.get("prominence") or {}).get("section", [])]
+
+    def value(ident, source=None):
+        for rows in (source or catalog, catalog, frozen):
+            row = rows.get(ident) or {}
+            if isinstance(row.get("value"), (int, float)):
+                return row["value"]
+        return None
+
+    # The broader backdrop: the cited history measures, as the analysis saw them, with the volatility rank drawn
+    # on its own labelled 0-100 scale. Only what the analysis cites; a quiet edition has none.
+    cells = []
+    for ident, (name, basis) in BACKDROP.items():
+        v = value(ident, frozen)
+        if ident not in cited or v is None:
+            continue
+        if ident.endswith("-pct"):
+            cells.append(dict(id=ident, name=name, display=ordinal(v), basis=basis, rank=v, tone="ah-rank"))
+        else:
+            bp = round(v)
+            cells.append(dict(id=ident, name=name, display=f"{'+' if bp > 0 else MINUS if bp < 0 else ''}{abs(bp)} bp",
+                              basis=basis, tone="bp-up" if bp > 0 else "bp-down" if bp < 0 else "bp-flat"))
+    for c in cells:
+        c["anchor_id"] = f"interpretation-evidence-{c['id']}" if c["id"] in frozen else f"evidence-{c['id']}"
+    rank = next((c for c in cells if "rank" in c), None)
+    sentence = ""
+    if rank:
+        sd = value("treasury-10y-vol20", frozen)
+        readings = re.search(r"last (\d+) readings", (panel or {}).get("volatility", {}).get("text", "") or "")
+        readings = readings.group(1) if readings else "252"
+        rank["scale"] = "Historical volatility rank"
+        rank["scale_basis"] = f"10-year, among its last {readings} readings"
+        size = ("unusually large" if rank["rank"] >= UNUSUAL else "unusually small" if rank["rank"] <= 100 - UNUSUAL
+                else "")
+        sentence = (f"Recent daily moves in the 10-year yield have been {size}: " if size else
+                    "Recent daily moves in the 10-year yield: ")
+        sentence += (f"{sd:.2f} bp a day over 20 sessions, " if sd is not None else "")
+        sentence += f"the {ordinal(rank['rank'])} percentile of its last {readings} such readings."
+    backdrop = dict(cells=cells, sentence=sentence) if cells else None
+
+    # The curve: the 2Y-10Y gap drawn as two endpoints and the distance between them, with its change.
+    gap = None
+    yields = {row["maturity"]: row for row in macro["yields"]}
+    two, ten = yields.get("2Y"), yields.get("10Y")
+    spread = next((s for s in (curve or {}).get("spreads", []) if s["name"] == "2s10s"), None)
+    if two and ten and spread and not two["level"]["absent"] and not ten["level"]["absent"]:
+        a, b = two["level"]["value"], ten["level"]["value"]
+        lo, hi = min(a, b), max(a, b)
+        span = max(hi - lo, 0.10)
+        start, end = lo - 0.3 * span, hi + 0.3 * span
+        at = lambda v: round(100 * (v - start) / (end - start), 2)  # noqa: E731
+        bp = round((b - a) * 100)
+        since = macro.get("daily_change_label", "").removeprefix("Daily change vs ")
+        change = spread["detail"]
+        if bp >= 0:
+            words = f"The 10-year yields {abs(bp)} bp more than the 2-year"
+        else:
+            words = f"The 2-year yields {abs(bp)} bp more than the 10-year: the curve is inverted between them"
+        if change == "unchanged":
+            words += f"; the gap was unchanged from {since}." if since else "; the gap was unchanged."
+        elif change:
+            words += f"; the curve was {change} than on {since}." if since else f"; {change}."
+        else:
+            words += "."
+        gap = dict(left=dict(name="2Y", display=two["level"]["display"], at=at(a)),
+                   right=dict(name="10Y", display=ten["level"]["display"], at=at(b)),
+                   display=f"{'+' if bp > 0 else MINUS if bp < 0 else ''}{abs(bp)} bp", sentence=words,
+                   inverted=bp < 0, ids=spread["ids"])
+    others = [dict(name=s["name"], definition=s["definition"], level=s["level"], detail=s["detail"], flip=s["flip"])
+              for s in (curve or {}).get("spreads", []) if s["name"] != "2s10s"]
+
+    # What makes up the 10-year: levels split into real and inflation compensation, changes beneath.
+    parts = None
+    lead = (curve or {}).get("lead_part")
+    if lead:
+        real, comp = (value(i) for i in lead["ids"][1:3])
+        if real is not None and comp is not None and real > 0 and comp > 0:
+            total = real + comp
+            split = lead.get("split") or {}
+            parts = dict(maturity=lead["maturity"], date=lead["date"], nominal=lead["nominal"],
+                         nominal_change=split.get("nominal", ""), since=split.get("since", ""),
+                         real=dict(display=lead["real"], change=split.get("real", ""),
+                                   share=round(100 * real / total, 2)),
+                         comp=dict(display=lead["compensation"], change=split.get("compensation", ""),
+                                   share=round(100 * comp / total, 2)),
+                         sentence=split.get("sentence", ""), caveat=(curve or {}).get("parts_caveat", ""),
+                         horizons=(panel or {}).get("parts", []), source=FED_REAL_YIELDS)
+
+    funding = (panel or {}).get("funding")
+    funding_line = None
+    if funding:
+        sofr = next((r for r in funding["rows"] if r["name"] == "SOFR"), None)
+        diff = value("nyfed-sofr-effr")
+        if sofr:
+            funding_line = dict(sofr=sofr["level"], date=sofr.get("date") or "",
+                                spread=None if diff is None else
+                                f"{'+' if diff > 0 else MINUS if diff < 0 else ''}{abs(round(diff))} bp")
+
+    proofs = {}
+    for ref in macro["yields_proof"] + macro["panel_proof"]:
+        group = proofs.setdefault(value_group(ref["id"]), [])
+        if ref not in group:
+            group.append(ref)
+    values = [dict(id=i, title=t, refs=proofs[i]) for i, t in VALUE_GROUPS if proofs.get(i)]
+
+    # the shape is the story when the analysis cites two or more maturities of the curve itself: the dated curve
+    # drawing then joins the reading flow, under the table, instead of waiting in Explore the curve
+    tenors = {m.group(1) for i in cited if (m := re.fullmatch(r"treasury-(\d+[my])(?:-change)?", i))}
+    shape = bool((curve or {}).get("chart")) and len(tenors) >= 2
+    # Closed-disclosure previews (AH-BRIEF-06): each relationship's dated numbers, and a miniature of its figure, on
+    # its closed row, so the section can be read at scan speed without opening anything. Only values the edition
+    # holds; the miniature is decorative and the numbers beside it are its text equivalent.
+    change20, pct = value("treasury-10y-change-20s"), value("treasury-10y-vol20-pct")
+    history = None
+    if change20 is not None or pct is not None:
+        bp = round(change20) if change20 is not None else None
+        history = dict(change=(f"{'+' if bp > 0 else MINUS if bp < 0 else ''}{abs(bp)} bp" if bp is not None else None),
+                       tone=("bp-up" if bp and bp > 0 else "bp-down" if bp and bp < 0 else "bp-flat"),
+                       rank=pct, rank_display=ordinal(pct) if pct is not None else None)
+    basis = (curve or {}).get("caption", "").split(" · ")[0] or (panel or {}).get("caption", "")
+    if history:
+        history["date"] = basis
+    previews = dict(curve=dict(gap, date=basis) if gap else None, parts=parts, history=history,
+                    funding=funding_line)
+    composition = dict(basis=basis,
+                previews=previews,
+                shape_in_flow=shape,
+                value_ids=[g["id"] for g in values],
+                backdrop=backdrop, gap=gap, other_spreads=others, panel_spreads=(panel or {}).get("spreads", []),
+                leaders=(panel or {}).get("leaders", []), parts=parts, funding_line=funding_line, value_groups=values,
+                table_note=(f"{macro['daily_change_label'].replace('Daily change vs', 'Daily change versus')}. "
+                            "Not a measurement of today's intraday reaction." if macro.get("daily_change_label")
+                            and macro["yields"] else ""),
+                shown={c["id"] for c in cells} | {i for row in macro["yields"] for i in row["ids"]})
+    return amon_macro.extend(composition, view, frozen, catalog, packet)  # flag `macro_relationships`; off: unchanged
+
+
+def since_analysis(ids, frozen, catalog):
+    """For a page that carries an earlier analysis: each cited observation at the analysis's clock beside this page's
+    print of the same measure, and the signed difference, only when both share instrument, unit, basis and source.
+    Two prints are two numbers, never a path. Anything not comparable is a named gap; the analysis is never edited."""
+    rows, gaps = [], []
+    for ref in dict.fromkeys(ids):
+        then, now = frozen.get(ref), catalog.get(ref)
+        if not then or then.get("unit") not in {"%", "pp", "bp"} or not isinstance(then.get("value"), (int, float)):
+            continue
+        name = instrument_label(then.get("topic") or ref)
+        if (not now or not isinstance(now.get("value"), (int, float)) or now.get("status") not in USABLE):
+            gaps.append(dict(topic=name, reason="no comparable print on this page"))
+            continue
+        if any(then.get(k) != now.get(k) for k in ("unit", "baseline", "source_id", "metric")):
+            gaps.append(dict(topic=name, reason="this page measures it on a different basis"))
+            continue
+        # the difference of the two printed (two-decimal) values, so the page's own arithmetic reconciles
+        delta = round(now["value"], 2) - round(then["value"], 2)
+        unit = "pp" if then["unit"] == "%" else then["unit"]
+        step = formatted(dict(value=delta, unit=unit))
+        rows.append(dict(id=ref, topic=name, symbol=then.get("topic"), basis=then.get("baseline") or "",
+                         before=dict(display=formatted(then), when=compact_clock(then.get("observed_at") or "")),
+                         after=dict(display=formatted(now), when=compact_clock(now.get("observed_at") or ""),
+                                    delayed=now.get("status") == "DELAYED", anchor_id=f"evidence-{ref}"),
+                         delta=step, direction=("positive" if delta > 0 else "negative" if delta < 0 else "neutral")))
+    from .amon_composition import since_basis  # the band's basis words (TD-1); imported late, as elsewhere
+    return dict(rows=rows, gaps=gaps, basis=since_basis(r["basis"] for r in rows)) if rows or gaps else None
+
+
 def presentation(packet, narrative=None, context=None, interpretation=None, glance=None, repairs=None,
-                 degraded=None, data_only=None):
+                 degraded=None, data_only=None, *, native=False):
     if data_only is not None:
         # No analysis of this session was accepted: nothing interpretive is carried, read or shown. The blank record
         # is this run's own (one clock), with no context, so no prior watch, verdict or attention can enter it.
@@ -1827,6 +2222,9 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
         status_line="" if status == "LIVE" else f"{status} · {EDITION_LABELS.get(checkpoint, 'Market edition')}",
         clocks=clocks, prices_clock=prices, data_clock=data_clock, interpretation_clock=interpretation_clock,
         next_update=next_label,
+        # AH-BRIEF-05: the instants behind the Vancouver clocks, so the native page can give New York beside them
+        clock_times=dict(prices=max(prints).isoformat() if prints else None, analysis=interpreted["target_time"],
+                         next=upcoming["at"]),
         truth=truth,
         technical=technical, coverage=packet["coverage"], limitations=limitations,
         # The banner's limitation is the analyst's coverage caveat at its own clock. Only the edition that
@@ -1873,8 +2271,27 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
         interpretation_groups=interpretation_groups,
         cuttingboard=cuttingboard,
         evidence=evidence_rows, evidence_groups=evidence_groups, context_items=packet["context_items"])
+    # WP2-B candidate lines (flags in config/experiments.json, all off): None, and an empty include, in production.
+    view["editorial"] = editorial.view(packet, narrative, dict(expand=expand, current=lambda ids: refs(ids, catalog),
+                                                               frozen=refs, values=frozen, carried=carried_watches),
+                                       interpretation)
     if data_only is not None:
         view.update(data_only_view(packet, data_only, view, prices, upcoming))
+    if native:
+        lead_refs = view["character_refs"] + view["banner"]["refs"]
+        lead = opening_comparison(lead_refs, frozen)
+        if lead:  # its caption's basis from its rows' own baseline and kind (TD-1)
+            from .amon_composition import lead_caption
+            lead.update(lead_caption(lead, frozen))
+        view["opening_comparison"] = lead
+        take_ids = (view["take"] or {}).get("evidence_ids") or []
+        view["since_analysis"] = since_analysis(take_ids, frozen, catalog) if view["carried"] else None
+        support = [r["id"] for r in ((view["take"] or {}).get("refs") or []) if r["display"]][:3]
+        view["prominence"] = macro_prominence(view, frozen, support)
+        view["macro_view"] = macro_composition(view, frozen, catalog, packet)
+        view["library"] = library_links()
+        # the take leans on rates when its supporting observation shows a Treasury or funding row
+        view["support_rates"] = any(i.startswith(("treasury-", "nyfed-")) for i in support)
     return view
 
 
@@ -1887,10 +2304,16 @@ def data_only_view(packet, data_only, view, prices, upcoming):
     edition = EDITION_LABELS.get(checkpoint, "Market edition")
     due = timestamp(data_only["scheduled_at"])
     clock = f"{due.astimezone(ET):%-I:%M %p} ET ({due.astimezone(PACIFIC):%-I:%M %p} {VANCOUVER_LABEL})"
-    rejected = data_only.get("basis") == "synthesis_rejected"
+    basis = data_only.get("basis")
+    rejected = basis == "synthesis_rejected"
+    unpriced = basis == "price_sources_unavailable"
+    unavailable = basis == "synthesis_unavailable"
     technical = dict(view["technical"],
                      synthesis=("analyst call not accepted (rejected by validation); data-only page, no analysis"
-                                if rejected else "none at this checkpoint (no model call); no accepted analysis of "
+                                if rejected else "not requested: both price sources were unavailable (no model call); "
+                                "data-only page, no analysis" if unpriced else
+                                "analyst call failed or returned no usable analysis; data-only page, no analysis"
+                                if unavailable else "none at this checkpoint (no model call); no accepted analysis of "
                                 "this session to carry; data-only page, no analysis"),
                      interpretation=dict(run_id=None, checkpoint="none (analysis unavailable)",
                                          evidence_cutoff="not applicable"),
@@ -1898,6 +2321,12 @@ def data_only_view(packet, data_only, view, prices, upcoming):
     if rejected:
         why = (f"The {EDITION_WORDS.get(checkpoint, 'scheduled')} analysis due {clock} was not accepted, so this "
                "page carries no analysis")
+    elif unpriced:
+        why = (f"The price sources were unavailable for the {clock} update, so no analysis was requested and this "
+               "page carries none")
+    elif unavailable:
+        why = (f"The {EDITION_WORDS.get(checkpoint, 'scheduled')} analysis due {clock} could not be completed, so "
+               "this page carries no analysis")
     else:
         why = (f"No analysis of this session has been accepted, so the {clock} update carries no analysis and no "
                "analysis was requested for it")
@@ -1908,12 +2337,17 @@ def data_only_view(packet, data_only, view, prices, upcoming):
         character_ids=[], character_refs=[], summary=[], take=None, rates_lead=None, shift=None,
         truth=(f"{why}: no headline read, take, watches, relationships or flags, and nothing from an "
                "earlier analysis. The prices, rates, events and sources below are this checkpoint's own "
-               "observations, each with its own clock."),
+               "observations, each with its own clock."
+               + (" This page was assembled afterward from the recorded observations of the run; no "
+                  "page was published for this checkpoint at the time." if data_only.get("published_that_day") is False
+                  else "")),
         clocks=[dict(label="Prices", text=prices, anchor=True),
-                dict(label="Analysis", text="unavailable · not accepted"),
+                dict(label="Analysis", text="unavailable · not completed" if unavailable
+                     else "unavailable · not accepted"),
                 dict(label="Next", text=upcoming["text"], next_at=upcoming["at"], next_when=upcoming["when"],
                      grace_minutes=int(OVERDUE_GRACE.total_seconds() // 60))],
         interpretation_clock="not applicable",
+        clock_times=dict(view.get("clock_times") or {}, analysis=None, next=upcoming["at"]),
         since=dict(view["since"], label="", entries=[], note=""),
         next=dict(view["next"], watches=[], carried=[], retired=[], attention=[], paragraphs=[]),
         equities=dict(view["equities"], paragraphs=[]), macro=dict(view["macro"], paragraphs=[]),
@@ -2236,22 +2670,132 @@ def markdown(view):
     return "\n".join(lines)
 
 
+SUBSECOND = re.compile(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)\.\d+")
+
+
+def reader_page(page):
+    """The last step of a native page (AH-BRIEF-06): machine clocks to the second, no raw sub-second record stamps in
+    attributes or data blocks, and tickers defined at first use."""
+    return define_tickers(SUBSECOND.sub(r"\1", page))
+
+
+# A tag with quoted attributes (a quoted ">" does not end it), or an opaque block: comment, script or style
+HTML_TOKEN = re.compile(r"<!--.*?-->|<(script|style)\b(?:[^>\"']|\"[^\"]*\"|'[^']*')*>.*?</\1\s*>"
+                        r"|<(?:[^>\"']|\"[^\"]*\"|'[^']*')*>", re.S | re.I)
+NO_TICKER_MARK = {"svg", "math", "textarea", "select", "title", "abbr"}
+# A tag's real class attribute (not data-class, not a word inside another attribute's quoted value), quoted or not
+TAG_ATTRIBUTE = re.compile(r"""\s([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?""")
+
+
+def has_class(tag, name):
+    """Whether a start tag's class attribute holds `name` as an exact whitespace-separated token."""
+    for attribute in TAG_ATTRIBUTE.finditer(tag):
+        if attribute.group(1).lower() == "class":
+            value = next((v for v in attribute.groups()[1:] if v is not None), "")
+            return name in value.split()
+    return False
+
+
+def define_tickers(page):
+    """Mark the first use of each ticker in the page's reading text (not an evidence mark's list) with its name, as
+    an <abbr> (the words read are unchanged), and list every ticker the page uses in the reader guide's
+    `<!--ah:tickers-->` slot. Only text between tags is touched: never an attribute, a script, a style, SVG or
+    MathML text, a form control, or an evidence mark's list. A ticker already inside an <abbr> counts as defined."""
+    opening = re.search(r"<body\b(?:[^>\"']|\"[^\"]*\"|'[^']*')*>", page, re.I)
+    if not opening:
+        return page
+    head, body = page[:opening.end()], page[opening.end():]
+    parts, position = [], 0
+    for token in HTML_TOKEN.finditer(body):
+        parts.append(body[position:token.start()])
+        parts.append(token.group(0))
+        position = token.end()
+    parts.append(body[position:])
+    seen, inside, cite = [], dict.fromkeys(NO_TICKER_MARK, 0), 0
+
+    def first(match):
+        ticker = match.group(1)
+        if ticker in seen:
+            return ticker
+        seen.append(ticker)
+        return f'<abbr class="tk" title="{html.escape(TICKER_NAMES[ticker])}">{ticker}</abbr>'
+
+    for i, part in enumerate(parts):
+        if i % 2:  # a tag or an opaque block
+            tag = re.match(r"<\s*(/?)\s*([a-zA-Z][a-zA-Z0-9-]*)", part)
+            if not tag:
+                continue
+            closing, name = tag.group(1) == "/", tag.group(2).lower()
+            if name in inside and not part.endswith("/>"):
+                inside[name] = max(inside[name] + (-1 if closing else 1), 0)
+            elif name == "details":
+                if closing:
+                    cite = max(cite - 1, 0)
+                elif cite or has_class(part, "cite"):
+                    cite += 1
+            continue
+        if cite or any(v for k, v in inside.items() if k != "abbr"):
+            continue
+        if inside["abbr"]:
+            seen.extend(t for t in TICKER_PATTERN.findall(part) if t not in seen)
+            continue
+        parts[i] = TICKER_PATTERN.sub(first, part)
+    key = ""
+    if seen:
+        key = ("<dt><dfn>Tickers on this page</dfn></dt><dd>"
+               + " · ".join(f"{t}: {html.escape(TICKER_NAMES[t])}" for t in seen)
+               + ". A fund here is an exchange-traded fund that tracks the named index, sector or metal.</dd>")
+    return head + "".join(parts).replace("<!--ah:tickers-->", key)
+
+
+# The views a reading desk may hand the native page (MI-CONVERGENCE-05). Each is None unless its flag is on.
+DESK_VIEWS = ("analysis_depth", "participation_view")
+
+
 def render(packet, narrative=None, context=None, interpretation=None, glance=None, repairs=None, degraded=None,
-           data_only=None):
+           data_only=None, *, target="legacy", site_root=".", recorded=False, route=None, desk=None):
     """Render one edition. A synthesis edition passes its narrative (and freezes it on the way); a
     deterministic refresh passes the frozen `interpretation` record it carries; a data-only page (WP-MB-RECOVERY-01)
     passes neither, only `data_only`. `glance` is the optional overseas line's view (`glance.view`), kept out of the
-    packet so it never reaches evidence, continuity or the analyst."""
+    packet so it never reaches evidence, continuity or the analyst. `target` selects the presentation: "legacy"
+    (the production page, the default) or "amon_hen" (the native reading surface, AH-BRIEF-01), which also takes
+    `site_root` for its relative navigation and `recorded` for an archived edition replayed off its record: that page
+    says it is not live and never presents its scheduled next run as upcoming. `desk` (MI-CONVERGENCE-05) is what
+    the reading desk knows beyond this one edition: views built from earlier recorded editions and the session's
+    participation digest, each already gated by its own flag. It reaches the native page only; the production
+    page, the Markdown, the analyst request and every stored record never see it."""
+    if desk is not None and target != "amon_hen":
+        raise ValueError("desk views belong to the native reading surface")
     if data_only is not None and (narrative is not None or context is not None or interpretation is not None):
         raise ValueError("a data-only page renders no narrative, context or interpretation")
-    view = presentation(packet, narrative, context, interpretation, glance, repairs, degraded, data_only)
+    view = presentation(packet, narrative, context, interpretation, glance, repairs, degraded, data_only,
+                        native=target == "amon_hen")
+    # Off by default (config/experiments.json `session_timeline`): the key is then None and the page is unchanged.
+    view = dict(view, session_timeline=timeline_view(packet))
     env = Environment(loader=FileSystemLoader(ROOT / "templates"),
                       autoescape=select_autoescape(default=True))
-    template = env.get_template("brief.html.j2")
+    templates = {"legacy": "brief.html.j2", "amon_hen": "brief.html.j2"}
+    if target not in templates:
+        raise ValueError(f"Unknown presentation target: {target}")
+    template = env.get_template(templates[target])
+    if target == "amon_hen":
+        # `route` is the edition's reader route on the reading desk (AH-BRIEF-06); the run id stays off the page
+        view = dict(view, site_root=site_root.rstrip("/") or ".", run_id=packet["run"].get("run_id"), recorded=recorded,
+                    edition_route=route,
+                    native=True, native_clocks=native_clocks(view, packet, recorded),
+                    edition_status=edition_status(view, packet, recorded, view["session_timeline"]),
+                    review_flags=experiments.active(), **{name: (desk or {}).get(name) for name in DESK_VIEWS})
+        # MI-BRIEF-COMPOSITION-01: off by default; the key is then None and the page is unchanged.
+        if experiments.enabled("brief_composition"):
+            from . import amon_composition
+            view = dict(view, composition=amon_composition.compose(view, evidence_catalog(packet)))
+    finish = reader_page if target == "amon_hen" else (lambda page: page)
+    if view.get("composition"):  # -02-R1: an evidence mark never starts a line on its own
+        finish = (lambda base: lambda page: amon_composition.keep_marks(base(page)))(finish)
     try:
-        return markdown(view), template.render(**view)
+        return markdown(view), finish(template.render(**view))
     except Exception:
         if glance is None:
             raise
         # The optional overseas line never fails an edition: render without it.
-        return markdown(view), template.render(**dict(view, glance=None))
+        return markdown(view), finish(template.render(**dict(view, glance=None)))

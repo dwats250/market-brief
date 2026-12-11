@@ -561,10 +561,11 @@ def test_a_receipt_artifact_alone_is_not_publication_health():
     del archives[1002]  # the download fails
     archives[1003] = zipped(b"{not json")
     code, lines = audit.audit(EVENING, FakeGitHub(artifacts), REPO, gh_bytes=Payloads(archives))
-    assert code == 0
+    assert code == audit.SILENT_FAILURE
+    assert lines[0].startswith(f"PUBLICATION FAILURE / {MON} /")
     for checkpoint in ALL[:4]:
         assert "receipt payload unreadable; stage health unknown" in line(lines, checkpoint)
-    assert lines[1] == (f"PUBLICATION / {MON} / FAILED OR UNVERIFIED for 4 of 9 checkpoints: "
+    assert lines[2] == (f"PUBLICATION / {MON} / FAILED OR UNVERIFIED for 4 of 9 checkpoints: "
                         f"{', '.join(ALL[:4])}; 5 of 9 published by a successful run (0 data only, no analysis)")
     # Without a payload reader nothing is claimed either.
     code, unread = audit.audit(EVENING, FakeGitHub(artifacts), REPO)

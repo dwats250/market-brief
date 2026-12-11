@@ -5,14 +5,17 @@ projection and the validator; this module only changes the shape the model reads
 which facts were supplied so that references can be checked against the exact context used.
 """
 
+import json
 import re
 
+from . import experiments
 from .evidence import (
     ISSUER_FIELDS,
     MODEL_CONTEXT_FIELDS,
     MODEL_EVENT_FIELDS,
     RELEASE_FIELDS,
     ROOT,
+    canonical,
     digest,
     evidence_catalog,
     model_packet,
@@ -111,6 +114,14 @@ def catalog_group(topic, rows):
                       for row in rows])
 
 
+def basis_names(rows):
+    """`{id: session-relative metric name}` for the intraday prints among `rows` (flag `session_basis_labels`): an
+    overnight, premarket, regular-session or after-hours print says which it is, where the metric string alone reads
+    `premarket return` for all of them. The id, value, unit, clock and every other field are untouched."""
+    from .editorial import basis_word  # editorial reads the packet's calendar helpers; imported only when asked
+    return {ident: word for ident, row in rows.items() if (word := basis_word(row))}
+
+
 def analyst_context(packet, profile=None, comparisons=None, prior=None):
     """One canonical copy of each admitted fact, a small legend, and caller-owned identity.
 
@@ -132,11 +143,15 @@ def analyst_context(packet, profile=None, comparisons=None, prior=None):
         valued = {ident: row for ident, row in valued.items() if ident in keep}
     groups, baselines = {}, {}
     events, context_items = [], []
-    for row in valued.values():
-        baselines.setdefault(row["metric"], set()).add(row.get("baseline"))
-    for row in valued.values():
+    names = basis_names(valued) if experiments.analysis_enabled("session_basis_labels") else {}
+    for ident, row in valued.items():
+        baselines.setdefault(names.get(ident, row["metric"]), set()).add(row.get("baseline"))
+    for ident, row in valued.items():
         fact = compact_fact(row)
-        if len(baselines[row["metric"]]) > 1:
+        name = names.get(ident, row["metric"])
+        if name != row["metric"]:
+            fact["metric"] = name
+        if len(baselines[name]) > 1:
             # One legend entry would misstate some of these rows (2s10s is 10Y minus 2Y, 5s30s is 30Y minus 5Y).
             fact["baseline"] = row.get("baseline")
         groups.setdefault(row["topic"], []).append(fact)
@@ -197,3 +212,121 @@ def supplied_ids(context):
     ids |= {row["id"] for row in context.get("events", [])}
     ids |= {row["id"] for row in context.get("context_items", [])}
     return ids
+
+
+# Wire-only layout of the saved context (MI-CONVERGENCE-03 WP4, proof P4). The saved `analyst_context.json`, its hash,
+# `supplied_ids` and the validator keep the canonical form; only the user message the analyst reads changes, and only
+# when the `context_projection` experiment flag is on. The flag selects "tabular", which is exact: every list of three
+# or more records sharing one key set is sent as one header plus value rows, and the layout is checked, value by value
+# and type by type, to give the same canonical record back before it is used. "compact" first applies number and clock
+# hygiene (floats to four decimals, sub-second clock digits dropped; the page prints two) and then the tabular layout;
+# it changes what the analyst reads, so it is an explicit opt-in (`construct_prompt(projection="compact")`, the
+# evaluation harness) and never what a flag selects. Ids, statuses, text and structure are never touched.
+CONTEXT_PROJECTIONS = ("canonical", "tabular", "compact")
+TABULAR_LAYOUT = ("Lists of records that share the same fields are sent as {\"cols\": [field names], "
+                  "\"rows\": [[values in cols order], ...]}; each row is one record. Every value is exactly as "
+                  "recorded.")
+CONTEXT_LAYOUT = ("Lists of records that share the same fields are sent as {\"cols\": [field names], "
+                  "\"rows\": [[values in cols order], ...]}; each row is one record. Numbers carry at most four "
+                  "decimals and clocks are to the second; the rendered page reads the full-precision record.")
+LAYOUT_NOTES = {"tabular": TABULAR_LAYOUT, "compact": CONTEXT_LAYOUT}
+_STAMP = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)\.\d+(Z|[+-]\d\d:\d\d)$")
+
+
+def wire_hygiene(value):
+    """Floats to four decimals (an integral result becomes an int), sub-second clock digits dropped; all else kept."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, float):
+        rounded = round(value, 4)
+        return int(rounded) if rounded == int(rounded) and abs(rounded) < 1e15 else rounded
+    if isinstance(value, str):
+        match = _STAMP.match(value)
+        return f"{match.group(1)}{match.group(2)}" if match else value
+    if isinstance(value, list):
+        return [wire_hygiene(item) for item in value]
+    if isinstance(value, dict):
+        return {key: wire_hygiene(item) for key, item in value.items()}
+    return value
+
+
+def tabular_rows(value):
+    """A list of >= 3 dicts sharing one key set in one order becomes {"cols": keys, "rows": [[...], ...]}; recursive."""
+    if isinstance(value, dict):
+        return {key: tabular_rows(item) for key, item in value.items()}
+    if isinstance(value, list):
+        items = [tabular_rows(item) for item in value]
+        if len(items) >= 3 and all(isinstance(item, dict) for item in items):
+            keys = list(items[0])
+            # One key set in one order: the header is that order, so decoding restores every record's key order too.
+            if keys and all(list(item) == keys for item in items):
+                return {"cols": keys, "rows": [[item[key] for key in keys] for item in items]}
+        return items
+    return value
+
+
+def untabular_rows(value):
+    """The inverse of `tabular_rows`: every {"cols", "rows"} table back to its list of records.
+
+    A table that is not well formed (a row that is not a list of the header's width, a header that is not a list of
+    distinct strings) is not decoded: `tabular_rows` never writes one, so it can only be a record that already looked
+    like a table, and the caller's exactness check then refuses the layout."""
+    if isinstance(value, dict):
+        if set(value) == {"cols", "rows"} and _is_table(value):
+            return [dict(zip(value["cols"], (untabular_rows(cell) for cell in row), strict=True))
+                    for row in value["rows"]]
+        return {key: untabular_rows(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [untabular_rows(item) for item in value]
+    return value
+
+
+def _is_table(value):
+    cols, rows = value["cols"], value["rows"]
+    return (isinstance(cols, list) and isinstance(rows, list) and cols and len(set(cols)) == len(cols)
+            and all(isinstance(col, str) for col in cols)
+            and all(isinstance(row, list) and len(row) == len(cols) for row in rows))
+
+
+def _exact(left, right):
+    """True when two values serialize to the same bytes, sorted or in insertion order: same keys and key order, same
+    list order, same types (so `1`, `1.0` and `true` differ), same number formatting. Anything that cannot be
+    serialized strictly is not exact."""
+    try:
+        # Sorted keys (the wire and the hash) and insertion order (the saved file) must both agree.
+        return canonical(left) == canonical(right) and _ordered(left) == _ordered(right)
+    except (TypeError, ValueError):
+        return False
+
+
+def _ordered(value):
+    return json.dumps(value, ensure_ascii=False, allow_nan=False)
+
+
+def lossless(context, projected):
+    """True when `projected` (a `tabular_rows` result, wire keys removed) decodes to exactly `context`."""
+    try:
+        return _exact(untabular_rows(projected), context)
+    except (TypeError, ValueError, KeyError):
+        return False
+
+
+def project_context(context, mode):
+    """`(wire_context, applied_mode)`: the context as the analyst reads it under `mode`.
+
+    The layout must give the (hygiene-applied, for "compact") context back exactly; if it does not (a record that
+    already looks like a table, or a key the wire layer adds), the canonical context is sent unchanged and
+    "canonical" is reported.
+    """
+    if mode not in CONTEXT_PROJECTIONS:
+        raise ValueError(f"unknown context projection: {mode}")
+    if mode == "canonical":
+        return dict(context), "canonical"
+    target = wire_hygiene(context) if mode == "compact" else context
+    if "context_layout" in context:
+        # The key the layout note is written under: a context that already uses it cannot be laid out without loss.
+        return dict(context), "canonical"
+    projected = tabular_rows(target)
+    if not lossless(target, projected):
+        return dict(context), "canonical"
+    return dict(projected, context_layout=LAYOUT_NOTES[mode]), mode

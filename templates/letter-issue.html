@@ -1,0 +1,16 @@
+<!doctype html><html lang="{{ issue.lang }}" style="background:#2E3440;color-scheme:dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><meta name="theme-color" content="#2E3440"><title>{{ issue.title }}</title><style>html{background:#2E3440}body{background:#2E3440}</style><style>
+{{ css|safe }}</style><style>{% include "amon-foundation.css" %}</style><style>{% include "_amon_sr_chrome.css" %}</style><style>{% include "_amon_publication.css" %}</style></head><body><a class="skip" href="#reading">Skip to the issue</a><div class="ah-frame sr-frame">{% set current = "second-read" %}{% include "_amon_masthead.html.j2" %}<main id="reading"><div class="mast"><b>{{ issue.mast.series|safe }}</b><span>{{ issue.mast.issue|safe }}</span></div><div class="banner {{ issue.banner.tone|join(' ') }}">{{ issue.banner.html|safe }}</div><h1>{{ issue.headline|safe }}</h1>
+{%- if issue.stamp %}<p class="stamp">{{ issue.stamp|safe }}</p>{% endif -%}
+<p class="dek">{{ issue.deck|safe }}</p>
+{%- macro metrics(group) -%}
+<div class="metrics {{ group.variant|join(' ') }}">{% for item in group['items'] %}{% if item.arrow is defined %}<span class="arr" aria-hidden="true">{{ item.arrow|safe }}</span>{% else %}<div class="{{ (['m'] + item.flags)|join(' ') }}"><span class="k">{{ item.key|safe }}</span><span class="{{ (['v'] + item.tone)|join(' ') }}">{{ item.value|safe }}</span></div>{% endif %}{% endfor %}</div>
+{%- endmacro -%}
+{{ metrics(issue.metrics) }}<p class="mnote">{{ issue.provenance|safe }}</p><ol class="thread">{% for step in issue.thread %}<li><b>{{ step.title|safe }}</b>{{ step.text|safe }}</li>{% endfor %}</ol>
+{%- for section in issue.sections %}<section class="blk"><h2>{{ section.heading|safe }}</h2>
+{%- for block in section.blocks %}
+{%- if block.kind == 'label' %}<p class="{{ (['lbl'] + block.tone)|join(' ') }}"><strong>{{ block.label|safe }}</strong> {{ block.body|safe }}</p>
+{%- elif block.kind == 'metrics' %}{{ metrics(block) }}
+{%- else %}{{ block.html|safe }}{% endif %}
+{%- endfor %}</section>{% endfor %}
+{%- if issue.evidence %}<section class="blk evid">{{ issue.evidence|safe }}</section>{% endif -%}
+{% for part in issue.closing %}{{ part|safe }}{% endfor %}</main></div>{% from "_amon_publication.html.j2" import footer %}{{ footer(site_root) }}</body></html>

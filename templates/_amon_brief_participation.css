@@ -1,0 +1,30 @@
+/* Participation section (MI-CONVERGENCE-05 WP2). Existing tokens, type scale and the shared disclosure only: no new
+   colour, font or asset. The figure follows the backdrop's rank scale (a track, a mark and 0 / 50 / 100 labels) and adds
+   the 50 line, so a reader sees at a glance whether most members were rising. */
+.participation{max-width:var(--measure)}
+.partic-fig{margin:var(--s4) 0 0;padding:var(--s4) var(--hang,var(--s4));background:var(--surface);border-radius:6px}
+.partic-fig figcaption{display:flex;flex-wrap:wrap;gap:2px var(--s3);align-items:baseline;margin:0 0 var(--s3);color:var(--teal)}
+.partic-fig figcaption span{font:400 12.5px/1.4 var(--sans);letter-spacing:normal;text-transform:none;color:var(--faint)}
+.partic-row+.partic-row{margin-top:var(--s4)}
+.partic-name{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px var(--s3);margin:0 0 var(--s2);font-size:14px;line-height:1.4;color:var(--ink)}
+.partic-name b{font-weight:600}.partic-name span{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.partic-name span b{color:var(--ink)}.partic-move.up,.partic-move.down,.partic-move.flat{color:var(--ink)}
+.partic-track{position:relative;height:12px;border-radius:6px;background:var(--line)}
+.partic-half{position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:var(--muted)}
+.partic-mark{position:absolute;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:var(--teal);box-shadow:0 0 0 2px var(--surface)}
+.partic-scale{display:flex;justify-content:space-between;margin-top:6px;font:500 12.5px/1 var(--sans);color:var(--muted);font-variant-numeric:tabular-nums}
+.partic-fig-read{margin:var(--s2) 0 0;font-size:13.5px;line-height:1.45;color:var(--muted)}.partic-fig-read b{color:var(--ink)}
+.partic-read{margin:var(--s4) 0 0;font-size:15px;line-height:1.5;color:var(--ink)}
+.partic-note{margin:var(--s2) 0 0;font-size:14px;line-height:1.5;color:var(--muted)}
+.partic-none{margin:var(--s2) 0;font-size:14px;line-height:1.5;color:var(--muted)}
+.partic-limits{margin:var(--s2) 0 0;padding-left:var(--s4);font-size:13.5px;line-height:1.5;color:var(--muted)}
+.partic-source{margin-top:var(--s3)}
+.partic-ref-list{margin:var(--s2) 0 0;padding:0;list-style:none;font-size:14px;line-height:1.5;color:var(--muted)}
+.partic-ref-list li+li{margin-top:var(--s2)}.partic-ref-list b{font-weight:600;color:var(--ink)}
+.partic-ref .fine{margin-top:var(--s3)}
+/* The exact-value rows: the label column shrinks and wraps (long names with their clock), the value keeps its width.
+   The shared .x-rows grid sizes the first column to its content, which pushed the page wider than a 390px screen. */
+.participation .x-rows div{grid-template-columns:minmax(0,1fr) auto}
+.participation .x-rows dt{min-width:0;overflow-wrap:anywhere}
+.participation .x-rows dd{white-space:nowrap}
+@media(max-width:600px){.partic-fig{padding-left:10px;padding-right:10px}}

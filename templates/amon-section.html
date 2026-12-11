@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ page.title }} · Amon Hen</title><style>{% include 'amon-foundation.css' %}</style><style>{% include 'amon.css' %}</style><style>{% include "_amon_publication.css" %}</style></head>
+<body><a class="skip" href="#reading">Skip to reading</a>
+<div class="ah-frame">{% set site_root = ".." %}{% set current = page.section|lower|replace("the ", "")|replace(" ", "-") %}{% include "_amon_masthead.html.j2" %}
+<main class="reading {{ page.style }}" id="reading"><article><header><p class="eyebrow">{{ page.kicker }}</p><h1>{{ page.title }}</h1><p class="deck">{{ page.deck }}</p></header>
+{% for block in page.blocks %}
+{% if block.heading %}<h2>{{ block.heading }}</h2>{% endif %}
+{% if block.figure %}<figure class="ah-fig">{{ block.figure|figure("fig" ~ loop.index) }}<figcaption>{{ block.figure.caption }}</figcaption></figure>{% endif %}
+{% for paragraph in block.paragraphs %}<p>{{ paragraph }}</p>{% endfor %}
+{% if block.chart %}<figure><img src="{{ block.chart.file }}" alt="{{ block.chart.alt }}" width="780" height="474"><figcaption>{{ block.chart.caption }}</figcaption></figure>{% endif %}
+{% if block.links %}<p class="sources">{% for label, url in block.links %}{% if url %}<a href="{{ url }}">{{ label }}</a>{% else %}<span class="unpublished">{{ label }}: internal record, not published</span>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+{% endfor %}</article>
+{% if references %}<section class="library" id="reference-library"><h2>Reference Library</h2><ul class="library-index">{% for item in references %}<li><a href="#{{ item.id }}">{{ item.title }}</a></li>{% endfor %}</ul>
+{% for item in references %}<article class="reference-entry" id="{{ item.id }}"><h3>{{ item.title }}</h3><p>{{ item.explanation }}</p><figure>{% if item.figure %}<div class="ah-fig">{{ item.figure|figure(item.id ~ "-fig") }}</div>{% endif %}<div class="clock">{{ item.relationship }}</div><figcaption>{{ item.example }}</figcaption></figure><p>{{ item.limit }}</p><p class="sources">{% if item.source[1] %}<a href="{{ item.source[1] }}">{{ item.source[0] }}</a>{% else %}<span class="unpublished">Source: {{ item.source[0] }}, an internal record, not published</span>{% endif %}</p></article>{% endfor %}</section>{% endif %}
+</main></div>{% from "_amon_publication.html.j2" import footer %}{{ footer(site_root) }}</body></html>

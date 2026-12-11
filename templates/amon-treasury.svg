@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="474" viewBox="0 0 390 237" role="img" aria-labelledby="title desc">
+<title id="title">Treasury yields rose; the gap narrowed</title>
+<desc id="desc">The 2-year Treasury yield rose from 3.47 to 4.83 percent and the 10-year rose from 4.18 to 5.01 percent. Their gap fell from 71 basis points to 18. Source: U.S. Treasury par yield curve. Two pre-meeting observations, not a time series.</desc>
+<style>text{font-family:system-ui,"DejaVu Sans",sans-serif}.title{font-weight:700;font-size:20px;fill:#f3eee2}.axis{font-size:10px;fill:#b3c0cd}.caption{font-size:9px;fill:#b3c0cd}.date{font-size:9px;letter-spacing:.8px;fill:#becbd4;font-weight:600}.gap{font-size:13px;fill:#e8e7df;font-weight:700}.v2,.v10{font-weight:700;font-size:11px}.v2{fill:#9bc8f0}.v10{fill:#eacb87}</style>
+<rect width="390" height="237" rx="15" fill="#151e27"/>
+<text x="23" y="32" class="title">Both rose. The gap narrowed.</text>
+<circle cx="30" cy="54" r="4" fill="#9bc8f0"/><text x="40" y="58" class="axis">2-year yield</text>
+<rect x="116" y="50" width="8" height="8" rx="1" fill="#eacb87"/><text x="131" y="58" class="axis">10-year yield</text>
+<path d="M63.85 77V186" stroke="#2c3b48"/><text x="63.85" y="204" text-anchor="middle" class="axis">3.5%</text>
+<path d="M148.46 77V186" stroke="#2c3b48"/><text x="148.46" y="204" text-anchor="middle" class="axis">4.0%</text>
+<path d="M233.08 77V186" stroke="#2c3b48"/><text x="233.08" y="204" text-anchor="middle" class="axis">4.5%</text>
+<path d="M317.69 77V186" stroke="#2c3b48"/><text x="317.69" y="204" text-anchor="middle" class="axis">5.0%</text>
+<text x="29" y="93" class="date">DEC 31, 2025</text><text x="361" y="93" text-anchor="end" class="gap">+71 bp gap</text>
+<line x1="58.76923076923083" x2="178.92307692307688" y1="107" y2="107" stroke="#8694a4" stroke-width="3" stroke-linecap="round"/>
+<circle cx="58.76923076923083" cy="107" r="5" fill="#9bc8f0"/><rect x="174.42307692307688" y="102.5" width="9" height="9" rx="1.5" fill="#eacb87"/>
+<text x="52.76923076923083" y="126" text-anchor="end" class="v2">3.47%</text><text x="184.92307692307688" y="126" text-anchor="start" class="v10">4.18%</text>
+<text x="29" y="153" class="date">DEC 8, 2026</text><text x="361" y="153" text-anchor="end" class="gap">+18 bp gap</text>
+<line x1="288.92307692307696" x2="319.38461538461536" y1="167" y2="167" stroke="#8694a4" stroke-width="3" stroke-linecap="round"/>
+<circle cx="288.92307692307696" cy="167" r="5" fill="#9bc8f0"/><rect x="314.88461538461536" y="162.5" width="9" height="9" rx="1.5" fill="#eacb87"/>
+<text x="282.92307692307696" y="186" text-anchor="end" class="v2">4.83%</text><text x="325.38461538461536" y="186" text-anchor="start" class="v10">5.01%</text>
+<text x="23" y="225" class="caption">U.S. Treasury par yields · two pre-meeting observations</text>
+</svg>

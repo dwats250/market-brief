@@ -127,7 +127,12 @@ def test_the_receipt_runs_last_always_and_can_never_fail_the_run():
     brief = workflow.split("\n  brief:\n", 1)[1].split("\n  cloudflare-smoke:\n", 1)[0]
     steps = brief.split("\n      - name: ")[1:]
     names = [s.split("\n", 1)[0] for s in steps]
-    assert names[-2:] == ["Write this checkpoint's receipt", "Upload the checkpoint receipt"]
+    # Only the operational alarm (HARDENING-03) follows the receipt: it ends the run red after everything is safe.
+    assert names[-1] == "Raise this checkpoint's operational alarm"
+    assert names[-3:-1] == ["Write this checkpoint's receipt", "Upload the checkpoint receipt"]
+    alarm = steps[-1]
+    assert "if: always()" in alarm and "python -m market_brief alarm" in alarm and "continue-on-error" not in alarm
+    steps = steps[:-1]
     assert names.index("Write this checkpoint's receipt") > names.index("Upload the paid synthesis attempt record")
     assert names.index("Retry Pages deployment once") < names.index("Write this checkpoint's receipt")
     for step in steps[-2:]:

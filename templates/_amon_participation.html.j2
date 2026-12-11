@@ -1,0 +1,41 @@
+{#- Participation on the native Brief (MI-CONVERGENCE-05 WP2). Layout only: participation_view (participation.section)
+    decides what is shown, in what words, and why a part is not measured. Included only when the view is not none.
+    Reading order: the dated basis, the figure (share of members rising on a labelled 0-100 scale with the 50 line,
+    beside the index fund's own move), the one sentence the rule produced, the concentration and tail notes, then one
+    disclosure with the exact values, the rule in plain words and the limitations. When nothing is measured: one plain
+    line and no figure. A carried edition (participation_view.kind == 'carried_reference') gets a short dated block
+    instead: one line per index, the Lab clock, a note that it is the opening reading, and a link to that edition. -#}
+{%- import "_amon_components.html.j2" as ah with context -%}
+{%- set pv = participation_view -%}
+{%- if pv and pv.kind == 'carried_reference' %}<section class="participation partic-ref" id="participation-reference">{% if composition %}<h3 class="ah-label">Breadth at the open<span>a dated reading, not a current one</span></h3>{% else %}<h2>Participation at the open</h2>{% endif %}
+<p class="ah-basis">{{ composition.breadth_note if composition and composition.breadth_note else pv.note }}</p>
+<ul class="partic-ref-list">{% for ix in pv.indexes %}<li><b>{{ ix.name }}</b> <span class="ah-num">{{ ix.adv_display }}</span> of members rising{% if ix.move %} · Lab {{ ix.move.symbol }} <b class="partic-move {{ ix.move.tone }}">{{ ix.move.display }}</b>{% endif %} · {{ ix.label }}</li>{% endfor %}</ul>
+<p class="fine"><a href="{{ site_root }}/editions/{{ pv.route }}/index.html">Open the {{ pv.edition_title|lower }} edition</a></p>
+</section>
+{%- elif pv %}<section class="participation" id="participation">{% if composition %}<h3 class="ah-label">Breadth at the open</h3>{% else %}<h2>Participation</h2>{% endif %}
+{% if pv.status == 'not_measured' -%}
+<p class="partic-none">{{ pv.text }} {{ pv.reason }}</p>
+{%- else -%}
+<p class="ah-basis">{{ pv.basis_line }}</p>
+<figure class="partic-fig" aria-labelledby="partic-title"><figcaption class="ah-label" id="partic-title">Share of members rising{% if not composition %}<span>{{ pv.clock }}</span>{% endif %}</figcaption>
+{% for ix in pv.indexes %}{% if ix.status == 'measured' -%}
+<div class="partic-row"><p class="partic-name"><b>{{ ix.name }}</b>{% if ix.move %}<span>Lab {{ ix.move.symbol }} <b class="partic-move {{ ix.move.tone }}">{{ ix.move.display }}</b></span>{% endif %}</p>
+<div class="partic-track" role="img" aria-label="{{ ix.name }}: {{ ix.adv_display }} of {{ ix.coverage.display }} members rising, on a scale from 0 to 100 with the 50 line marked"><i class="partic-half" aria-hidden="true"></i><i class="partic-mark" style="left:{{ '%.2f'|format(ix.at) }}%"></i></div>
+<div class="partic-scale" aria-hidden="true"><span>0</span><span>50</span><span>100</span></div>
+<p class="partic-fig-read"><b class="ah-num">{{ ix.adv_display }}</b> rising · median member <span class="ah-num">{{ ix.median_display }}</span> · {{ ix.verdict.label }}</p></div>
+{%- else -%}
+<div class="partic-row"><p class="partic-name"><b>{{ ix.name }}</b></p><p class="partic-none">Not measured: {{ ix.reason }}.</p></div>
+{%- endif %}{% endfor %}
+</figure>
+{% if pv.sentence and not (composition and pv.indexes|selectattr('status', 'equalto', 'measured')|list|length == pv.indexes|length) %}<p class="partic-read">{{ pv.sentence }}</p>{% endif %}
+{% if pv.concentration_sentence %}<p class="partic-note">{{ pv.concentration_sentence }}</p>{% endif %}
+{% if pv.not_measured_note %}<p class="fine">{{ pv.not_measured_note }}</p>{% endif %}
+{% call ah.explore('explore-participation', 'Exact values and how this is read', 'The Lab’s figures, the rule and its limits') %}
+{% if composition %}<p class="fine partic-source">{{ pv.source_line }}</p>{% endif %}<dl class="x-rows">{% for v in pv['values'] %}<div><dt>{{ v.label }}<small>{{ v.clock }}</small></dt><dd><b class="ah-num">{{ v.display }}</b></dd></div>{% endfor %}</dl>
+{% if pv.dispersion_sentence %}<p class="x-read">{{ pv.dispersion_sentence }} The Lab does not store the full spread of member moves, so only these tails are described.</p>{% endif %}
+<p class="x-read">{{ pv.rule.text }}</p>
+{% if pv.limitations %}<p class="ah-label x-head">What limits this reading</p><ul class="partic-limits">{% for item in pv.limitations %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}
+{% endcall %}
+{% if not composition %}<p class="fine partic-source">{{ pv.source_line }}</p>{% endif %}
+{%- endif %}
+</section>{% endif %}

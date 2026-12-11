@@ -156,13 +156,14 @@ def style():
 def test_section_headings_space_and_rules():
     css = style()
     desktop, mobile = css.split("@media(max-width:600px)", 1)
-    assert "h2{font:600 28px/1.2 Georgia" in desktop and "h2{font-size:25px}" in mobile
+    assert "h2{font:700 24px/1.25 var(--mono)" in desktop and "h2{font-size:21px}" in mobile
     assert "section{border-top:1px solid var(--line);padding-top:17px;margin-top:48px}" in desktop
     assert "section{margin-top:38px;padding-top:17px}" in mobile
-    assert "section h2{display:table" in desktop and "clip-path:polygon(" in desktop
-    assert "--cut-sage:" in desktop and "--cut-ochre:" in desktop and "--cut-rose:" in desktop
-    assert "h1{font:500 52px/1.05 Georgia" in desktop and "h1{font-size:38px" in mobile  # h1 stays dominant
-    for block in (":root{", 'html[data-theme="dark"]{', "html:not([data-theme]){"):
+    # WP2-A: the hand-cut heading shapes and their three tint tokens are gone; headings are plain mono type.
+    assert "section h2{max-width:100%;margin:0 0 14px}" in desktop and "clip-path" not in desktop
+    assert "--cut-sage:" not in css and "--cut-ochre:" not in css and "--cut-rose:" not in css
+    assert "h1{font:700 clamp(26px,4.4vw,38px)/1.15 var(--mono)" in desktop  # h1 stays dominant
+    for block in (":root{", 'html[data-theme="light"]{', "html:not([data-theme]){"):
         assert "--rule-strong:#" in css.split(block, 1)[1].split("}", 1)[0], block
 
 
@@ -250,15 +251,16 @@ def test_the_guide_is_collapsed_above_sources_and_leads_with_the_latest_move():
         '<h2>Sources &amp; coverage <span class="coverage-counts">')
     assert page.index("<h2>Equity structure</h2>") < page.index('<details class="drawer guide">')
     body = guide(page)
-    assert body.startswith("<summary>How to read this brief</summary><dl><dt>Bear steepener</dt><dd>The latest "
-                           "curve move. Long-end yields rose more than the front end.</dd><dt>2s10s</dt>")
-    terms = re.findall(r"<dt>([^<]*)</dt>", body.split('<details class="guide-moves">', 1)[0])
+    assert body.startswith("<summary>How to read this brief</summary><dl><dt><dfn>Bear steepener</dfn></dt>"
+                           "<dd>The latest curve move. Long-end yields rose more than the front end.</dd>"
+                           "<dt><dfn>2s10s</dfn></dt>")
+    terms = re.findall(r"<dt><dfn>([^<]*)</dfn></dt>", body.split('<details class="guide-moves">', 1)[0])
     assert terms == ["Bear steepener", "2s10s", "5s30s", "Bull and bear", "The par curve", "Three clocks",
                      "§ evidence"]
     for text in re.findall(r"<dd>([^<]*)</dd>", body):
         assert 1 <= len(re.findall(r"[.!?](?:\s|$)", text.replace("&amp;", "&"))) <= 2, text  # one or two sentences
     moves = body.split('<details class="guide-moves"><summary>See all curve moves</summary>', 1)[1]
-    assert len(re.findall(r"<dt>", moves)) == 17 and "<dt>Mixed curve move</dt>" in moves
+    assert len(re.findall(r"<dt>", moves)) == 17 and "<dt><dfn>Mixed curve move</dfn></dt>" in moves
     assert "How to read" not in md and "See all curve moves" not in md  # HTML only
     assert "today" not in body.lower()
 
@@ -266,14 +268,14 @@ def test_the_guide_is_collapsed_above_sources_and_leads_with_the_latest_move():
 def test_the_guide_skips_a_move_it_cannot_name():
     from test_rates_module import NOW, rates_packet
     stale = render(rates_packet(now=NOW.replace(day=11)), narrative())[1]
-    assert guide(stale).startswith("<summary>How to read this brief</summary><dl><dt>2s10s</dt>")
+    assert guide(stale).startswith("<summary>How to read this brief</summary><dl><dt><dfn>2s10s</dfn></dt>")
     missing = render(rates_packet(levels={"10Y": 5.18}, changes={"10Y": 7}), narrative())[1]
-    assert guide(missing).startswith("<summary>How to read this brief</summary><dl><dt>2s10s</dt>")
+    assert guide(missing).startswith("<summary>How to read this brief</summary><dl><dt><dfn>2s10s</dfn></dt>")
     fixture = fixture_packet()
     fixture["observations"] = [row for row in fixture["observations"] if not row["topic"].startswith("US ")]
     fixture["derived"] = [row for row in fixture["derived"] if not row["topic"].startswith("US ")]
     fixture.pop("curve")
-    assert "<dt>2s10s</dt>" in guide(render(fixture, narrative())[1])
+    assert "<dt><dfn>2s10s</dfn></dt>" in guide(render(fixture, narrative())[1])
 
 
 # --- review regressions ------------------------------------------------------------------------------------------

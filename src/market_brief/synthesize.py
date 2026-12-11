@@ -14,8 +14,9 @@ from urllib.request import Request, urlopen
 
 from jsonschema import Draft202012Validator
 
-from .context import analyst_context, edition_profile, supplied_ids
-from .continuity import ASSESSMENTS, CARRIED_ASSESSMENTS, prior_values, validate_state
+from . import experiments, synopsis, usage
+from .context import CONTEXT_PROJECTIONS, analyst_context, edition_profile, project_context, supplied_ids
+from .continuity import ASSESSMENTS, CARRIED_ASSESSMENTS, depth_records, prior_values, validate_state
 from .evidence import (
     PLACEHOLDER,
     ROOT,
@@ -60,7 +61,14 @@ SELL_OFF = re.compile(r"\bsell-?offs?\b", re.I)
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 OPENROUTER_MODEL = "anthropic/claude-opus-5.5"
 OPENROUTER_FALLBACK_MODEL = "anthropic/claude-fable-5"
-TRANSIENT_OPENROUTER_STATUS = {408, 429, 500, 502, 503, 504}
+# The statuses that confirm a transient service failure: the request timed out (408) or was throttled (429), or the
+# service failed to answer it (500, 502, 503, 504). MI-ULTRAREVIEW-02-R1 adds the outage statuses the provider path
+# documents, by their published meaning: 529 is Anthropic's `overloaded_error` (the API is temporarily overloaded), and
+# 520-524 are Cloudflare's edge reporting that the origin behind it gave an empty or unexpected response, refused or
+# dropped the connection, was unreachable, or timed out (the same faults a cut or unreadable response is here). Every
+# other status fails closed: 501 and 505 say the request will never be served, 525 and 526 a broken TLS set-up, and
+# anything not listed has no confirmed meaning. None of these earns a retry: the exact Anthropic 503 alone does.
+TRANSIENT_OPENROUTER_STATUS = frozenset({408, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524, 529})
 # The one 404 routing condition eligible for a bounded model failover: OpenRouter reports the
 # requested model has no eligible endpoint (the observed production failure, run 35099346593). A
 # bare or otherwise-classified 404 is not this condition and fails closed with no fallback.
@@ -131,9 +139,58 @@ NARRATIVE_SCHEMA = obj({
 })
 TOKEN = PLACEHOLDER
 
+# Analytical depth (MI-CONVERGENCE-05 WP3a; docs/analytical-depth-schema.md). With the `depth_fields` analysis flag on,
+# the narrative is `market-brief.narrative.v3`: the v2 contract plus one `depth` object. Every depth field may be
+# empty, so the analyst is never forced to invent a rival, a counter-observation or an expectation; the flag off, the
+# contract, the prompt and every stored record are exactly the v2 ones.
+DEPTH_SCHEMA_VERSION = "market-brief.narrative.v3"
+READ_STATUSES = ("new", "held", "weakened", "mixed", "not_testable")
+VERDICTS = ("held", "weakened", "mixed", "not_testable")
+EFFECTS = ("supports", "weakens", "neutral")
+EXPECTATION_STATES = ("scheduled_known", "new_since_previous", "not_observed")
+OPTIONAL_REFS = {"type": "array", "items": IDENTIFIER, "maxItems": 4, "uniqueItems": True}
+DEPTH = obj({
+    # The standing interpretation, with the carried read it continues (null for a new one) and its status against it.
+    "read": obj({"carried_id": dict(IDENTIFIER, type=["string", "null"]), "status": {"enum": list(READ_STATUSES)},
+                 "text": text_field(180, optional=True), "evidence_ids": OPTIONAL_REFS}),
+    "rival": obj({"text": text_field(140, optional=True), "favored_by": text_field(100, optional=True),
+                  "evidence_ids": OPTIONAL_REFS}),
+    "counterevidence": {"type": "array", "maxItems": 3, "items": obj({"evidence_id": IDENTIFIER,
+                                                                      "note": text_field(100)})},
+    "changed_since": {"type": "array", "maxItems": 2, "items": obj({
+        "comparison_id": IDENTIFIER, "effect": {"enum": list(EFFECTS)}, "text": text_field(140),
+        "evidence_ids": REFS})},
+    "expectation": obj({"state": {"enum": list(EXPECTATION_STATES)}, "text": text_field(140, optional=True),
+                        "evidence_ids": OPTIONAL_REFS}),
+    "breaks_if": obj({"condition": text_field(120, optional=True), "horizon": text_field(87, optional=True),
+                      "evidence_ids": OPTIONAL_REFS}),
+    "prior_calls": {"type": "array", "maxItems": 2, "items": obj({
+        "carried_id": IDENTIFIER, "verdict": {"enum": list(VERDICTS)}, "reason": text_field(120),
+        "evidence_ids": REFS})},
+})
 
-def narrative_schema(profile=None):
-    """The one contract, with the edition's smaller bounds applied for light checkpoints."""
+
+def depth_schema(schema):
+    """`schema` (a v2 narrative contract) extended with the depth object: a copy, the argument is never changed."""
+    extended = json.loads(json.dumps(schema))
+    extended["properties"]["schema_version"] = {"const": DEPTH_SCHEMA_VERSION}
+    extended["properties"]["depth"] = json.loads(json.dumps(DEPTH))
+    extended["required"] = list(extended["properties"])
+    return extended
+
+
+def depth_enabled():
+    return experiments.analysis_enabled("depth_fields")
+
+
+def narrative_schema(profile=None, depth=None):
+    """The one contract, with the edition's smaller bounds applied for light checkpoints.
+
+    `depth` (default: the `depth_fields` flag) adds the analytical-depth object; off, the result is exactly the v2
+    contract."""
+    depth = depth_enabled() if depth is None else depth
+    if depth:
+        return depth_schema(narrative_schema(profile, depth=False))
     if not profile:
         return NARRATIVE_SCHEMA
     schema = json.loads(json.dumps(NARRATIVE_SCHEMA))
@@ -466,14 +523,200 @@ def repair_citations(narrative, context, rules):
     return repaired, repairs
 
 
-def validate_narrative(narrative, packet, context=None, schema=None):
+# Depth fields speak in the Director's labels (docs/analytical-depth-schema.md). A claim that rests on one observation
+# carries no causal wording (R16: "the 2-year rose after the statement" is an observation, "the dots drove it" a
+# hypothesis); and the Brief holds no market-implied pricing, so none may be claimed.
+# Lexical screens, not understanding: they catch the common wordings and cannot be complete (a paraphrase passes), and
+# they have never been run against model output. Everything below applies to the depth fields only; the v2 validator
+# does not use these names.
+CAUSAL_LANGUAGE = re.compile(
+    r"\b(because|caused?|causes|causing|due to|driven by|driv(?:es|ing)|drove|led to|leads? to|as a result|"
+    r"result of|owing to|thanks to|on account of|on the back of|in response to|in reaction to|reaction to|"
+    r"responded? to|stemm?(?:ed|ing) from|stems from|attributable to|trigger(?:ed|s|ing)?|spark(?:ed|s|ing)?|"
+    r"fuel(?:l?ed|s|l?ing)|weigh(?:ed|s|ing) on|weighed down|lift(?:ed|s|ing)|"
+    r"push(?:ed|es|ing) (?:up|down|higher|lower)|dragg?(?:ed|ing) (?:down|lower|on))\b", re.I)
+MARKET_ACTORS = (r"(?:the |a )?(?:markets?|traders?|investors?|participants|the street|wall street|dealers|"
+                 r"analysts|economists|the crowd|positioning)")
+PRICING_CLAIMS = re.compile(
+    r"\b(pric(?:e|es|ed|ing)[- ]in\b|priced (?:for|to|as)\b|already (?:in the price|priced|discounted|reflected in)|"
+    r"in the price\b|market[- ]implied|implied (?:by|probabilit|odds)\w*|futures|fed ?watch|consensus|whisper|odds\b|"
+    + MARKET_ACTORS + r" (?:(?:is|are|was|were|has|have|had|to|will|would|may|might|now|already|still)\s+)*"
+    r"(?:expect\w*|anticipat\w*|bett?(?:ing|s)?\b|position(?:ed|ing)? for|discount\w*|looks? for|looking for|"
+    r"pric\w+|wager\w*|reckon\w*)|discounting\b)", re.I)
+# Advice, in the forms a recommendation takes. "sell-off" is removed first (SELL_OFF); "short-dated", "long end" and
+# similar descriptive uses carry none of these shapes.
+DEPTH_TRADE_ADVICE = re.compile(
+    r"\b(adding|trimming|trimmed|overweight|underweight|take profits?|stop[- ]loss|reduce exposure|"
+    r"(?:go|going|get|getting|stay|staying|be|being|remain|remaining)\s+(?:long|short)\b|"
+    r"shorting|(?:long|short) (?:position|positions|trade|trades|exposure)|"
+    r"(?:worth|consider|considering|time to|reason to|should|could)\s+(?:add|adding|trim|trimming|buy|buying|sell|"
+    r"selling|hold|holding|own|owning|reduc\w+|increas\w+|rotat\w+|hedg\w+|lighten\w*|accumulat\w+|cutting|"
+    r"raising|fad\w+))", re.I)
+
+
+def depth_language_problem(text, refs):
+    """Why a depth text may not be accepted, or None. Every depth text, whichever field: no pricing claim (the Brief
+    holds no market-implied data), no trade advice, no causal wording on fewer than two distinct cited observations
+    (R16). A lexical screen: it cannot be complete."""
+    if PRICING_CLAIMS.search(text):
+        return "claims market pricing or expectations the Brief does not hold"
+    plain = SELL_OFF.sub("", text)
+    if TRADE_LANGUAGE.search(plain) or DEPTH_TRADE_ADVICE.search(plain):
+        return "trade language"
+    if CAUSAL_LANGUAGE.search(text) and len(set(refs)) < 2:
+        return "causal wording on a single observation"
+    return None
+
+
+def validate_depth(narrative, packet, catalog, context):
+    """The analytical-depth rules, on a narrative whose schema already holds (`narrative["depth"]`).
+
+    Every claim cites evidence the context supplied (`catalog` is the supplied current evidence); `expectation` cites
+    only scheduled events and releases the packet holds, or says `not_observed`; `prior_calls` name the carried read and
+    are `not_testable` when it cannot be assessed; no claim on one observation uses causal wording; nothing claims
+    market-implied pricing, which the Brief does not hold."""
+    depth = narrative["depth"]
+    prior = (context or {}).get("prior_state") or {}
+    carried = prior.get("read") if prior.get("status") == "available" else None
+    prior_refs = set(prior_values(context)) if carried else set()
+    shown = set(catalog)
+    events = {row["id"] for row in model_packet(packet)["events"]}
+    releases = {ident for ident, row in catalog.items() if row.get("frequency") == "release"}
+
+    def current(refs, where, minimum=0):
+        refs = list(refs)
+        if len(refs) < minimum:
+            raise ValueError(f"{where} needs at least {minimum} cited observation")
+        missing = [ref for ref in refs if ref not in shown]
+        if missing:
+            raise ValueError(f"unknown, unavailable, or unsupplied evidence reference at {where}: "
+                             + ", ".join(sorted(missing)))
+
+    def language(text, refs, where):
+        problem = depth_language_problem(text, refs)
+        if problem:
+            raise ValueError(f"{where}: {problem}")
+
+    read, rival, expectation, breaks = depth["read"], depth["rival"], depth["expectation"], depth["breaks_if"]
+    # read
+    if bool(read["text"].strip()) != bool(read["evidence_ids"]):
+        raise ValueError("depth.read text and evidence must be both present or both empty")
+    if read["carried_id"] is None:
+        if read["status"] not in ("new", "not_testable"):
+            raise ValueError("a read that continues no carried read can only be new or not_testable")
+    else:
+        if carried is None or read["carried_id"] != carried["id"]:
+            raise ValueError("depth.read names an unknown carried read")
+        if read["status"] == "new":
+            raise ValueError("a carried read cannot be restarted as new")
+    current(read["evidence_ids"], "depth.read")
+    if read["text"]:
+        language(read["text"], read["evidence_ids"], "depth.read")
+    # rival
+    if bool(rival["text"].strip()) != bool(rival["favored_by"].strip()):
+        raise ValueError("depth.rival needs both the explanation and the observation that would favour it")
+    if bool(rival["text"].strip()) != bool(rival["evidence_ids"]):
+        raise ValueError("depth.rival text and evidence must be both present or both empty")
+    if rival["text"]:
+        if not read["text"]:
+            raise ValueError("depth.rival competes with a read; there is none")
+        current(rival["evidence_ids"], "depth.rival")
+        for key in ("text", "favored_by"):
+            language(rival[key], rival["evidence_ids"], f"depth.rival.{key}")
+    # counterevidence: held observations that cut against the read, never the read's own support
+    seen = set()
+    for index, item in enumerate(depth["counterevidence"]):
+        where = f"depth.counterevidence[{index}]"
+        if not read["text"]:
+            raise ValueError("depth.counterevidence cuts against a read; there is none")
+        current([item["evidence_id"]], where)
+        if item["evidence_id"] in read["evidence_ids"] or item["evidence_id"] in seen:
+            raise ValueError(f"{where} cites the read's own support or repeats an observation")
+        seen.add(item["evidence_id"])
+        language(item["note"], [item["evidence_id"]], where)
+    # changed_since: tied to deterministic comparisons exactly as `changes` is
+    comparisons = ({c["id"]: c for c in (context or {}).get("comparisons", [])}
+                   if prior.get("status") == "available" else {})
+    seen = set()
+    for index, change in enumerate(depth["changed_since"]):
+        where = f"depth.changed_since[{index}]"
+        comparison = comparisons.get(change["comparison_id"])
+        if comparison is None or change["comparison_id"] in seen:
+            raise ValueError("depth.changed_since names an unknown or repeated comparison")
+        seen.add(change["comparison_id"])
+        if comparison["status"] != "changed":
+            raise ValueError("only a deterministic changed comparison can be interpreted as a change")
+        foreign = set(change["evidence_ids"]) - {comparison.get("current_ref"), comparison.get("prior_ref")}
+        if foreign:
+            raise ValueError(f"{where} cites evidence outside its comparison: " + ", ".join(sorted(foreign)))
+        for ref in change["evidence_ids"]:
+            if ":" in ref and ref not in prior_values(context):
+                raise ValueError(f"prior evidence reference not admitted at {where}: {ref}")
+            if ":" not in ref and ref not in shown:
+                raise ValueError(f"unknown, unavailable, or unsupplied evidence reference at {where}: {ref}")
+        language(change["text"], change["evidence_ids"], where)
+    # expectation: only what was scheduled or released and is held; otherwise "not observed"
+    if expectation["state"] == "not_observed":
+        if expectation["text"] or expectation["evidence_ids"]:
+            raise ValueError("an expectation that is not observed carries no text and no evidence")
+    else:
+        if not expectation["text"].strip():
+            raise ValueError("depth.expectation needs its text")
+        current(expectation["evidence_ids"], "depth.expectation", 1)
+        if not all(ref in events or ref in releases for ref in expectation["evidence_ids"]):
+            raise ValueError("depth.expectation may cite only scheduled events and releases the packet holds")
+        language(expectation["text"], expectation["evidence_ids"], "depth.expectation")
+    if PRICING_CLAIMS.search(expectation["text"]):
+        raise ValueError("depth.expectation claims market pricing or expectations the Brief does not hold")
+    # breaks_if: the invalidation condition of the read itself, with a horizon
+    if read["text"]:
+        if not breaks["condition"].strip():
+            raise ValueError("a read needs the condition that would break it")
+        horizon = breaks["horizon"]
+        if horizon not in HORIZONS and not EVENT_HORIZON.fullmatch(horizon):
+            raise ValueError("depth.breaks_if needs a valid horizon")
+        if horizon.startswith("EVENT(") and horizon[6:-1] not in events:
+            raise ValueError("depth.breaks_if references unknown event horizon")
+        current(breaks["evidence_ids"], "depth.breaks_if", 1)
+        language(breaks["condition"], breaks["evidence_ids"], "depth.breaks_if")
+    elif breaks["condition"] or breaks["horizon"] or breaks["evidence_ids"]:
+        raise ValueError("depth.breaks_if breaks a read; there is none")
+    # prior_calls: the verdict on the carried read, restricted exactly as a watch update is
+    seen = set()
+    for index, call in enumerate(depth["prior_calls"]):
+        where = f"depth.prior_calls[{index}]"
+        if carried is None or call["carried_id"] != carried["id"] or call["carried_id"] in seen:
+            raise ValueError("depth.prior_calls names an unknown or repeated carried read")
+        seen.add(call["carried_id"])
+        if carried["evaluability"] != "assessable" and call["verdict"] != "not_testable":
+            raise ValueError("a read without comparable current evidence can only be not_testable")
+        for ref in call["evidence_ids"]:
+            if ":" in ref and ref not in prior_refs:
+                raise ValueError(f"prior evidence reference not admitted at {where}: {ref}")
+            if ":" not in ref and ref not in shown:
+                raise ValueError(f"unknown, unavailable, or unsupplied evidence reference at {where}: {ref}")
+        if call["verdict"] != "not_testable" and not any(":" not in ref for ref in call["evidence_ids"]):
+            raise ValueError("a verdict on a carried read must cite current evidence")
+        language(call["reason"], call["evidence_ids"], where)
+        if read["carried_id"] == call["carried_id"] and read["status"] != call["verdict"]:
+            raise ValueError("the read's status must equal the verdict given on the read it continues")
+    if carried is not None and read["carried_id"] is not None and not seen:
+        raise ValueError("a carried read needs a prior_calls verdict")
+    return narrative
+
+
+def validate_narrative(narrative, packet, context=None, schema=None, depth=None):
     """Mechanical grounding: schema, mode, references that exist in admitted evidence and were
     actually supplied in the analyst context, numeric placeholders, and trade/current-language rules.
 
-    `schema` is the contract actually advertised to the model; by default the edition's profile-bounded one.
+    `schema` is the contract actually advertised to the model; by default the edition's profile-bounded one, with the
+    analytical-depth object when `depth` (default: the `depth_fields` flag) is on. The depth rules apply exactly when
+    the contract holds a `depth` object.
     """
     profile = (context or {}).get("edition") or edition_profile(packet["run"]["checkpoint"])
-    errors = list(Draft202012Validator(acceptance_schema(schema or narrative_schema(profile))).iter_errors(narrative))
+    schema = schema or narrative_schema(profile, depth=depth)
+    with_depth = "depth" in schema.get("properties", {})
+    errors = list(Draft202012Validator(acceptance_schema(schema)).iter_errors(narrative))
     if errors:
         raise ValueError("malformed narrative at " + ".".join(map(str, errors[0].absolute_path)))
     if narrative["mode"] != packet["run"]["mode"]:
@@ -499,13 +742,17 @@ def validate_narrative(narrative, packet, context=None, schema=None):
             raise ValueError("unknown, unavailable, or unsupplied evidence reference: "
                              + ", ".join(sorted(refs - catalog.keys())))
     validate_state(narrative, context, set(catalog), {row["topic"] for row in catalog.values() if "topic" in row})
+    if with_depth:
+        validate_depth(narrative, packet, catalog, context)
     values = {ident: row for ident, row in catalog.items()}
     values.update(prior_values(context))
     records += [*narrative["relationships"], *narrative["watch_updates"], *narrative["changes"]]
+    if with_depth:
+        records += depth_records(narrative)
     for record in records:
         refs = set(record["evidence_ids"])
         for key in ("title", "text", "limitation", "uncertainty", "alternative", "condition",
-                    "confirmation", "contradiction", "horizon", "statement", "reason"):
+                    "confirmation", "contradiction", "horizon", "statement", "reason", "favored_by", "note"):
             text = record.get(key, "")
             if key == "horizon" and EVENT_HORIZON.fullmatch(text):
                 continue  # a reference to an admitted event (checked below), not a numeric claim: bls-event-0
@@ -551,7 +798,62 @@ def synthesis_packet(packet):
     return analyst_context(packet)
 
 
-def construct_prompt(packet, full=False, context=None, include_schema=True):
+def wire_projection():
+    """The context layout the analyst reads: the exact "tabular" layout when the `context_projection` flag is on, else
+    "canonical". "compact" (rounded numbers and clocks) is never what the flag selects: it is an explicit
+    `construct_prompt(projection="compact")`, used by the evaluation harness."""
+    return "tabular" if experiments.analysis_enabled("context_projection") else "canonical"
+
+
+def projection_record(wire):
+    """What the request was built under that differs from the default, for the attempt record: `context_projection`
+    when the layout actually sent is not the canonical one, `depth_fields` when the analytical-depth contract was sent.
+    Flags off, `{}`: every attempt record is exactly what it was before either existed, and an absent key means the
+    default (canonical layout, v2 contract)."""
+    applied = wire.get("context_projection", "canonical")
+    record = {} if applied == "canonical" else dict(context_projection=applied)
+    return dict(record, **depth_record(wire.get("depth_fields")))
+
+
+def recorded_projection(attempt):
+    """The layout an attempt's request was built with, read from the attempt's own record (never from today's flag).
+
+    An attempt records `context_projection` only when the layout was not the canonical one, so an attempt without the
+    key is canonical by definition: every attempt written before the layout existed, and every one written with the
+    flag off. A value that is not a known layout is refused with a readable reason rather than guessed."""
+    if not isinstance(attempt, dict):
+        raise ValueError("the attempt record is not on file, so the layout it was sent under is unknown")
+    if "context_projection" not in attempt:
+        return "canonical"
+    recorded = attempt["context_projection"]
+    if not isinstance(recorded, str) or recorded not in CONTEXT_PROJECTIONS:
+        raise ValueError(f"the attempt records an unknown context layout ({recorded!r}); it cannot be rebuilt")
+    return recorded
+
+
+def depth_instructions():
+    """The analytical-depth addendum to the system prompt (`prompts/synthesis-depth.md`), read only when asked for."""
+    return (ROOT / "prompts/synthesis-depth.md").read_text()
+
+
+def recorded_depth(attempt):
+    """Whether an attempt's request carried the analytical-depth addendum and schema, from its own record. An
+    attempt without `depth_fields` is a v2 request by definition (every record written before the flag existed, and
+    every one written with it off)."""
+    if not isinstance(attempt, dict):
+        raise ValueError("the attempt record is not on file, so the contract it was sent under is unknown")
+    recorded = attempt.get("depth_fields", False)
+    if recorded is not True and recorded is not False:
+        raise ValueError(f"the attempt records an unknown depth setting ({recorded!r}); it cannot be rebuilt")
+    return recorded
+
+
+def depth_record(depth):
+    return dict(depth_fields=True) if depth else {}
+
+
+def construct_prompt(packet, full=False, context=None, include_schema=True, projection=None, report=None,
+                     depth=None):
     """Default payload is the saved analyst context (bounded projection accepted on 2026-09-08).
 
     `context` is the exact saved artifact when the caller persisted one; otherwise it is built here.
@@ -559,8 +861,18 @@ def construct_prompt(packet, full=False, context=None, include_schema=True):
     OpenRouter retains a schema copy, in the same factored form `response_format` enforces: run
     34278983083 failed banner schema validation with strict response_format but no copy. The
     isolated CLI supplies its contract through --json-schema and opts out of the duplicate copy.
+    `projection` (default: `wire_projection()`) changes only the layout of the user message, never the saved
+    context; the layout actually applied is written to `report["context_projection"]` when a dict is supplied.
+    `depth` (default: the `depth_fields` flag) appends the analytical-depth addendum to the system prompt and extends
+    the schema copy with the depth object; `report["depth_fields"]` is set to True when it was used. Off,
+    the request is byte for byte the v2 request. The `full` diagnostic payload never carries it.
     """
-    instructions = (ROOT / "prompts/synthesis.md").read_text()
+    depth = (depth_enabled() if depth is None else depth) and not full
+    instructions = synopsis.instructions((ROOT / "prompts/synthesis.md").read_text())
+    if depth:
+        instructions = instructions.rstrip("\n") + "\n\n" + depth_instructions()
+    if report is not None and depth:
+        report["depth_fields"] = True
     profile = edition_profile(packet["run"]["checkpoint"])
     if full:
         model_view = model_packet(packet)
@@ -569,10 +881,12 @@ def construct_prompt(packet, full=False, context=None, include_schema=True):
         limit = 120_000
     else:
         context = context if context is not None else analyst_context(packet, profile)
-        projected = dict(context)
+        projected, applied = project_context(context, projection or wire_projection())
+        if report is not None:
+            report["context_projection"] = applied
         limit = min(120_000, profile["input_limit_bytes"])
     if include_schema:
-        schema = NARRATIVE_SCHEMA if full else narrative_schema(context.get("edition") or profile)
+        schema = NARRATIVE_SCHEMA if full else narrative_schema(context.get("edition") or profile, depth=depth)
         projected["output_schema"] = factored_transport_schema(schema)
     user = compact_json(projected)
     size = len(user.encode())
@@ -587,13 +901,42 @@ def construct_prompt(packet, full=False, context=None, include_schema=True):
     return instructions, user
 
 
-class _TransientOpenRouterError(ValueError):
-    pass
+class ProviderFailure(ValueError):
+    """A failure of the provider exchange, classified where it arose (MI-BRIEF-HARDENING-03).
+
+    `kind` is the one class the exchange assigns, never inferred from the message afterwards:
+    `transient` (a status in `TRANSIENT_OPENROUTER_STATUS`: 408, 429, 500, 502, 503, 504, the edge outages 520-524 and
+    the provider's overload 529; a refused, cut or timed-out connection), `unusable` (a response that arrived but holds
+    no usable synthesis), `credit` (HTTP 402, the allowance is spent), `authentication` (HTTP 401/403) and
+    `configuration` (any other 4xx, a retired model endpoint). A failure with no kind, including any other status such
+    as a 501, 505, 525 or 599, is unclassified. Whether a class may publish an evidence-only page is decided by the
+    caller from an explicit list, so an unclassified failure fails closed."""
+    kind = None
+
+    def __init__(self, message, kind=None):
+        super().__init__(message)
+        if kind is not None:
+            self.kind = kind
 
 
-class _GrammarRateLimitError(ValueError):
+def failure_kind(exc):
+    """The class the provider exchange assigned to `exc`, or None (unclassified, including every plain ValueError)."""
+    return exc.kind if isinstance(exc, ProviderFailure) else None
+
+
+def _carried(exc, message=None):
+    """`exc` re-raised under a new message with the class it was assigned."""
+    return ProviderFailure(message if message is not None else str(exc), failure_kind(exc))
+
+
+class _TransientOpenRouterError(ProviderFailure):
+    kind = "transient"
+
+
+class _GrammarRateLimitError(ProviderFailure):
     """The exact Anthropic grammar-compilation rate-limit 400 (`GRAMMAR_RATE_LIMIT`): the one provider error that
     earns one delayed retry of the identical request. Carries the sanitized status and error for provenance."""
+    kind = "transient"
 
     def __init__(self, status, error):
         self.status = status
@@ -614,12 +957,14 @@ class _AnthropicUnavailableError(_TransientOpenRouterError):
                          f"diagnostic={canonical({'http_status': status, 'error': error})}")
 
 
-class _ModelUnavailableError(ValueError):
+class _ModelUnavailableError(ProviderFailure):
     """OpenRouter reports the requested model has no eligible endpoint: the explicit "no endpoints
     found" 404 (never a bare or unrelated 404), a routing failure that precedes any billable
     generation, and the one condition eligible for a bounded model failover. OpenRouter's own `models`
     array does not recover from it — a "no endpoints" 404 halts that chain — so failover is made
-    explicitly. Carries the sanitized status and error for truthful provenance."""
+    explicitly. Carries the sanitized status and error for truthful provenance. With no fallback left it is a
+    configuration fault (the pinned model has no endpoint), not an outage."""
+    kind = "configuration"
 
     def __init__(self, status, error):
         self.status = status
@@ -648,7 +993,7 @@ def _openrouter_post(payload, api_key, timeout=180):
             return result
     except HTTPError as exc:
         if exc.code in {401, 403}:
-            raise ValueError("OpenRouter authentication failed") from None
+            raise ProviderFailure("OpenRouter authentication failed", "authentication") from None
         received = []
         error = _safe_error(exc, received=received)  # reads the body once; reused for every diagnostic below
         diagnostic = canonical({"http_status": exc.code, "error": error})
@@ -663,7 +1008,10 @@ def _openrouter_post(payload, api_key, timeout=180):
             raise _ModelUnavailableError(exc.code, error) from None
         if exc.code == 400 and _is_grammar_rate_limit(error):
             raise _GrammarRateLimitError(exc.code, error) from None
-        raise ValueError(f"OpenRouter HTTP {exc.code}; diagnostic={diagnostic}") from None
+        # 402: the allowance is spent (every later request fails alike until it is topped up). Any other 4xx is a
+        # request the provider will not accept as sent: a fault to fix, not an outage. Anything else is unclassified.
+        kind = "credit" if exc.code == 402 else "configuration" if 400 <= exc.code < 500 else None
+        raise ProviderFailure(f"OpenRouter HTTP {exc.code}; diagnostic={diagnostic}", kind) from None
     except (URLError, TimeoutError, OSError, UnicodeError, json.JSONDecodeError, RecursionError,
             http.client.HTTPException):
         # HTTPException covers a body cut off mid-read (IncompleteRead) and an unparseable status line: faults after
@@ -907,10 +1255,12 @@ def _synthesize_openrouter(packet, api_key, requester, sleeper, full, context, o
     api_key = api_key or os.environ.get("OPENROUTER_API_KEY")
     if not api_key:
         raise ValueError("OpenRouter credentials are not configured")
-    system, user = construct_prompt(packet, full=full, context=context)
+    wire = {}
+    system, user = construct_prompt(packet, full=full, context=context, report=wire)
     profile = edition_profile(packet["run"]["checkpoint"])
     analyst = analyst_model()
     rules = enabled_repairs()  # a configuration fault fails here, before anything is paid for
+    record_usage = experiments.analysis_enabled("usage_record")
     # The provider-enforced schema is the same factored form the prompt copy carries: the inlined contract,
     # small enough for Anthropic's strict-grammar compiler. `schema_hash` below records exactly this wire form.
     schema = factored_transport_schema(
@@ -950,6 +1300,8 @@ def _synthesize_openrouter(packet, api_key, requester, sleeper, full, context, o
                    fallback_model=fallback_model, requested_model=analyst["model"], profile=profile["profile"],
                    requested_at=requested_at, attempts=0, input_bytes=len(user.encode()), schema_hash=digest(schema),
                    prompt_hash=digest(dict(system=system, user=user)), evidence_hash=digest(packet))
+    # Recorded only when the request differs from the default (flags off: the record is unchanged).
+    attempt.update(projection_record(wire))
 
     def send(model):
         attempt.update(requested_model=model, attempts=attempt["attempts"] + 1)
@@ -979,7 +1331,7 @@ def _synthesize_openrouter(packet, api_key, requester, sleeper, full, context, o
             attempt[key]["outcome"] = "failed"
             if isinstance(exc2, _TransientOpenRouterError):
                 raise
-            raise ValueError(str(exc2)) from None  # a rate limit or 404 the second time: no third request
+            raise _carried(exc2) from None  # a rate limit or 404 the second time: no third request
         attempt[key]["outcome"] = "response"
         return served
 
@@ -990,7 +1342,7 @@ def _synthesize_openrouter(packet, api_key, requester, sleeper, full, context, o
             # Anthropic refused to compile the grammar before generating anything. Without an accounting hook the
             # second request could not be recorded first, so it fails closed as any other 400.
             if on_request is None:
-                raise ValueError(str(exc)) from None
+                raise _carried(exc) from None
             response = retried("grammar_retry", exc, GRAMMAR_RETRY_DELAY_SECONDS)
         except _AnthropicUnavailableError as exc:
             # Anthropic's own transient unavailability, relayed exactly. Without an accounting hook it stays the
@@ -999,19 +1351,21 @@ def _synthesize_openrouter(packet, api_key, requester, sleeper, full, context, o
                 raise
             response = retried("unavailable_retry", exc, UNAVAILABLE_RETRY_DELAY_SECONDS)
     except _TransientOpenRouterError as exc:
-        raise ValueError(f"OpenRouter transport failure; no automatic paid retry; cause={exc}") from None
+        raise ProviderFailure(f"OpenRouter transport failure; no automatic paid retry; cause={exc}",
+                              "transient") from None
     except _ModelUnavailableError as exc:
         if not fallback_model:
-            raise ValueError(str(exc)) from None
+            raise _carried(exc) from None
         primary_failure = dict(model=requested_model, status=exc.status, error=exc.error)
         attempt.update(primary_failure=primary_failure)
         requested_model = fallback_model
         try:
             response = send(requested_model)
         except _TransientOpenRouterError as exc2:
-            raise ValueError(f"OpenRouter transport failure; no automatic paid retry; cause={exc2}") from None
+            raise ProviderFailure(f"OpenRouter transport failure; no automatic paid retry; cause={exc2}",
+                                  "transient") from None
         except _ModelUnavailableError as exc2:
-            raise ValueError(str(exc2)) from None
+            raise _carried(exc2) from None
     fallback_used = primary_failure is not None
     if isinstance(response, dict):
         # A generation came back: what it cost is known whatever the local validation says about it.
@@ -1021,7 +1375,16 @@ def _synthesize_openrouter(packet, api_key, requester, sleeper, full, context, o
                        provider_route=response.get("provider", "unknown"), response_id=response.get("id"),
                        finish_reason=served.get("finish_reason", "unknown") if isinstance(served, dict) else "unknown",
                        usage=_safe_usage(response))
-    returned = _openrouter_narrative(response)
+        if record_usage:
+            session = packet["run"].get("session") or {}
+            attempt.update(usage_record=usage.usage_record(
+                attempt, session_date=session.get("date"), checkpoint=packet["run"].get("checkpoint"),
+                run_id=packet["run"].get("run_id"), system_bytes=len(system.encode())))
+    try:
+        returned = _openrouter_narrative(response)
+    except ValueError as exc:
+        # A response arrived and holds no usable synthesis: a failed paid attempt, classed as such.
+        raise ProviderFailure(str(exc), "unusable") from None
     narrative, repairs = repair_citations(returned, None if full else context, rules)
     attempt.update(repairs=repairs)
     try:
@@ -1057,7 +1420,9 @@ def _synthesize_openrouter(packet, api_key, requester, sleeper, full, context, o
                            repairs=repairs,
                            schema_hash=digest(schema),
                            prompt_hash=digest(dict(system=system, user=user)), evidence_hash=digest(packet),
-                           **{key: attempt[key] for key in RETRY_RECORDS if key in attempt})
+                           **{key: attempt[key] for key in RETRY_RECORDS if key in attempt},
+                           **{key: attempt[key] for key in ("context_projection", "depth_fields", "usage_record")
+                              if key in attempt})
 
 
 def synthesize(packet, runner=subprocess.run, full=False, context=None, on_request=None):
@@ -1067,7 +1432,8 @@ def synthesize(packet, runner=subprocess.run, full=False, context=None, on_reque
     executable = shutil.which("claude")
     if not executable:
         raise ValueError("Claude CLI is not installed")
-    system, user = construct_prompt(packet, full=full, context=context, include_schema=False)
+    wire = {}
+    system, user = construct_prompt(packet, full=full, context=context, include_schema=False, report=wire)
     analyst = analyst_model()
     rules = enabled_repairs()
     profile = edition_profile(packet["run"]["checkpoint"])
@@ -1082,8 +1448,9 @@ def synthesize(packet, runner=subprocess.run, full=False, context=None, on_reque
            {"HOME", "PATH", "LANG", "USER", "SHELL", "XDG_CONFIG_HOME", "SSL_CERT_FILE"}}
     with tempfile.TemporaryDirectory(prefix="market-brief-model-") as isolated:
         if on_request is not None:
+            # The layout actually sent is on the attempt record whichever route sends it (absent: canonical).
             on_request(dict(route="claude-cli", requested_model=analyst["cli_model"], profile=profile["profile"],
-                            attempts=1))
+                            attempts=1, **projection_record(wire)))
         try:
             result = runner(argv, input=user, text=True, capture_output=True,
                             timeout=180, cwd=isolated, env=env, check=False)
@@ -1100,16 +1467,30 @@ def synthesize(packet, runner=subprocess.run, full=False, context=None, on_reque
             narrative = json.loads(envelope.get("result", ""))
     except (json.JSONDecodeError, TypeError, AttributeError):
         raise ValueError("Claude did not return a structured narrative") from None
+    models = list(envelope.get("modelUsage", {}).keys())
+    provenance = projection_record(wire)
+    if experiments.analysis_enabled("usage_record"):
+        # The same record every route writes: tokens as the CLI reports them, or explicitly estimated/unavailable.
+        session = packet["run"].get("session") or {}
+        provenance["usage_record"] = usage.cli_usage_record(
+            envelope, analyst["cli_model"], models, session_date=session.get("date"),
+            checkpoint=packet["run"].get("checkpoint"), run_id=packet["run"].get("run_id"),
+            system_bytes=len(system.encode()), user_bytes=len(user.encode()),
+            context_projection=wire.get("context_projection", "canonical"))
     try:
         repaired, repairs = repair_citations(narrative, None if full else context, rules)
         validated = validate_narrative(repaired, packet, None if full else context, schema)
     except (TypeError, AttributeError):
         raise ValueError("Claude did not return a structured narrative") from None
     except ValueError as exc:
-        raise NarrativeRejected(str(exc), narrative) from None
-    models = list(envelope.get("modelUsage", {}).keys())
+        rejection = NarrativeRejected(str(exc), narrative)
+        if provenance:
+            # Only when a flag recorded something: a paid rejection keeps the layout and usage it was sent under.
+            rejection.attempt = dict(route="claude-cli", requested_model=analyst["cli_model"],
+                                     profile=profile["profile"], attempts=1, **provenance)
+        raise rejection from None
     return validated, dict(route="claude-cli", requested_model=analyst["cli_model"], profile=profile["profile"],
                            resolved_models=models or ["not exposed"], repairs=repairs,
                            schema_hash=digest(transport_schema(schema)),
                            prompt_hash=digest(dict(system=system, user=user)),
-                           evidence_hash=digest(packet))
+                           evidence_hash=digest(packet), **provenance)

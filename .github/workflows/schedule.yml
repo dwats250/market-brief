@@ -340,6 +340,30 @@ jobs:
             !runs/continuity/
           if-no-files-found: ignore
           retention-days: 30
+      - name: Push this run to the private archive repository
+        # MI-CONVERGENCE-03 WP1 (decision D3), hardened in MI-ARCHIVE-PRODUCTION-01: a durable copy beyond the 30-day
+        # artifacts. Off unless the repository variable MB_ARCHIVE_PUSH is 'true' (unset: this step is skipped and
+        # nothing else in the job changes). Coverage is decided by the tool from the run's own metadata: every
+        # production run that published a page (a data-only page after a rejected synthesis included) or was accepted,
+        # with its continuity bundle; a paid-attempt record is always kept. The same push sweeps earlier runs'
+        # accounting artifacts, because this run's own are written by the steps pinned last, after this one.
+        # Never fatal and after every page, continuity and run-archive step, so it gates none of them; its short
+        # timeout bounds how long it can delay the attempt record and the accounting steps. Its outcome is recorded by
+        # the last-but-one step below and judged by the daily audit, so a failed or timed-out push is not silent.
+        # The token reaches git only through the environment (docs/run-archive-v2.md): never a URL, argv or a file.
+        id: archive_push
+        if: always() && vars.MB_ARCHIVE_PUSH == 'true' && steps.checkpoint.outputs.run == 'true' && inputs.experiment != true && inputs.commissioning != true
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          MB_ARCHIVE_REPO: ${{ vars.MB_ARCHIVE_REPO }}
+          MB_ARCHIVE_TOKEN: ${{ secrets.MB_ARCHIVE_TOKEN }}
+          # Read-only: lists and downloads earlier runs' accounting artifacts for the sweep (actions: read).
+          GH_TOKEN: ${{ github.token }}
+          CHECKPOINT: ${{ steps.checkpoint.outputs.checkpoint }}
+        run: |
+          python scripts/archive_store/archive_store.py archive-run --runs runs --bundle runs/continuity/bundle.json \
+            --scratch "$RUNNER_TEMP/mb-archive" --source-repository "$GITHUB_REPOSITORY"
       - name: Name this run's paid synthesis attempt
         # A production synthesis writes runs/attempts/<session>-<checkpoint>.json before its provider request is
         # sent, whatever it then does. These two steps come last and run always(), so they record a rejected or
@@ -379,6 +403,9 @@ jobs:
           RECEIPT_DEPLOY: ${{ steps.deployment_retry.outcome != 'skipped' && steps.deployment_retry.outcome || steps.deployment.outcome }}
           RECEIPT_ARCHIVE: ${{ steps.archive.outcome }}
           RECEIPT_PUBLISH_SHA: ${{ steps.publish.outputs.sha }}
+          # 'skipped' (the archive is off) adds nothing to the receipt.
+          RECEIPT_ARCHIVE_PUSH: ${{ steps.archive_push.outcome }}
+          RECEIPT_ARCHIVE_PUSH_RESULT: ${{ steps.archive_push.outputs.result }}
         run: |
           python -m market_brief receipt
           for record in runs/receipts/*.json; do
@@ -393,6 +420,15 @@ jobs:
           path: runs/receipts/${{ steps.receipt.outputs.key }}.json
           if-no-files-found: error
           retention-days: 90
+      - name: Raise this checkpoint's operational alarm
+        # Last, after the page, continuity, evidence, attempt record and receipt are all safe: a spent allowance, a
+        # refused credential or a request the provider rejects ends the run red so GitHub's failure email names the fix
+        # at once, without withholding an evidence-only page already published. The receipt carries the same alarm, so
+        # the receipt audit still counts that page as published.
+        if: always() && steps.checkpoint.outputs.run == 'true' && inputs.commissioning != true && inputs.experiment != true
+        env:
+          RECEIPT_CHECKPOINT: ${{ steps.checkpoint.outputs.checkpoint }}
+        run: python -m market_brief alarm
 
   cloudflare-smoke:
     if: inputs.cloudflare_smoke == true && inputs.cloudflare_wakeup == true

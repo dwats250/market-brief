@@ -71,7 +71,7 @@ MISMATCH = "take text and evidence must be both present or both empty"
 # WP-MB-STATE-01 adds the .shift rules for the "Since the analysis" check (inset surface, rates-lead metrics).
 # WP-MB-RATES-INTELLIGENCE-01 adds the .rates-panel, .rates-chart and dl.rates-facts rules (existing tokens only).
 # WP-MB-UX-DIGEST-01 adds wrapping and summary rules for the rates and coverage disclosures.
-STYLE_SHA256 = "f1cc4d37c258c394254df9b306d4bee067a5859c45904a9187a04200926e4096"
+STYLE_SHA256 = "e0db5b0c24c3efcf2a51b007fc699d0548a4980a45faccec2fe7f3730d91408c"
 
 
 def with_take(value=None, text=TAKE, ids=TAKE_IDS):

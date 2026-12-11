@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Research &amp; Reference Library — Amon Hen</title>
+<style>{% include 'amon-foundation.css' %}</style>
+<style>{% include 'amon.css' %}</style>
+<style>{% include "_amon_publication.css" %}</style></head>
+<body>
+<a class="skip" href="#reading">Skip to reading</a>
+<div class="ah-frame">
+{% set site_root = ".." %}
+{% set current = "research" %}
+{% include '_amon_masthead.html.j2' %}
+<main class="reading{% if page and page.style %} {{ page.style }}{% endif %}" id="reading">
+<header>
+<p class="eyebrow">{% if page and page.kicker %}{{ page.kicker }}{% else %}Research &amp; Reference Library{% endif %}</p>
+<h1>Research &amp; Reference Library</h1>
+<p class="deck">{% if page and page.deck %}{{ page.deck }}{% else %}Dated reference primers and research records, preserving original figures, calculations, dates, and provenance. Unpublished sources remain an internal record, not published.{% endif %}</p>
+</header>
+
+{% if holds_active %}
+<aside class="limit" role="note">
+<p><strong class="lead">Release hold</strong> Some owner-only and held research entries are excluded from this release view.</p>
+</aside>
+{% endif %}
+
+{% if page and page.blocks %}
+<article class="library-overview">
+{% if page.title %}<h2>{{ page.title }}</h2>{% endif %}
+{% for block in page.blocks %}
+{% if block.heading %}<h2>{{ block.heading }}</h2>{% endif %}
+{% if block.figure %}
+<figure class="ah-fig">
+{{ block.figure | figure(block.figure_id or block.heading or ("fig-" ~ loop.index)) }}
+{% if block.figure.caption %}<figcaption>{{ block.figure.caption }}</figcaption>{% endif %}
+</figure>
+{% endif %}
+{% for paragraph in block.paragraphs %}<p>{{ paragraph }}</p>{% endfor %}
+{% if block.chart %}<figure><img src="{{ block.chart.file }}" alt="{{ block.chart.alt }}" width="780" height="474"><figcaption>{{ block.chart.caption }}</figcaption></figure>{% endif %}
+{% if block.links %}<p class="sources">{% for label, url in block.links %}{% if url %}<a href="{{ url }}">{{ label }}</a>{% else %}<span class="unpublished">{{ label }}: internal record, not published</span>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+{% endfor %}
+</article>
+{% endif %}
+
+{% macro render_entry(entry) %}
+<li id="{{ entry.slug }}">
+{% if entry.slug == "real-yields-and-breakevens" %}<span id="real-yields"></span>{% endif %}
+{% if entry.slug == "overnight-money" %}<span id="funding"></span>{% endif %}
+<p class="eyebrow">{{ entry.kicker }} · {{ entry.date }} · {{ entry.audience_label }}</p>
+<p class="entry-title"><a href="{{ entry.domain }}/{{ entry.slug }}/index.html">{{ entry.title }}</a></p>
+<p>{{ entry.summary }}</p>
+<details class="ah-disclosure">
+<summary>Documents &amp; provenance ({{ entry.documents | length }})</summary>
+<ul class="docs">
+{% for d in entry.documents %}
+<li><a href="{{ entry.domain }}/{{ entry.slug }}/{{ d.slug }}.html">{{ d.label }}</a> <span class="ah-num">({{ d.words }} words)</span></li>
+{% endfor %}
+</ul>
+<dl class="record">
+<dt>Observed through</dt><dd>{{ entry.observed_through }}</dd>
+<dt>Status</dt><dd>{{ entry.status }}</dd>
+</dl>
+</details>
+</li>
+{% endmacro %}
+
+<section class="library" id="reference-library">
+<h2>Reference Library</h2>
+<ul class="library-index">
+{% for entry in reference_entries %}
+{{ render_entry(entry) }}
+{% endfor %}
+</ul>
+</section>
+
+<section class="library" id="research">
+<h2>Research</h2>
+{% if research_entries %}
+<ul class="library-index">
+{% for entry in research_entries %}
+{{ render_entry(entry) }}
+{% endfor %}
+</ul>
+{% else %}
+<p class="limit">No research entries are included in this release view.</p>
+{% endif %}
+</section>
+
+<section class="library" id="sheets">
+<h2>Reference Sheets</h2>
+<ul class="docs">
+{% for entry in all_entries %}
+{% if entry.sheet_doc %}
+<li><a href="{{ entry.domain }}/{{ entry.slug }}/{{ entry.sheet_doc.slug }}.html">{{ entry.title }}</a></li>
+{% endif %}
+{% endfor %}
+</ul>
+</section>
+
+{% if references %}
+<section class="library" id="reference-notes">
+<h2>Reference notes &amp; figures</h2>
+<ul class="library-index">
+{% for item in references %}<li><a href="#ref-{{ item.id }}">{{ item.title }}</a></li>{% endfor %}
+</ul>
+{% for item in references %}
+<article class="reference-entry" id="ref-{{ item.id }}">
+<h3>{{ item.title }}</h3>
+<p>{{ item.explanation }}</p>
+<figure>
+{% if item.figure %}<div class="ah-fig">{{ item.figure | figure(item.id ~ "-fig") }}</div>{% endif %}
+<div class="clock">{{ item.relationship }}</div>
+<figcaption>{{ item.example }}</figcaption>
+</figure>
+<p>{{ item.limit }}</p>
+<p class="sources">{% if item.source[1] %}<a href="{{ item.source[1] }}">{{ item.source[0] }}</a>{% else %}<span class="unpublished">Source: {{ item.source[0] }}, an internal record, not published</span>{% endif %}</p>
+</article>
+{% endfor %}
+</section>
+{% endif %}
+</main>
+
+</div>
+{% from "_amon_publication.html.j2" import footer %}{{ footer(site_root) }}</body>
+</html>

@@ -1,0 +1,32 @@
+/* Analytical continuity (MI-CONVERGENCE-05 WP3b). Native Brief only, behind the `analysis_depth` flag. It reuses the
+   foundation tokens and the Brief's own then → now rows, watch gutter, eyebrow and fine-print styles; it adds spacing
+   and a plain list, nothing else: no colour, font or asset of its own. */
+
+.depth-window{margin:0 0 var(--s4)}
+.depth-window .then-now{margin-top:var(--s2)}
+.depth-statement{color:var(--ink)}.depth-statement.material{color:var(--ink)}
+.depth-basis{color:var(--faint);font-size:13px}
+.depth-verdict .role{font-size:11px;font-weight:650;letter-spacing:.1em;text-transform:uppercase;margin-right:var(--s2)}
+
+.depth-read{margin:var(--s5) 0 var(--s4)}
+.depth-read>.eyebrow,.depth-held-body>.eyebrow{margin-top:var(--s5)}
+.depth-line{margin:var(--s2) 0 0;font-size:15px;line-height:1.5;color:var(--muted)}
+.depth-line .eyebrow{display:block;margin:0 0 var(--s1)}
+.depth-line b{color:var(--ink);font-weight:600}
+.depth-list{list-style:none;margin:var(--s2) 0 0;padding:0;max-width:var(--measure)}
+.depth-list li{position:relative;margin:0 0 var(--s3);font-size:15px;line-height:1.45}
+.depth-list li::before{content:"";position:absolute;left:calc(-1*var(--hang));top:.62em;width:5px;height:5px;background:var(--teal)}
+.depth-list small{display:block;margin-top:2px;font-size:12.5px;line-height:1.4;color:var(--faint)}
+.depth-read .watch{margin-top:var(--s3)}
+.depth-held-body{padding:0 0 var(--s3)}
+.depth-held-body .fine{max-width:var(--measure)}
+
+@media(max-width:600px){
+  .depth-line,.depth-list li{font-size:14.5px}
+  .depth-list small{font-size:12px}
+}
+.depth-prints{margin:var(--s1) 0 0;max-width:var(--measure)}
+/* the note under a change ("turned · crossed a magnitude class") wraps inside its own column instead of widening the row;
+   scoped here so the shared then-now rules stay as they are */
+.depth-window .tn-row .step{min-width:0}
+.depth-window .tn-row .step small{white-space:normal;overflow-wrap:anywhere}

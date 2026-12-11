@@ -26,7 +26,8 @@ MEMORY_FILE = "session_memory.json"
 # Every row the record keeps carries these fields when its original row had them: enough to cite it again with its
 # original attribution and clocks, and to recompute its metric identity (`evidence.metric_identity`).
 LINEAGE_FIELDS = ("id", "topic", "metric", "value", "unit", "baseline", "observed_at", "retrieved_at", "source_id",
-                  "frequency", "status", "formula_version", "input_ids", "adjustment", "window_start", "sample_count")
+                  "frequency", "status", "formula_version", "input_ids", "adjustment", "window_start", "sample_count",
+                  "basis_label")
 SOURCE_FIELDS = ("id", "name", "kind", "url", "provider", "feed", "plan", "data_delay", "expected_freshness")
 RETURN_GROUPS = ("MARKET", "SECTORS", "METALS", "MEGACAPS")
 RATES_SOURCES = ("treasury", "treasury-real")

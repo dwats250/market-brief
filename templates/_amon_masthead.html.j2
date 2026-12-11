@@ -1,0 +1,6 @@
+{#- The one reading-desk masthead (AH-BRIEF-03). Needs site_root (path to the site root, no trailing slash) and
+    current (route key: brief, second-read, research, about, editions). -#}
+<header class="ah-mast"><a class="ah-brand" href="{{ site_root }}/index.html">Amon Hen</a><nav aria-label="Reading desk">
+{%- for key, label, route in [('brief', 'Brief', ''), ('second-read', 'The Second Read', 'second-read/'), ('research', 'Research', 'research/'), ('about', 'About', 'about/')] -%}
+<a href="{{ site_root }}/{{ route }}index.html"{% if key == current %} aria-current="page"{% endif %}>{{ label }}</a>
+{%- endfor %}</nav></header>

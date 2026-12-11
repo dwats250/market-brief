@@ -33,6 +33,17 @@ REQUIRED_SOURCES = ("treasury", "treasury-real", "nyfed-sofr", "nyfed-effr", "bl
 REASON_LIMIT = 160
 # GitHub step outcomes; an absent step (never reached, or not in this run's path) reads as "" and is unknown.
 OUTCOMES = {"success", "failure", "cancelled", "skipped"}
+# What the private-archive push step reports of itself (scripts/archive_store, off unless MB_ARCHIVE_PUSH is 'true').
+ARCHIVE_RESULTS = {"archived", "not_eligible", "sweep_incomplete", "failed"}
+# The two archive records a receipt may carry (docs/run-archive-v2.md, "The receipt's archive records"). Both are
+# optional keys of receipt schema `market-brief.receipt.v2`, which does not change: the receipt audit and every other
+# reader tolerate their absence, and a receipt with neither is byte for byte what it was before they existed.
+# `archive_push.sweep` and `archive_write` each carry their own `version`.
+ARCHIVE_RECORD_VERSION = 1
+# What the archive-push step leaves for the receipt step beside the run folder: `runs/archive-push-result.json`.
+PUSH_RESULT_FILE = "archive-push-result.json"
+PUSH_RESULT_SCHEMA = "mb-archive-push-result/1"
+SWEEP_NAMES = 10
 
 
 def run_metadata(root, session_date, checkpoint):
@@ -65,7 +76,8 @@ def outcome_class(outcomes, metadata):
         # The pipeline step failed without a diagnosed refusal (a crash after the run folder existed).
         return "pipeline_crashed"
     if validation == "FAILED" and not data_only:
-        if "no timestamped current prints" in error or "has no observation from this session" in error:
+        if ("no timestamped current prints" in error or "has no observation from this session" in error
+                or "required price sources unavailable" in error):
             return "refused_stale_data"
         return "synthesis_rejected" if metadata.get("kind") == "synthesis" else "refused"
     if outcomes["continuity"] == "failure":
@@ -143,6 +155,69 @@ def source_health(packet):
     return result
 
 
+def archive_push(environment, root=None):
+    """The private-archive push of this run, or None when the step did not run (the archive is off, which is every
+    run today: the receipt is then byte for byte what it was before the step existed).
+
+    Accounting only, and never part of `steps`, the outcome class or publication: the step is `continue-on-error`,
+    so a failed or timed-out push leaves the run green and is visible here and to the receipt audit instead.
+    `state` is the tool's own result when the step succeeded and reported one; anything else is `failed` (a step that
+    failed, was cancelled or timed out reports nothing reliable).
+
+    With `root`, the step's own result file (`runs/archive-push-result.json`) adds `sweep` when it names this run:
+    how many earlier artifacts the sweep quarantined (skipped after repeated failures; reported apart from a failed
+    push) and how many it accepted without a digest check because GitHub listed none. A missing, unreadable or
+    foreign file adds nothing."""
+    step = environment.get("RECEIPT_ARCHIVE_PUSH", "").strip()
+    if step not in ("success", "failure", "cancelled"):
+        return None
+    result = environment.get("RECEIPT_ARCHIVE_PUSH_RESULT", "").strip()
+    result = result if result in ARCHIVE_RESULTS else None
+    if step == "success" and result in ("archived", "not_eligible"):
+        state = result
+    else:
+        state = result if result == "sweep_incomplete" else "failed"
+    record = dict(step=step, result=result, state=state)
+    sweep = push_sweep(environment, root) if root is not None else None
+    if sweep is not None:
+        record["sweep"] = sweep
+    return record
+
+
+def push_sweep(environment, root):
+    """The sweep accounting of this run's archive push from its result file, or None. Read only when the file names
+    this very workflow run and attempt; counts are plain integers and names are bounded strings."""
+    try:
+        value = json.loads((Path(root) / "runs" / PUSH_RESULT_FILE).read_text())
+    except (OSError, ValueError):
+        return None
+    if (not isinstance(value, dict) or value.get("schema") != PUSH_RESULT_SCHEMA
+            or str(value.get("run_id")) != environment.get("GITHUB_RUN_ID", "")
+            or str(value.get("run_attempt")) != environment.get("GITHUB_RUN_ATTEMPT", "")):
+        return None
+    counts = {key: value.get(key) for key in ("quarantined", "unverified")}
+    if any(type(count) is not int or count < 0 for count in counts.values()):
+        return None
+    if not (counts["quarantined"] or counts["unverified"]):
+        return None
+    names = value.get("quarantined_artifacts")
+    names = [str(name)[:REASON_LIMIT] for name in names[:SWEEP_NAMES]] if isinstance(names, list) else []
+    return dict(version=ARCHIVE_RECORD_VERSION, quarantined=counts["quarantined"], unverified=counts["unverified"],
+                quarantined_artifacts=names)
+
+
+def archive_write(metadata):
+    """The failed v2 run-archive write of this run, or None (the write succeeded, or the run wrote no metadata).
+
+    Only a failure is recorded: `metadata.archive_error` is set by `run_archive.complete` when it could not write the
+    v2 members and left the run folder a v1 archive. Accounting only: the page, evidence and continuity are unchanged
+    by it, and the daily audit reports it without changing its exit code."""
+    error = (metadata or {}).get("archive_error")
+    if not isinstance(error, str) or not error.strip():
+        return None
+    return dict(version=ARCHIVE_RECORD_VERSION, state="failed", error=" ".join(error.split())[:REASON_LIMIT])
+
+
 def build_receipt(environment, root, now):
     """The receipt for this run from its environment (`RECEIPT_*` step outcomes, the checkpoint, the run identity)."""
     checkpoint = environment.get("RECEIPT_CHECKPOINT", "")
@@ -168,7 +243,11 @@ def build_receipt(environment, root, now):
     scheduled_at = info["scheduled_at"]
     lag = (now - datetime.fromisoformat(scheduled_at)).total_seconds() if scheduled_at else None
     outcome = outcome_class(outcomes, metadata)
+    archive = archive_push(environment, root)
+    written = archive_write(metadata)
     return dict(
+        **({} if archive is None else {"archive_push": archive}),
+        **({} if written is None else {"archive_write": written}),
         **stage_health(outcomes, metadata, outcome, bundle_present(root)),
         schema_version=RECEIPT_SCHEMA, session_date=info["session_date"], checkpoint=checkpoint, kind=kind,
         run_id=environment.get("GITHUB_RUN_ID"), run_attempt=environment.get("GITHUB_RUN_ATTEMPT"),
@@ -178,6 +257,7 @@ def build_receipt(environment, root, now):
         error=(metadata or {}).get("error"),
         coverage=(metadata or {}).get("coverage"), sources=(metadata or {}).get("sources"), synthesis=synthesis,
         degraded_from=(metadata or {}).get("degraded_from"),
+        alarm=(metadata or {}).get("alarm"),
         publish_sha=environment.get("RECEIPT_PUBLISH_SHA") or None,
         # Deployed is GitHub's word; delivery is the reader's page, verified separately (S1b).
         deployed=outcomes["deploy"] == "success", delivery="pending" if outcomes["deploy"] == "success" else "none",

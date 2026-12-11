@@ -1,0 +1,36 @@
+/* Second Read chrome (AH-BRIEF-03). The accepted article stylesheet above is unchanged; this places its card in the
+   shared frame under the shared masthead. Geometry rule: the card's text edge sits on the frame's left edge, the line
+   the masthead and the Brief's column start on, so the card's surface hangs into the gutter by exactly its own inset
+   (26px padding + 1px border; 14px + 1px on phones). The frame, not the body, supplies outer margins. */
+body{padding:0 0 var(--s7)}
+.sr-frame{--card-inset:27px}
+.sr-frame>main{margin:var(--s5) 0 0 calc(-1*var(--card-inset));width:calc(100% + 2*var(--card-inset));max-width:46rem}
+/* phones (AH-BRIEF-04, Pixel review): a card hanging 4px short of the screen edge read as a sliver, so the card runs
+   edge to edge with its text still on the frame line (padding = gutter), and a labelled block's bar hangs into that
+   gutter so every paragraph, labelled or not, starts on the same edge. Desktop keeps the accepted card. */
+@media(max-width:600px){.sr-frame{--card-inset:var(--gutter)}
+.sr-frame>main{padding-left:var(--gutter);padding-right:var(--gutter);border-left:0;border-right:0;border-radius:0}
+.sr-frame .lbl{margin-left:-11px;padding-left:8px}}
+/* three key values on a phone: equal thirds wrapped the longest key and value ("Typical S&P stock / Slightly up")
+   onto two lines each while the others took one; columns sized to their content keep all three on one baseline */
+@media(max-width:480px){.sr-frame .metrics:not(.t3):not(.sh):not(.m2){grid-template-columns:auto auto minmax(0,1fr);column-gap:22px}}
+.issue h2 a{color:var(--text);text-decoration:none}
+.issue h2 a:hover,.issue h2 a:focus-visible{text-decoration:underline;text-underline-offset:4px}
+/* correction to the accepted stylesheet: between the phone override (480px) and the full column, a long unforced
+   value ("Not yet testable") pushed the three-value row past the page edge; let it wrap there instead */
+@media (min-width:481px) and (max-width:760px){.metrics.t3 .k,.metrics.t3 .v{white-space:normal}}
+/* the frozen figures were drawn against a narrower system sans; with the reader's own sans a line of Issue 000's dot-plot
+   caption ran 3px past the drawing's edge and was cut. Letting a figure paint past its box shows the whole line. */
+.sr-frame .fig.e svg{overflow:visible}
+/* the publication's type, in the Second Read (MI-BRIEF-COMPOSITION-02-R1, owner-directed): the issues keep their card,
+   measure, labelled blocks, key-value tiles, figures and rights notices, and take the Brief's and the special's faces:
+   serif headings, sans reading text, the caps label for labels, monospace for key figures only. Sizes come from the
+   foundation's role tokens, so the phone scale is the Brief's. */
+body{font:var(--body)/var(--body-lh) var(--sans)}
+.sr-frame h1{font:500 clamp(34px,5.6vw,48px)/1.08 var(--serif);letter-spacing:-.02em;margin:var(--s5) 0 var(--s3)}
+.sr-frame h2{font:600 clamp(22px,3.2vw,28px)/1.2 var(--serif);letter-spacing:-.01em}
+.sr-frame details.acc summary{font:600 clamp(20px,2.6vw,24px)/1.25 var(--serif)}
+.sr-frame .evid h3{font:600 17px/1.35 var(--sans)}
+.sr-frame .dek{font:400 var(--deck)/1.5 var(--sans)}
+.sr-frame .mast,.sr-frame .lbl strong{font:var(--label);letter-spacing:var(--label-track);text-transform:uppercase}
+.sr-frame section.blk{margin-top:var(--section-gap);padding-top:var(--section-pad)}

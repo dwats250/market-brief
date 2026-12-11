@@ -24,6 +24,7 @@ def masthead(html):
 
 # --- One masthead, one frame -------------------------------------------------------------------------------------
 
+@pytest.mark.private_tree
 def test_every_reading_desk_page_carries_the_same_masthead(tmp_path):
     brief = render(hourly(), interpretation=opening_record(), target="amon_hen", recorded=True, site_root="..")[1]
     amon_sections.write_sections(tmp_path)

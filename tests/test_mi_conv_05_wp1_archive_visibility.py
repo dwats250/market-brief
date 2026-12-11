@@ -256,6 +256,7 @@ def test_usage_reads_receipts_with_and_without_the_archive_keys(tmp_path):
     assert {r["session_date"] for r in records} == {"2026-12-01", "2026-12-02"}
 
 
+@pytest.mark.private_tree
 def test_shadow_compare_reads_receipts_with_and_without_the_archive_keys(tmp_path):
     import importlib.util
     spec = importlib.util.spec_from_file_location("shadow_compare_wp1", ROOT / "experiments/amon-hen/shadow_compare.py")

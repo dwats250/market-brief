@@ -97,6 +97,7 @@ def _crawl_research_tree(
     return html_files, broken_links, broken_anchors, broken_imgs
 
 
+@pytest.mark.private_tree
 def test_review_library_renders_all_entries_figures_and_disclosures(tmp_path: Path):
     amon_sections.write_sections(tmp_path, holds=None)
     index_html = (tmp_path / "research" / "index.html").read_text(encoding="utf-8")
@@ -128,6 +129,7 @@ def test_review_library_renders_all_entries_figures_and_disclosures(tmp_path: Pa
         assert '<details class="ah-disclosure">' in content, html_file
 
 
+@pytest.mark.private_tree
 def test_release_library_excludes_held_entries_markers_and_cross_links(tmp_path: Path):
     holds = _load_release_holds()
     amon_sections.write_sections(tmp_path, holds=holds)
@@ -184,6 +186,7 @@ def test_release_library_excludes_held_entries_markers_and_cross_links(tmp_path:
         assert '<span class="withheld-ref"' in page.read_text(encoding="utf-8"), page
 
 
+@pytest.mark.private_tree
 @pytest.mark.parametrize("use_holds", [False, True], ids=["review", "release"])
 def test_all_internal_links_anchors_and_images_resolve(tmp_path: Path, use_holds: bool):
     holds = _load_release_holds() if use_holds else None
@@ -196,6 +199,7 @@ def test_all_internal_links_anchors_and_images_resolve(tmp_path: Path, use_holds
     assert broken_imgs == []
 
 
+@pytest.mark.private_tree
 @pytest.mark.parametrize("use_holds", [False, True], ids=["review", "release"])
 def test_review_and_release_trees_pass_release_scan(tmp_path: Path, use_holds: bool):
     import sys

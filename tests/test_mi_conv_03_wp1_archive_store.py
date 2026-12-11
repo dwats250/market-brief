@@ -85,7 +85,7 @@ def test_push_clone_verify_restore_and_tamper(tmp_path, artifacts):
     store = tmp_path / "store"
     store_tool.ingest_artifacts(store, "b1", "test", [artifacts])
     remote = tmp_path / "archive.git"
-    git("init", "--quiet", "--bare", str(remote))
+    git("init", "--quiet", "--bare", "--initial-branch=main", str(remote))
     pushed = store_tool.push(store, str(remote), tmp_path / "work", "Archive")
     assert pushed["pushed"] and pushed["objects_copied"] == 4
     assert not store_tool.push(store, str(remote), tmp_path / "work2", "Archive")["pushed"]
@@ -108,7 +108,7 @@ def test_push_clone_verify_restore_and_tamper(tmp_path, artifacts):
     assert not again["ok"] and again["restored"] == 2
     # A tampered store is never pushed.
     target = tmp_path / "target.git"
-    git("init", "--quiet", "--bare", str(target))
+    git("init", "--quiet", "--bare", "--initial-branch=main", str(target))
     with pytest.raises(SystemExit, match="refusing to push"):
         store_tool.push(clone, str(target), tmp_path / "work3", "Archive")
 

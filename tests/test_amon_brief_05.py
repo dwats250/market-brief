@@ -4,6 +4,7 @@ composition), on the recorded editions and on unit inputs."""
 import re
 from datetime import datetime, timezone
 
+import pytest
 from test_amon_brief_03 import edition, native
 
 from market_brief.render import new_york
@@ -138,6 +139,7 @@ def test_reading_guide_summary_has_title_and_subtitle():
 
 # --- Research Library handoff ------------------------------------------------------------------------------------
 
+@pytest.mark.private_tree
 def test_every_library_route_resolves_on_todays_research_page(tmp_path):
     from market_brief import amon_sections
     from market_brief.render import LIBRARY_ROUTES, library_links

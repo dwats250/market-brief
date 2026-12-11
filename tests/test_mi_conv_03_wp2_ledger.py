@@ -127,6 +127,7 @@ def build(folder, out):
 
 # --- defaults and the hand-list rollback -------------------------------------------------------------------------
 
+@pytest.mark.private_tree
 def test_flag_is_known_and_off_by_default():
     desk = ROOT / "experiments" / "amon-hen" / "desk-flags.json"
     assert amon_ledger.DESK_FLAGS == desk
@@ -143,6 +144,7 @@ def test_a_desk_flag_not_exactly_true_reads_off(tmp_path, body):
     assert amon_ledger.enabled(path=path) is False
 
 
+@pytest.mark.private_tree
 def test_hand_list_is_read_unchanged():
     assert amon_ledger.manifest_entries(REPLAYS) == json.loads(REPLAYS.read_text())
 
@@ -163,6 +165,7 @@ def test_ledger_manifest_lists_only_admitted_rows(tmp_path):
 
 # --- strict historical admission ---------------------------------------------------------------------------------
 
+@pytest.mark.private_tree
 def test_v2_archive_record_admits_the_carried_refresh(tmp_path):
     folder = tmp_path / "in"
     folder.mkdir()
@@ -279,6 +282,7 @@ def test_flag_off_a_failed_refresh_is_refused_and_cannot_be_built(tmp_path):
         amon_ledger.edition_inputs(path, dict(source="x", edition=amon_ledger.DATA_ONLY_UNPUBLISHED))
 
 
+@pytest.mark.private_tree
 def test_flag_on_a_failed_refresh_becomes_a_truthful_data_only_edition(tmp_path, flag_on):
     folder = tmp_path / "in"
     folder.mkdir()

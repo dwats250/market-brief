@@ -27,6 +27,7 @@ def production_zip(folder, out, checkpoint, number):
     return path
 
 
+@pytest.mark.private_tree
 def test_a_v2_archive_from_the_run_path_lets_the_ledger_admit_the_carried_refresh(day, monkeypatch, tmp_path):
     monkeypatch.setattr(amon_ledger, "DESK_FLAGS", amon_ledger.DESK_FLAGS)
     proxies(monkeypatch, datetime.fromisoformat(f"{TUE}T13:00:10+00:00"))

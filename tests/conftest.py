@@ -3,8 +3,26 @@
 import shutil
 
 import pytest
+from private_tree import MODULES as PRIVATE_MODULES
+from private_tree import PRESENT as PRIVATE_TREE
 
 _real_which = shutil.which
+collect_ignore = [] if PRIVATE_TREE else list(PRIVATE_MODULES)
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers",
+                            "private_tree: reads the rights-held native-publication tree (tests/private_tree.py)")
+
+
+def pytest_collection_modifyitems(config, items):
+    if PRIVATE_TREE:
+        return
+    skip = pytest.mark.skip(
+        reason="needs the private native-publication tree (rights-held; not in the public repository)")
+    for item in items:
+        if item.get_closest_marker("private_tree"):
+            item.add_marker(skip)
 
 
 @pytest.fixture(autouse=True)
@@ -76,6 +94,7 @@ def _optional_inputs():
         "~/Projects/mi-conv-05-wp2-lab": (home / "Projects/mi-conv-05-wp2-lab/lab/digest.py").exists(),
         "git history to aee01a8": history,
         "node": bool(_real_which("node")),
+        f"private native-publication tree ({len(PRIVATE_MODULES)} modules not collected without it)": PRIVATE_TREE,
         "headless Chrome": bool(_real_which("google-chrome") or _real_which("google-chrome-stable")
                                 or _real_which("chromium")),
     }

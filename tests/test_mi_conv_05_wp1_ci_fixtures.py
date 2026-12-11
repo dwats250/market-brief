@@ -11,6 +11,7 @@ stay as they are and still run where the private archives exist.
 import json
 import zipfile
 
+import pytest
 from test_market_state import HOUR_CLOCK, HOUR_NOW, HOURLY, OPEN_CLOCK, OPEN_NOW, OPENING, prints
 from test_mi_conv_03_wp2_ledger import build, flag_on, ledger, restore_config, write_archive  # noqa: F401
 from test_pipeline import narrative
@@ -59,6 +60,7 @@ def test_flag_off_a_session_of_rejected_syntheses_publishes_nothing(tmp_path):
     assert all(r["reason"] for r in rows)
 
 
+@pytest.mark.private_tree
 def test_flag_on_the_refreshes_become_data_only_editions_and_the_syntheses_stay_refused(tmp_path, flag_on):  # noqa: F811
     folder = tmp_path / "in"
     folder.mkdir()
@@ -81,6 +83,7 @@ def test_flag_on_the_refreshes_become_data_only_editions_and_the_syntheses_stay_
         assert REJECTED_BANNER not in text
 
 
+@pytest.mark.private_tree
 def test_a_rejected_narrative_never_reaches_a_page_even_though_its_archive_is_in_the_ledger_inputs(tmp_path, flag_on):  # noqa: F811
     folder = tmp_path / "in"
     folder.mkdir()

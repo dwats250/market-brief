@@ -1,0 +1,1023 @@
+{
+ "description": "Language-neutral cases for the mi-observation/1 validator. `expect` is the exact sorted list of problem codes. `pairs`: expected `subtractable(a, b)` codes.",
+ "cases": [
+  {
+   "name": "a well-formed percent change",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": 0.39,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": []
+  },
+  {
+   "name": "a stale yield keeps its last value and date",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "rates.yield",
+    "symbol": "10Y",
+    "unit": "percent_yield",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "stale",
+    "reason": "last print 2026-10-30",
+    "value": null,
+    "last_value": 4.929,
+    "as_of": "2026-10-30",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-10-30",
+    "baseline": null,
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": []
+  },
+  {
+   "name": "collection time unknown is null, not borrowed",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": 0.39,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": null,
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": []
+  },
+  {
+   "name": "missing field",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": 0.39,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_FIELD:source"
+   ]
+  },
+  {
+   "name": "wrong schema tag",
+   "observation": {
+    "schema": "mi-observation/0",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": 0.39,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_SCHEMA"
+   ]
+  },
+  {
+   "name": "unknown status",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "partial_success",
+    "reason": "",
+    "value": 0.39,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_STATUS"
+   ]
+  },
+  {
+   "name": "unknown unit",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "percent",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": 0.39,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": null,
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_UNIT"
+   ]
+  },
+  {
+   "name": "value on a failed observation",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "stale",
+    "reason": "old",
+    "value": 0.39,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_VALUE_STATUS"
+   ]
+  },
+  {
+   "name": "ok without a value",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": null,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_VALUE_STATUS"
+   ]
+  },
+  {
+   "name": "failure without a reason",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "missing",
+    "reason": "",
+    "value": null,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_REASON"
+   ]
+  },
+  {
+   "name": "string where a number belongs",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": "0.39",
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_NUMBER"
+   ]
+  },
+  {
+   "name": "ok without an as-of",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": 0.39,
+    "last_value": null,
+    "as_of": null,
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_AS_OF"
+   ]
+  },
+  {
+   "name": "as-of instant without an offset",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": 0.39,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_AS_OF"
+   ]
+  },
+  {
+   "name": "naive collection time",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": 0.39,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_COLLECTED_AT"
+   ]
+  },
+  {
+   "name": "as-of after collection",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": 0.39,
+    "last_value": null,
+    "as_of": "2026-12-08T16:30:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_CLOCK_ORDER"
+   ]
+  },
+  {
+   "name": "ok without a session date",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": 0.39,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": null,
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_SESSION_DATE"
+   ]
+  },
+  {
+   "name": "session date taken from UTC",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": 0.39,
+    "last_value": null,
+    "as_of": "2026-12-08T19:30:00-05:00",
+    "collected_at": "2026-12-09T00:31:00+00:00",
+    "session_date": "2026-12-09",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_SESSION_DATE"
+   ]
+  },
+  {
+   "name": "change without a baseline",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": 0.39,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": null,
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_BASELINE"
+   ]
+  },
+  {
+   "name": "change measured from its own session close",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": 0.39,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-08",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_BASELINE"
+   ]
+  },
+  {
+   "name": "share of members without coverage",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "breadth.advancers_pct",
+    "symbol": "SPX",
+    "unit": "pct_of_members",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": 43.6,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_COVERAGE"
+   ]
+  },
+  {
+   "name": "coverage above expected",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": 0.39,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": {
+     "n": 504,
+     "expected": 503
+    },
+    "input_sha256": null
+   },
+   "expect": [
+    "E_COVERAGE"
+   ]
+  },
+  {
+   "name": "last value on a missing observation",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "missing",
+    "reason": "no bar",
+    "value": null,
+    "last_value": 1.0,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_LAST_VALUE"
+   ]
+  },
+  {
+   "name": "null source",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "source": null,
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": 0.39,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_FIELD:source"
+   ]
+  },
+  {
+   "name": "empty symbol",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "",
+    "unit": "pct_change",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": 0.39,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_FIELD:symbol"
+   ]
+  },
+  {
+   "name": "ok aggregate over zero members",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "breadth.advancers_pct",
+    "symbol": "SPX",
+    "unit": "pct_of_members",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": 43.6,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": {
+     "n": 0,
+     "expected": 0
+    },
+    "input_sha256": null
+   },
+   "expect": [
+    "E_COVERAGE"
+   ]
+  },
+  {
+   "name": "booleans are not counts",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "breadth.advancers_pct",
+    "symbol": "SPX",
+    "unit": "pct_of_members",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": 43.6,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": {
+     "n": true,
+     "expected": true
+    },
+    "input_sha256": null
+   },
+   "expect": [
+    "E_COVERAGE"
+   ]
+  }
+ ],
+ "pairs": [
+  {
+   "name": "same baseline, same basis",
+   "a": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": 0.39,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "b": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": 0.39,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": []
+  },
+  {
+   "name": "different baseline session",
+   "a": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": 0.39,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "b": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": 0.39,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-04",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_BASELINE"
+   ]
+  },
+  {
+   "name": "raw against adjusted baseline",
+   "a": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": 0.39,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "b": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": 0.39,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "raw daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_BASELINE"
+   ]
+  },
+  {
+   "name": "regular against extended hours",
+   "a": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": 0.39,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "b": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "source": "yahoo",
+    "price_basis": "extended",
+    "status": "ok",
+    "reason": "",
+    "value": 0.39,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_PRICE_BASIS"
+   ]
+  },
+  {
+   "name": "percent against points",
+   "a": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": 0.39,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "b": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pp",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": 0.39,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_UNIT"
+   ]
+  },
+  {
+   "name": "one side stale",
+   "a": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "ok",
+    "reason": "",
+    "value": 0.39,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "b": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "SPY",
+    "unit": "pct_change",
+    "source": "yahoo",
+    "price_basis": "regular",
+    "status": "stale",
+    "reason": "old",
+    "value": null,
+    "last_value": null,
+    "as_of": "2026-12-08T15:55:00-05:00",
+    "collected_at": "2026-12-08T21:05:01+00:00",
+    "session_date": "2026-12-08",
+    "baseline": {
+     "session_date": "2026-12-07",
+     "basis": "adjusted daily close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_STATUS"
+   ]
+  }
+ ]
+}

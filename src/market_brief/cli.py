@@ -11,7 +11,7 @@ import webbrowser
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from . import __version__, glance
+from . import __version__, editorial, experiments, glance, run_archive
 from . import audit as receipt_audit
 from .collect import ALPACA_UNIVERSE, SourceError, alpaca_probe, collect_live, cuttingboard_record
 from .context import analyst_context, edition_profile
@@ -58,7 +58,11 @@ from .synthesize import (
     as_returned,
     construct_prompt,
     editorial_notes,
+    failure_kind,
     narrative_schema,
+    projection_record,
+    recorded_depth,
+    recorded_projection,
     style_notes,
     synthesize,
     validate_narrative,
@@ -75,6 +79,10 @@ ATTEMPT_ARTIFACT = "market-brief-attempt"
 # WP-MB-RECOVERY-01: the synthesis checkpoints whose rejected analysis, with no accepted analysis of the session to
 # stand, may publish this run's observations alone. Nothing interpretive, no continuity, no acceptance record.
 DATA_ONLY_CHECKPOINTS = ("PREMARKET", "OPEN_30M")
+# WP2-B C1 (flag `source_health_gate`): the two Alpaca price feeds. When both read UNAVAILABLE no price row can exist,
+# so a paid synthesis would be asked to interpret a tape that is not there (the 2026-12-04 shape).
+PRICE_SOURCES = ("alpaca-daily", "alpaca-iex")
+PRICE_SOURCES_DOWN = "required price sources unavailable"
 
 
 def output_directory(root, mode, target, checkpoint="PREMARKET"):
@@ -270,11 +278,63 @@ def guard_manual_repay(args, session_date, checkpoint, target, metadata):
                          "provider request was made (dispatch with repay to pay again)")
 
 
+class SynthesisSkipped(ValueError):
+    """The paid synthesis was not requested because a required input is down (WP2-B C1). Nothing was sent, so nothing
+    was rejected: it takes the no-analysis paths a rejected synthesis takes, without being recorded as a rejection."""
+
+
+def price_sources_down(packet):
+    """`{source id: reason}` when both Alpaca price sources read UNAVAILABLE in this run's own packet, else None. One
+    source degraded or out is the routine partial feed and is never a reason to skip the analysis."""
+    health = source_health(packet)
+    if all((health.get(ident) or {}).get("status") == "UNAVAILABLE" for ident in PRICE_SOURCES):
+        return {ident: health[ident]["reason"] or "no reason recorded" for ident in PRICE_SOURCES}
+    return None
+
+
+# The provider failures, by the class the exchange assigned (`synthesize.failure_kind`), that may publish without an
+# accepted analysis: an outage, an unusable response, a spent allowance. Everything else (a refused credential, a
+# request the provider rejects, an unclassified failure, a failed retry record) is a fault to fix and stays red.
+EVIDENCE_ONLY_KINDS = ("transient", "unusable", "credit")
+ALARMS = dict(
+    credit=dict(kind="credit_exhausted", title="analyst credit exhausted",
+                action="OpenRouter reports the allowance is spent (HTTP 402). Add credit to the OpenRouter account; "
+                       "until then every premarket and opening analysis fails and the page carries observations only."),
+    authentication=dict(kind="authentication", title="analyst credential refused",
+                        action="OpenRouter refused the credential (HTTP 401 or 403). Replace the OPENROUTER_API_KEY "
+                                "repository secret; no analysis can be accepted until then."),
+    configuration=dict(kind="configuration", title="analyst request refused",
+                       action="OpenRouter will not accept the request as sent (a permanent HTTP 4xx) or the pinned "
+                              "model has no endpoint. Check the request shape, the pinned model and the provider "
+                              "settings; retrying will not help."),
+    accounting=dict(kind="accounting", title="paid retry not recorded",
+                    action="The paid retry could not be recorded durably, so it was not sent. Inspect the run log "
+                           "and the attempt record; no second request was made."))
+
+
+def alarm_for(exc):
+    """The operational alarm a synthesis failure raises, or None. Names the class and the action that fixes it; it
+    describes the failure and changes no outcome. `fails_run` asks the workflow's final step to end the run red after
+    any page has been published, so the failure email is immediate."""
+    attempt = getattr(exc, "attempt", None)
+    kind = failure_kind(exc)
+    if kind not in ALARMS and isinstance(attempt, dict) \
+            and any(isinstance(v, dict) and v.get("outcome") == "not sent" for v in attempt.values()):
+        kind = "accounting"
+    return dict(ALARMS[kind], fails_run=True) if kind in ALARMS else None
+
+
 def degradable(exc):
     """Whether a synthesis failure may publish as the deterministic refresh (OD-1): the analysis was attempted and
-    not accepted, never a refusal or fault before any request."""
-    return (isinstance(exc, NarrativeRejected) or isinstance(getattr(exc, "attempt", None), dict)
-            or "edition budget" in str(exc))
+    not accepted (a rejected response, or a classified outage, unusable response or spent allowance after the
+    request was sent), or the context was over budget before any request. A skipped synthesis (C1) was never
+    attempted, but the same no-analysis outcomes apply to it. A refused credential, a request the provider rejects
+    and an unclassified failure are not: they fail closed whether or not the session already holds an accepted
+    interpretation."""
+    kind = failure_kind(exc)
+    if kind is not None:
+        return isinstance(getattr(exc, "attempt", None), dict) and kind in EVIDENCE_ONLY_KINDS
+    return isinstance(exc, (NarrativeRejected, SynthesisSkipped)) or "edition budget" in str(exc)
 
 
 def current_session_gate(packet, metadata, scheduled):
@@ -316,22 +376,47 @@ def data_only_fallback(exc, packet, context, metadata, folder, scheduled):
     """(fallback, None) when a rejected synthesis may publish today's observations alone, else (None, reason).
 
     WP-MB-RECOVERY-01. The caller has established a production run and that no analysis of this session was
-    accepted. Every gate here fails closed: only the strict validator's own rejection (`NarrativeRejected`) of the
-    response to exactly this request, on PREMARKET or OPEN_30M, with the saved rejected response, the evidence and
-    context the request was built from unchanged on disk and in memory, plus `current_session_gate`. No model call,
+    accepted. Every gate here fails closed. Two failures qualify, both of exactly this request, on PREMARKET or
+    OPEN_30M: the strict validator's own rejection (`NarrativeRejected`, with the saved rejected response), and
+    (MI-BRIEF-HARDENING-02) any other failure after the request was sent (a provider outage or error, a spent
+    allowance, a cut connection, an unusable response), which has no response to keep. A refused credential and a
+    retry that could not be accounted for are excluded: they are faults to fix, not outages. Both need the request
+    on record with its identity, the evidence and context it was built from unchanged on disk and in memory, plus
+    `current_session_gate`. A failure before any request was sent carries no attempt and stays closed. No model call,
     retry, replay or repair; the strict validator is not touched."""
     checkpoint = packet["run"].get("checkpoint")
-    if not isinstance(exc, NarrativeRejected):
-        return None, "not a validator rejection"
+    rejected = isinstance(exc, NarrativeRejected)
+    if not rejected and not isinstance(exc, ValueError):
+        return None, "not a validator rejection or a failure after the request"
     if checkpoint not in DATA_ONLY_CHECKPOINTS or checkpoint_kind(checkpoint) != "synthesis":
         return None, f"{checkpoint} is not a data-only synthesis checkpoint"
     attempt = getattr(exc, "attempt", None)
-    if not isinstance(attempt, dict) or not isinstance(context, dict) or getattr(exc, "narrative", None) is None:
+    if (not isinstance(attempt, dict) or not isinstance(context, dict)
+            or (rejected and getattr(exc, "narrative", None) is None)):
         return None, "the request or the rejected response is not on record"
+    if not rejected:
+        # Admission is an allowlist of classes the exchange assigned, never an exception type or a message. A
+        # configuration or local fault must stay a red run for the owner: a refused credential or request, an
+        # unclassified failure, or a retry whose own accounting could not be written (never sent).
+        kind = failure_kind(exc)
+        if kind not in EVIDENCE_ONLY_KINDS:
+            return None, ("the failure is not classified as an outage, an unusable response or a spent allowance"
+                          if kind is None else
+                          f"the provider failure is a {kind} fault to fix, not an outage")
+        if any(isinstance(v, dict) and v.get("outcome") == "not sent" for v in attempt.values()):
+            return None, "the retry's own accounting failed (a local fault, not an outage)"
+    try:
+        # The request is rebuilt in the layout the attempt recorded, never in whatever the flag says today (B-15).
+        projection, depth = recorded_projection(attempt), recorded_depth(attempt)
+    except ValueError as reason:
+        return None, str(reason)
     try:
         evidence_hash = digest(packet)
         context_hash = digest(context)
-        system, user = construct_prompt(packet, context=context)
+        rebuilt = {}
+        system, user = construct_prompt(packet, context=context, projection=projection, report=rebuilt, depth=depth)
+        if rebuilt.get("context_projection") != projection or bool(rebuilt.get("depth_fields")) != depth:
+            return None, "the recorded layout cannot be rebuilt from the saved context"
         on_disk = (digest(read_json(folder / "evidence.json")), digest(read_json(folder / "analyst_context.json")))
     except (OSError, ValueError, TypeError, KeyError):
         return None, "the saved evidence or context could not be re-read"
@@ -345,11 +430,30 @@ def data_only_fallback(exc, packet, context, metadata, folder, scheduled):
     prints, refusal = current_session_gate(packet, metadata, scheduled)
     if prints is None:
         return None, refusal
-    return dict(basis="synthesis_rejected", checkpoint=checkpoint,
+    return dict(basis="synthesis_rejected" if rejected else "synthesis_unavailable", checkpoint=checkpoint,
                 scheduled_at=metadata.get("scheduled_checkpoint_at"), reason=str(exc),
                 evidence_hash=evidence_hash, context_hash=context_hash, prompt_hash=attempt["prompt_hash"],
                 response_id=attempt.get("response_id"), current_prints=len(prints),
                 latest_print=max(prints).isoformat()), None
+
+
+def skipped_data_only(exc, packet, metadata, scheduled):
+    """(fallback, None) when a skipped synthesis (C1) may publish this run's observations alone, else (None, reason).
+
+    Every gate of `current_session_gate` except its last holds: a scheduled production LIVE checkpoint, usable
+    coverage, a session that is the evidence cutoff's date. The one it does not require is a current print, because
+    the skip exists exactly when no price feed answered; the page then says so, shows no price, and writes no
+    continuity. PREMARKET and OPEN_30M only, as for a rejected synthesis."""
+    checkpoint = packet["run"].get("checkpoint")
+    if checkpoint not in DATA_ONLY_CHECKPOINTS or checkpoint_kind(checkpoint) != "synthesis":
+        return None, f"{checkpoint} is not a data-only synthesis checkpoint"
+    prints, refusal = current_session_gate(packet, metadata, scheduled)
+    if prints is None and not refusal.startswith("no usable timestamped print"):
+        return None, refusal
+    return dict(basis="price_sources_unavailable", checkpoint=checkpoint,
+                scheduled_at=metadata.get("scheduled_checkpoint_at"), reason=str(exc),
+                evidence_hash=metadata.get("evidence_hash"), current_prints=len(prints or []),
+                latest_print=max(prints).isoformat() if prints else None), None
 
 
 def refresh_data_only(packet, metadata, note, scheduled):
@@ -397,7 +501,8 @@ def publish_data_only(packet, data_only, metadata, folder, mode, overseas):
     # Publication is recorded apart from the validator's outcome, which stays true: a rejected synthesis keeps
     # validation FAILED with its error, model, cost and rejected response (set by `record_rejection`); a refresh made
     # no model call, so nothing was validated and its synthesis is not applicable.
-    if checkpoint_kind(packet["run"]["checkpoint"]) != "synthesis":
+    if (checkpoint_kind(packet["run"]["checkpoint"]) != "synthesis"
+            or data_only.get("basis") == "price_sources_unavailable"):
         metadata["validation"] = "NOT_APPLICABLE"
     metadata.update(markdown_hash=digest(markdown), html_hash=digest(page), publication="DATA_ONLY", published=True,
                     data_only=data_only)
@@ -499,6 +604,14 @@ def run(args):
     derive(packet, universe, thresholds)
     annotate_magnitude(packet, thresholds)
     finalize_coverage(packet)
+    if experiments.enabled("session_relative_label"):
+        editorial.label_return_bases(packet)  # WP2-B C4: additive field, the metric string is untouched
+    if experiments.enabled("observation_contract"):
+        from .observation_contract import annotate  # MI-CONV-03 WP3: additive contract_unit / baseline_date
+        annotate(packet)
+    if experiments.enabled("participation_digest"):
+        from .participation import attach  # MI-CONV-03 WP3: Lab digest or "not measured"; page-only rows
+        attach(packet)
     # Make unavailable, unimplemented categories explicit in every packet/report.
     config = read_json(ROOT / "config/sources.json")
     packet["coverage"]["limitations"].append("Not automated: " + ", ".join(config["deferred"]))
@@ -526,8 +639,9 @@ def run(args):
                                                                 page.read_text() if page.is_file() else ""))
     # Optional Global Equity Proxies line (five US-listed country ETFs): display only, never in the packet, so
     # evidence, continuity and the analyst's context are unchanged; any failure is a quiet line, never a failed run.
-    overseas = (glance.view(glance.resolve(target, packet["run"]["session"], checkpoint))
-                if mode == "LIVE" and not experiment else None)
+    glance_record = (glance.resolve(target, packet["run"]["session"], checkpoint)
+                     if mode == "LIVE" and not experiment else None)
+    overseas = glance.view(glance_record)
     if kind != "synthesis" and prior.get("market_state"):
         # A deterministic page may need the session's last live market snapshot for "Since the analysis" when its
         # own prints cannot be compared (the close's are all DELAYED). A synthesis's evidence never carries it.
@@ -561,6 +675,8 @@ def run(args):
                     continuity=dict(status=prior["status"], reason=prior["reason"],
                                     anchors={k: v["run_id"] for k, v in prior["anchors"].items()},
                                     comparisons=len(comparisons), advanced=False))
+    if experiments.active():
+        metadata["experiments"] = experiments.active()  # absent with every flag off: metadata is unchanged
     try:
         if packet["coverage"]["status"] == "INSUFFICIENT":
             raise ValueError("no usable observations/events/context; evidence diagnostic only")
@@ -572,11 +688,20 @@ def run(args):
                     fixture = "narrative.continuity.json" if prior["status"] == "available" else "narrative.sample.json"
                     narrative = read_json(ROOT / "tests/fixtures" / fixture)
                     validate_narrative(narrative, packet, None if full else context, NARRATIVE_SCHEMA if full else None)
-                    system, prompt = construct_prompt(packet, full=full, context=context)
+                    wire = {}
+                    system, prompt = construct_prompt(packet, full=full, context=context, report=wire)
                     model = dict(route="fixture-replay", resolved_models=[],
                                  prompt_hash=digest(dict(system=system, user=prompt)),
-                                 evidence_hash=evidence_hash)
+                                 evidence_hash=evidence_hash, **projection_record(wire))
                 else:
+                    down = price_sources_down(packet) if experiments.enabled("source_health_gate") else None
+                    if down:
+                        # C1: no paid request is built, recorded or sent for a tape that is not there.
+                        reason = (f"paid synthesis skipped: {PRICE_SOURCES_DOWN} ("
+                                  + "; ".join(f"{ident}: {why}" for ident, why in down.items()) + ")")
+                        metadata["synthesis"].update(skipped=reason, calls=0)
+                        print(reason, flush=True)
+                        raise SynthesisSkipped(reason)
                     if production and not getattr(args, "scheduled", False):
                         guard_manual_repay(args, packet["run"]["session"]["date"], checkpoint, target, metadata)
                     print("Evidence collected; requesting one isolated structured synthesis.", flush=True)
@@ -627,26 +752,35 @@ def run(args):
                 # Only a production generation that was actually attempted and not accepted degrades: a rejected
                 # response, a failure after the request was sent, or an over-budget context that could not be sent.
                 # A refusal before any request, an experiment or a commissioning run fails closed as before.
+                alarm = alarm_for(exc) if production else None
+                if alarm:
+                    metadata["alarm"] = alarm
+                    announce(alarm)
                 if not production or not degradable(exc):
                     raise
                 interpretation, interpretation_note = admit_interpretation(bundle, packet)
                 if interpretation is None:
                     # No analysis of this session to stand (WP-MB-RECOVERY-01): this run's observations alone, under
                     # every gate of `data_only_fallback`, or the run fails closed as before.
-                    data_only, refusal = data_only_fallback(exc, packet, context, metadata, folder,
-                                                            bool(getattr(args, "scheduled", False)))
+                    skipped = isinstance(exc, SynthesisSkipped)
+                    scheduled = bool(getattr(args, "scheduled", False))
+                    data_only, refusal = (skipped_data_only(exc, packet, metadata, scheduled) if skipped else
+                                          data_only_fallback(exc, packet, context, metadata, folder, scheduled))
                     if data_only is None:
                         print(f"No data-only page: {refusal}.", flush=True)
                         raise
-                    record_rejection(folder, metadata, exc)
+                    if not skipped:
+                        record_rejection(folder, metadata, exc)  # a skipped synthesis sent nothing to reject
                     return publish_data_only(packet, data_only, metadata, folder, mode, overseas)
                 if interpretation["origin"].get("checkpoint") == checkpoint:
                     # This checkpoint's own analysis already stands.
                     raise
-                record_rejection(folder, metadata, exc)
+                if not isinstance(exc, SynthesisSkipped):
+                    record_rejection(folder, metadata, exc)
                 degraded = dict(checkpoint=checkpoint, scheduled_at=checkpoint_data["scheduled_at"], reason=str(exc))
                 narrative = None
-                print(f"Synthesis not accepted ({exc}); publishing the deterministic refresh under interpretation "
+                print(f"Synthesis {'skipped' if isinstance(exc, SynthesisSkipped) else 'not accepted'} ({exc}); "
+                      f"publishing the deterministic refresh under interpretation "
                       f"{interpretation['origin']['run_id']}.", flush=True)
         if kind != "synthesis" or degraded:
             if interpretation is None and args.replay:
@@ -659,7 +793,9 @@ def run(args):
                                                        bool(getattr(args, "scheduled", False)))
                 if data_only is None:
                     print(f"No data-only page: {refusal}.", flush=True)
-                    raise ValueError(interpretation_note)
+                    # F2 (flag `source_health_gate`): the run's recorded error is the refusal that decided it, not the
+                    # absent interpretation that merely preceded it.
+                    raise ValueError(refusal if experiments.enabled("source_health_gate") else interpretation_note)
                 return publish_data_only(packet, data_only, metadata, folder, mode, overseas)
             if kind == "refresh" or degraded:
                 if interpretation is None:
@@ -745,6 +881,8 @@ def run(args):
             (folder / MEMORY_FILE).unlink(missing_ok=True)
             metadata.pop("memory", None)
         metadata["completed_at"] = datetime.now(timezone.utc).isoformat()
+        # Run archive v2: the carried interpretation record and the glance as data, beside the page (never a gate).
+        run_archive.complete(folder, metadata, interpretation, glance_record, overseas)
         try:
             write_json(folder / "metadata.json", metadata)
         except OSError:
@@ -755,6 +893,24 @@ def run(args):
                else "refreshed" if published else "recorded")
     print(f"{mode} / {packet['coverage']['status']} / {outcome}: {folder / 'brief.html'}")
     return 0
+
+
+def raise_alarm(now=None):
+    """The workflow's final step: end the run red when this checkpoint's run recorded an operational alarm (a spent
+    allowance, a refused credential, a request the provider rejects), after every page has been published, so the
+    failure email is immediate and the fix is named. It reads the run's own metadata and changes nothing. Exit 1 only
+    when an alarm asks for it; any run without one, or without readable metadata, exits 0."""
+    try:
+        alarm = build_receipt(os.environ, RUN_ROOT, now or datetime.now(timezone.utc)).get("alarm")
+    except (ValueError, OSError, KeyError, TypeError):
+        print("ALARM / unknown / the run's alarm could not be read; this step never fails a run it cannot judge",
+              flush=True)
+        return 0
+    if not isinstance(alarm, dict) or not alarm.get("fails_run"):
+        print("ALARM / none / this checkpoint's run recorded no operational alarm", flush=True)
+        return 0
+    announce(alarm)
+    return 1
 
 
 def _gh_json(args, runner=subprocess.run):
@@ -778,7 +934,8 @@ def _gh_bytes(args, runner=subprocess.run):
 
 def audit_receipts(args, runner=subprocess.run):
     """Fail (exit 1) when a checkpoint the calendar expected left no receipt, and (exit 3) when a required data source
-    stayed down across the session's latest checkpoints; read-only. See audit.py."""
+    stayed down across the session's latest checkpoints, and (exit 6) when a private-archive push failed; read-only.
+    See audit.py."""
     repository = args.repository or os.environ.get("GITHUB_REPOSITORY")
     if not repository:
         raise ValueError("repository not configured")
@@ -951,7 +1108,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="One local pre-market briefing, grounded in evidence")
     parser.add_argument("command", choices=["premarket", "schedule", "resolve-scheduled",
                                              "alpaca-probe", "open", "publish", "continuity-restore",
-                                             "glance-baseline", "receipt", "receipt-audit"])
+                                             "glance-baseline", "receipt", "receipt-audit", "alarm"])
     parser.add_argument("--replay", action="store_true", help="offline fictional evidence + narrative")
     parser.add_argument("--input", type=Path, help="sourced input JSON; SAMPLE for replay, LIVE otherwise")
     parser.add_argument("--synthesize", action="store_true", help="call Claude even for SAMPLE evidence")
@@ -1011,6 +1168,8 @@ def main(argv=None):
             return scheduled(args)
         if args.command == "receipt-audit":
             return audit_receipts(args)
+        if args.command == "alarm":
+            return raise_alarm()
         if args.command == "receipt":
             # Accounting only, after everything else: it reads the step outcomes and this run's metadata.
             receipt = build_receipt(os.environ, RUN_ROOT, datetime.now(timezone.utc))

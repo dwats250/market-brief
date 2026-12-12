@@ -14,6 +14,7 @@ from pathlib import Path
 
 import exchange_calendars as xcals
 
+from . import experiments
 from .curve import SPREAD_CHANGE, SPREAD_LEVEL, stale_movement
 from .evidence import (
     ET,
@@ -340,6 +341,10 @@ def admit_prior_state(bundle, packet):
         if carried["lifecycle"] != "retired":
             result["watches"].append(carried)
     result["relationships"] = json.loads(json.dumps(carrier["assessment"]["relationships"]))
+    if carrier["assessment"].get("read") and depth_enabled():
+        # Only a depth edition has one. With the flag off the stored read is not admitted at all: it reaches neither
+        # the analyst's request nor any state written from this prior (rollback; see `depth_enabled`).
+        result["read"] = json.loads(json.dumps(carrier["assessment"]["read"]))
     return result
 
 
@@ -521,6 +526,72 @@ def evaluability(watch, prior, comparisons):
     return "not_comparable"
 
 
+# --- the standing read (flag `depth_fields`; docs/analytical-depth-schema.md) ----------------------------
+
+def depth_enabled():
+    """Whether the standing read exists for the analyst. Admission is the one gate: `admit_prior_state` copies a stored
+    read into the prior only when the flag is on, and every later use (the request's `prior_state`, the citable
+    identities, the carried state) reads the prior. So with the flag off a stored read is invisible to the analyst and
+    to every state written afterwards: the next request equals the request built from the same bundle with the read
+    stripped, and no later edition or refresh carries it. It is DROPPED at admission, not migrated or rewritten: the
+    bundle's close pointer still holds it, dormant, until the next close writes a new handoff (a close accepted with
+    the flag off carries none). Turning the flag on again before that close would admit it again; after it, a new
+    read starts. Rewriting stored bundles on rollback was rejected: rollback must not need a data migration."""
+    return experiments.analysis_enabled("depth_fields")
+
+
+def depth_records(narrative):
+    """The records of a narrative's `depth` object that quote evidence, each with an `evidence_ids` list."""
+    depth = narrative["depth"]
+    records = [depth["read"], depth["rival"], depth["expectation"], depth["breaks_if"], *depth["changed_since"],
+               *depth["prior_calls"]]
+    records += [dict(evidence_ids=[item["evidence_id"]], note=item["note"]) for item in depth["counterevidence"]]
+    return records
+
+
+def read_record(packet, narrative, prior, run_id, now, catalog):
+    """The standing read an accepted edition carries into the next one, or None when it states none and no earlier
+    read stands. The id of a read is stable while it is continued; its origin edition is the one that first stated it.
+    An earlier read that this edition could not restate is kept, with this edition's `not_testable` assessment."""
+    depth = narrative.get("depth")
+    if not depth or not depth_enabled():
+        return None
+    read, calls = depth["read"], {c["carried_id"]: c for c in depth["prior_calls"]}
+    earlier = json.loads(json.dumps(prior.get("read"))) if prior.get("read") else None
+    refs = [ref for ref in read["evidence_ids"] if ":" not in ref]
+    if not read["text"]:
+        if earlier is None:
+            return None
+        earlier["assessments"].append(dict(status="not_testable", run_id=run_id, assessed_at=now.isoformat(),
+                                           reason="this edition stated no read", origin="analyst"))
+        return earlier
+    call = calls.get(read["carried_id"]) or {}
+    assessment = dict(status=read["status"], run_id=run_id, assessed_at=now.isoformat(),
+                      reason=call.get("reason", ""), origin="analyst")
+    texts = [read["text"], depth["breaks_if"]["condition"], depth["rival"]["text"]]
+    ids = {ident for text in texts for ident in PLACEHOLDER.findall(text)}
+    return dict(
+        id=read["carried_id"] if earlier and read["carried_id"] == earlier["id"] else f"read-{run_id}",
+        origin_run_id=earlier["origin_run_id"] if earlier and read["carried_id"] == earlier["id"] else run_id,
+        first_observed_at=(earlier["first_observed_at"] if earlier and read["carried_id"] == earlier["id"]
+                           else now.isoformat()),
+        checkpoint=packet["run"]["checkpoint"], text=read["text"], status=read["status"], evidence_refs=refs,
+        breaks_if=dict(condition=depth["breaks_if"]["condition"], horizon=depth["breaks_if"]["horizon"],
+                       evidence_refs=[r for r in depth["breaks_if"]["evidence_ids"] if ":" not in r]),
+        rival=dict(text=depth["rival"]["text"], favored_by=depth["rival"]["favored_by"]),
+        counterevidence=[item["evidence_id"] for item in depth["counterevidence"]],
+        expectation=dict(state=depth["expectation"]["state"], text=depth["expectation"]["text"],
+                         evidence_refs=list(depth["expectation"]["evidence_ids"])),
+        values={ident: {key: catalog[ident][key] for key in INTERPRETATION_FIELDS if key in catalog[ident]}
+                for ident in sorted(ids) if ident in catalog},
+        assessments=(earlier["assessments"] if earlier and read["carried_id"] == earlier["id"] else []) + [assessment])
+
+
+def read_evaluability(read, prior, comparisons):
+    """Can the carried read be judged on current evidence? The watch rule over the read's own evidence refs."""
+    return evaluability(dict(evidence_refs=read.get("evidence_refs", []), lifecycle="active"), prior, comparisons)
+
+
 # --- the analyst's view --------------------------------------------------------------------------
 
 COMPARISON_FIELDS = ("id", "anchor", "topic", "metric", "unit", "status", "prior_ref", "current_ref",
@@ -530,7 +601,7 @@ COMPARISON_FIELDS = ("id", "anchor", "topic", "metric", "unit", "status", "prior
 def _citable_idents(prior, comparisons):
     """Prior identities a light edition may cite: carried-record dependencies and changed measurements."""
     idents = set()
-    for record in [*prior["watches"], *prior["relationships"]]:
+    for record in [*prior["watches"], *prior["relationships"], *([prior["read"]] if prior.get("read") else [])]:
         idents |= set(record.get("evidence_refs", []))
     idents |= {c["prior_ref"].split(":", 1)[1] for c in comparisons if c["status"] == "changed"}
     return idents
@@ -594,6 +665,19 @@ def continuity_context(prior, comparisons, profile=None):
         "Describe current conditions from current evidence first; cite prior refs only in changes, "
         "relationships, and watch_updates."), "anchors": prior["anchors"], "watches": watches,
         "relationships": relationships, "closing_character": prior["closing_character"], "snapshots": snapshots}
+    if prior.get("read"):
+        # Present only when an earlier edition stated a read (flag `depth_fields`), so other contexts are unchanged.
+        read = prior["read"]
+        prior_state["read"] = dict(
+            id=read["id"], origin_run_id=read["origin_run_id"], checkpoint=read["checkpoint"], text=read["text"],
+            status=read["status"], evaluability=read_evaluability(read, prior, comparisons),
+            evidence_refs=read["evidence_refs"], breaks_if=read["breaks_if"], rival=read["rival"],
+            latest_assessment=read["assessments"][-1]["status"],
+            **({"values": {ident: {key: row[key] for key in ("topic", "metric", "frequency", "value", "unit",
+                                                             "observed_at") if key in row}
+                           for ident, row in read["values"].items()}} if read.get("values") else {}))
+        prior_state["note"] += (" `read` is the earlier standing read: an analyst interpretation to judge in "
+                                "`depth.prior_calls`, never evidence.")
     if deciding:
         prior_state["note"] += (
             " An expired watch with horizon_refs is judged on those snapshots, the last regular-session prints at "
@@ -824,8 +908,11 @@ def edition_state(packet, narrative, prior, comparisons, context_hash, narrative
     for relationship in relationships:
         wanted |= set(relationship["evidence_refs"])
     wanted |= set(narrative["character"]["evidence_ids"])
+    read = read_record(packet, narrative, prior, run_id, now, catalog)
+    if read:
+        wanted |= set(read["evidence_refs"])
     snapshots = {ident: _snapshot(catalog[ident], run_id) for ident in sorted(wanted) if ident in catalog}
-    for watch in watches:
+    for watch in [*watches, *([read] if read else [])]:
         for ref in watch["evidence_refs"]:
             if ref not in snapshots:
                 for anchor_rows in prior.get("snapshots", {}).values():
@@ -856,6 +943,8 @@ def edition_state(packet, narrative, prior, comparisons, context_hash, narrative
                           session_date=e.get("session_date"))
                      for e in packet["events"] if e.get("session_relation") == "NEXT SESSION"],
     )
+    if read:
+        state["assessment"]["read"] = read  # absent unless the narrative holds depth: v2 states are unchanged
     return _hashed(state)
 
 
@@ -893,6 +982,8 @@ def cited_ids(narrative, attention=(), carried=()):
     records += [p for section in narrative["sections"].values() for p in section]
     if narrative.get("take"):  # a narrative frozen under the v1 contract has no take
         records.append(narrative["take"])
+    if narrative.get("depth"):  # only a v3 narrative has one
+        records += depth_records(narrative)
     for record in records:
         ids |= set(record.get("evidence_ids", []))
         for value in record.values():
@@ -1038,5 +1129,13 @@ def carried_state(packet, prior, comparisons, interpretation, app_version=""):
                           session_date=e.get("session_date"))
                      for e in packet["events"] if e.get("session_relation") == "NEXT SESSION"],
     )
+    if prior.get("read"):
+        state["assessment"]["read"] = json.loads(json.dumps(prior["read"]))  # carried unchanged, nothing reassessed
+        for ref in state["assessment"]["read"]["evidence_refs"]:
+            if ref not in snapshots:
+                for anchor_rows in prior.get("snapshots", {}).values():
+                    if ref in anchor_rows:
+                        snapshots[ref] = anchor_rows[ref]
+                        break
     return _hashed(state)
 

@@ -1,0 +1,10 @@
+{
+  "what": "The stored outcome mix of earlier watches that seeds the MI-TECHNICAL-DEBT-01 TD-5 long-horizon fixtures.",
+  "source": "analysis_depth.view() earlier_calls of the newest edition (2026-12-10 CLOSE_1M) in the R1 preview desk build of a66b756 (inputs ~/mi-convergence-05/work/inputs-preview, flags of ~/mi-brief-composition-02-r1/preview/flags.json)",
+  "window": {"first": "2026-11-30", "last": "2026-12-10", "sessions": 9, "editions": 72},
+  "counts": {"ended": 33, "strengthened": 7, "weakened": 8, "reversed": 0, "without_verdict": 18,
+             "dropped_by_limit": 4, "awaiting_judgement": 2},
+  "ended_per_session": 3.67,
+  "rare_reversed_share": 0.02,
+  "rare_reversed_note": "No watch has yet been stored as reversed. The 'rare' variant gives that word a 2% share so the one-mark minimum of a small group is exercised by a realistic sequence; the 'real' variant keeps the recorded mix exactly."
+}

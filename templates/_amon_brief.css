@@ -1,0 +1,293 @@
+/* Brief layer of the Amon Hen design system (AH-BRIEF-02/03; rules in docs/AMON_DESIGN_SYSTEM.md). It sits on the
+   consolidated stylesheet above, whose palette, light theme and components it keeps, and on amon-foundation.css.
+   Every rule here does one of three things, named in its block: sets the Brief's editorial type, snaps a component to
+   the foundation's geometry (frame, measure, inset, spacing), or styles a reading-desk component. Nothing else. */
+
+/* rate colours, light: the Brief is the only reading-desk page with a light palette, so its light rate values live here */
+html[data-theme="light"]{--rate-up:#2b5f70;--rate-down:#6f4369}
+@media(prefers-color-scheme:light){html:not([data-theme]){--rate-up:#2b5f70;--rate-down:#6f4369}}
+
+/* == type: serif display and section heads, system sans prose and figures, mono only for technical IDs ============ */
+h1{font:500 clamp(34px,5.6vw,52px)/1.06 var(--serif);letter-spacing:-.02em;margin:26px 0 var(--s4)}
+h2,section h2{font:600 clamp(22px,3.2vw,28px)/1.2 var(--serif);letter-spacing:-.01em}
+td.number,.moves .values,.refs b,.ledger .value,.release-values dd,.rates-lead b,.shift b,.spreads dd,.rate-change b,.chart-head b,.release-title b,th,.caption,.eyebrow,.tests dt{font-family:var(--sans)}
+.curve-chart svg text,.rates-chart svg text,.evidence-chart svg text{font-family:var(--sans)}
+
+/* == geometry: one frame and its widths: measure for prose, narrow for the take and then → now rows, inset for
+      surfaces and compact tables, the full frame for wide tables. 900 is retired. The accepted opening (AH-VISUAL-01)
+      keeps its own measured spacing: 26px above the take row and the headline, 14px clocks, 40px to What changed. == */
+main{max-width:var(--frame);padding:var(--top) var(--gutter) var(--s7)}
+p,.para,.dek,.read,.watch,.flags,.events,.since ul,.relation,.synopsis{max-width:var(--measure)}
+.then-now{max-width:var(--narrow)}
+.refs,.moves,.release,.rates-lead,.shift,.curve-chart,table.rates,.spreads,.caption:has(+table.rates),.signed,.rates-panel{max-width:var(--inset)}
+.take-row,.st-now-card,.st-fig,.st-claims{max-width:none}
+.rates-lead,.shift{margin-top:var(--s5)}
+
+/* == evidence marker: an inline target in prose; its padded hit area is pulled back by an equal negative margin, so the "§" sits exactly
+      where the text puts it. The consolidated 13px padding against a 10px margin left every marker 3px off its line. */
+details.cite summary{padding:9px 10px;margin:0 -10px}
+@media(max-width:600px){details.cite summary{padding:6px 8px;margin:0 -8px}}
+.moves .window details.cite summary{padding:6px 8px;margin:0 -8px}
+
+/* == contrast: Macro & rates subheadings name their subject in ink, their basis muted (owner finding). Captions on the
+      accepted surfaces (supporting observation, Sector view, Equity structure, the eyebrows) keep their accepted muted. */
+section.macro .caption,section.macro .eyebrow,.spreads dt,.context-status{color:var(--ink)}
+section.macro .caption span,.spreads dt small{color:var(--muted)}
+
+/* at 320px in Inter the five-column equity tables ran 4px past the page; 359px and below, cells pad 3px a side (below) */
+/* == opening (AH-BRIEF-04): status pill, headline and deck first; the two clocks a reader needs, small and grouped,
+      under the deck; everything else about the session in one Session details disclosure. ====================== */
+.ah-status{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s2);margin:26px 0 0;font:500 13px/20px var(--sans);color:var(--muted)}
+.ah-status .ah-date{color:var(--ink);font-weight:600}
+.ah-pill{display:inline-block;padding:1px 10px;border:1px solid var(--teal);border-radius:999px;font:600 12.5px/18px var(--sans);color:var(--ink);white-space:nowrap}
+.ah-status+h1,.ah-status+.notice+h1{margin-top:var(--s3)}
+.ah-clocks{max-width:var(--measure);margin:18px 0 0}
+.ah-clock-group{display:grid;grid-template-columns:repeat(2,minmax(0,max-content));gap:var(--s2) var(--s7);margin:0;padding:var(--s3) 0 var(--s1);border-top:1px solid var(--line)}
+.ah-clock dt{font:var(--label);letter-spacing:var(--label-track);text-transform:uppercase;color:var(--muted)}
+.ah-clock dd{margin:2px 0 0;font-variant-numeric:tabular-nums}
+.ah-clock dd b{display:block;font-size:15px;line-height:20px;font-weight:600;color:var(--ink)}
+.ah-clock dd span{display:block;font-size:12.5px;line-height:1.4;color:var(--faint)}
+.ah-clock.gap dd b{color:var(--amber)}
+details.session-details{border-bottom:1px solid var(--rule)}
+details.session-details>summary{font-size:13px;color:var(--ink)}details.session-details>summary span{color:var(--muted)}details.session-details>summary span.overdue{color:var(--amber)}
+.session-details-body{padding:0 0 var(--s3)}.session-details-body #session-timeline .st-d{border-bottom:0}
+.recorded{margin:0 0 var(--s2);font-size:13px;color:var(--amber)}.recorded a{color:var(--amber)}
+.edition-clocks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s3) var(--s5);margin:var(--s2) 0 0;padding:var(--s3) 0;border-top:1px solid var(--rule)}
+.edition-clock dt{font:var(--label);letter-spacing:var(--label-track);text-transform:uppercase;color:var(--muted)}
+.edition-clock dd{margin:3px 0 0;font-variant-numeric:tabular-nums}
+.edition-clock dd b{display:block;font-size:15px;line-height:1.3;font-weight:600;color:var(--ink)}
+.edition-clock dd span{display:block;font-size:12.5px;line-height:1.4;color:var(--faint);margin-top:2px}
+.edition-clock.gap dd b,.edition-clock.overdue dd{color:var(--amber)}
+.ah-clocks>details.glance{margin-top:0}
+
+/* == session timeline, simplified: one quiet disclosure line under the clocks; the chart and detail open from it.
+      The consolidated summary is a boxed chip with !important padding; this replaces it with the shared drawer row. == */
+#session-timeline{margin-top:0}
+#session-timeline .st-d{border-top:0;border-bottom:1px solid var(--rule);padding:0}
+#session-timeline .st-d>summary.st-sum{background:none;border:0;border-radius:0;padding:12px 0 12px 22px!important;min-height:var(--target);font-size:13px;line-height:20px}
+#session-timeline .st-d>summary.st-sum::before{left:0;top:12px;line-height:20px}
+#session-timeline .st-title{font:var(--label);letter-spacing:var(--label-track);text-transform:uppercase;color:var(--muted);margin-right:var(--s2)}
+#session-timeline .st-chip{border:0;padding:0;margin:0 var(--s1) 0 0;font:600 13px/20px var(--sans);color:var(--ink)}
+#session-timeline .st-sumfine,#session-timeline .st-sum .st-jsonly{display:none}
+#session-timeline .st-d[open]>summary{margin-bottom:var(--s3)}
+#session-timeline[data-archive] .st-now::before{content:"GENERATED"} /* a recorded edition marks its own moment, not now */
+@media(max-width:420px){ #session-timeline .nw{white-space:normal}} /* the consolidated no-wrap time spans overflowed 320px */
+
+/* == the take and its supporting observation ======================================================================= */
+.take-row{display:grid;grid-template-columns:minmax(0,1fr) var(--aside);grid-template-areas:"take support" "chart support";gap:var(--s4) var(--s6);align-items:start;margin:26px 0 0}
+.take-row .take{grid-area:take}.take-row .support{grid-area:support}.take-row .signed{grid-area:chart;margin:14px 0 0}
+.take{margin:0;font:400 23px/1.38 var(--serif);color:var(--ink);max-width:var(--narrow)}
+.take .role,.signed figcaption b{display:block;font:var(--label);letter-spacing:var(--label-track);text-transform:uppercase;color:var(--teal);margin:0 0 6px}
+.support{background:var(--surface);border-radius:6px;padding:var(--s3) var(--hang) 10px;font-variant-numeric:tabular-nums}
+.support .caption{margin:0 0 6px}
+.support dl{margin:0}.support dl div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 var(--s3);align-items:baseline;padding:5px 0;border-top:1px solid var(--rule)}.support dl div:first-child{border-top:0}
+.support dt{font-size:13px;line-height:1.35;color:var(--muted)}
+.support dd{margin:0;font-size:21px;font-weight:600;letter-spacing:-.01em;text-align:right;white-space:nowrap}.support dd a,.tn-row b a{color:inherit;text-decoration:none}.support dd a:hover,.tn-row b a:hover{text-decoration:underline;text-decoration-color:var(--line)}
+.support dd.when{grid-column:1/-1;font-size:11.5px;font-weight:400;color:var(--faint);text-align:left}
+
+/* == signed comparison: one scale, a common zero, values at the right ============================================== */
+.signed figcaption span{display:block;font-size:12.5px;color:var(--faint);margin:0 0 10px}
+.signed-row{display:grid;grid-template-columns:minmax(6.5rem,max-content) minmax(0,1fr) 4.8rem;gap:var(--s3);align-items:center;min-height:30px}
+.signed-row .who,.tn-row .who{font-size:14px;font-weight:600;color:var(--ink)}
+.signed-row .track{position:relative;height:30px}
+.signed-row .zero{position:absolute;top:0;bottom:0;width:1px;background:var(--muted)}
+.signed-row .bar{position:absolute;top:9px;height:12px}.signed-row .bar.above{background:var(--positive)}.signed-row .bar.below{background:var(--negative)}
+.signed-row .value{text-align:right;font-size:16px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;text-decoration:none}
+
+/* == what changed: then → now, two numbers, each on its clock ======================================================= */
+.changed{margin-top:40px}.changed .sub.earlier{margin-top:22px}
+.then-now{display:grid;grid-template-columns:minmax(6.5rem,max-content) max-content 1.2rem max-content minmax(0,1fr);column-gap:14px;margin:10px 0 var(--s1);font-variant-numeric:tabular-nums}
+.tn-row{position:relative;display:grid;grid-column:1/-1;grid-template-columns:subgrid;row-gap:var(--s1);align-items:baseline;padding:9px 0;border-top:1px solid var(--rule)}.tn-row:first-child{border-top:0}
+.tn-row::before{content:"";position:absolute;left:calc(-1*var(--hang));top:1.15em;width:5px;height:5px;background:var(--teal)}
+.tn-row b{display:block;font-size:20px;font-weight:600;line-height:1.2;color:var(--ink);white-space:nowrap}
+.tn-row small{display:block;font-size:11.5px;color:var(--faint);white-space:nowrap}
+.tn-row .arrow{color:var(--muted);font-size:18px}
+.tn-row .step b{color:inherit}.tn-row .step{text-align:right}
+.fine.gap{color:var(--amber)}
+
+/* == relation: the macro and cross-asset rows the analysis cites, in the reading flow ============================== */
+.relation{margin:var(--s5) 0 0}
+.relation figcaption{display:flex;flex-wrap:wrap;gap:2px var(--s3);align-items:baseline;margin:0 0 6px}
+.relation figcaption span{font:400 12.5px/1.4 var(--sans);letter-spacing:normal;text-transform:none;color:var(--faint)}
+.relation dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:0 var(--s5);margin:0}
+.rel-cell{border-top:1px solid var(--rule);padding:var(--s2) 0}
+.rel-cell dt{font-size:13px;line-height:1.35}.rel-cell dt b{display:block;font-weight:600;color:var(--ink)}.rel-cell dt span{display:block;color:var(--muted)}
+.rel-cell dd{margin:var(--s1) 0 0}.rel-cell dd a{display:block;font-size:20px;font-weight:600;line-height:1.25;text-decoration:none}.rel-cell dd a:not([class*=bp-]):not([class*=direction-]){color:var(--ink)}
+.rel-cell dd a:hover{text-decoration:underline;text-decoration-color:var(--line)}
+.rel-cell small{display:block;font-size:11.5px;color:var(--faint)}
+
+/* == rates: direction colour on basis-point changes; one fixed arrow box so every row's arrow shares a centre ====== */
+.rate-change{gap:var(--s2)}
+.rate-arrow{display:inline-block;width:1.1em;font-size:18px;line-height:1;text-align:center}
+.rate-change>span:last-child{min-width:5.4em;text-align:right}
+.rate-change.bp-up b,.rate-change.bp-up .rate-arrow{color:var(--rate-up)}
+.rate-change.bp-down b,.rate-change.bp-down .rate-arrow{color:var(--rate-down)}
+.rate-change.bp-flat b,.rate-change.bp-flat .rate-arrow{color:var(--muted)}
+.rate-change small{color:var(--faint)}
+td.number.bp-up{color:var(--rate-up)}td.number.bp-down{color:var(--rate-down)}td.number.bp-flat{color:var(--muted)}
+/* AH-BRIEF-05: a maturity anchors its row with the weight of a sector or symbol name (the cell's size, 600, ink) */
+table.rates td:first-child b,table.horizons td:first-child b{font-weight:600;color:var(--ink)}
+
+/* == disclosures: one row geometry for every drawer; the marker sits on the summary's first line in a 14px box ====== */
+details.drawer{padding:0}
+details.drawer>summary,details.ledger-group>summary,details.guide-moves>summary{position:relative;display:block;min-height:var(--target);padding:12px 0 12px 22px;line-height:20px}
+details.drawer>summary::before,details.ledger-group>summary::before,details.guide-moves>summary::before{position:absolute;left:0;top:12px;width:14px;line-height:20px}
+details.drawer[open]>summary{margin-bottom:var(--s2)}
+details.more-macro{margin-top:var(--s5);border-bottom:1px solid var(--rule)}
+details.more-macro>summary{font-size:14px}
+details.rates-panel>summary span:first-child{margin-right:var(--s3)}
+.more-macro-content{padding-bottom:var(--s4)}
+.more-macro-content>.release:first-child,.more-macro-content>.curve-move:first-child{margin-top:0}
+
+/* == the reader guide (AH-BRIEF-04): its own disclosure and link target, #how-to-read, ahead of the technical record;
+      a link to it opens it (the page's reveal script). Sources & coverage holds every technical record. ========= */
+details.reader-guide{margin:var(--s7) 0 0;border-top:1px solid var(--rule);font-size:14px;max-width:var(--measure)}
+section.audit{margin-top:var(--s7)}
+details.reader-guide+section.audit{margin-top:0}
+details.reader-guide[open]{padding-bottom:var(--s4)} /* holds the last entry's margin inside, so the one rule stays one */
+section.audit h2,details.coverage-disclosure>summary h2{display:inline;font:650 15px/20px var(--sans);letter-spacing:normal;margin:0}
+details.coverage-disclosure>summary::before{font-size:13px}
+details.coverage-disclosure>.drawer{margin:0;border-top:1px solid var(--rule)}
+
+/* == Macro & rates (AH-BRIEF-05, the Director's accepted composition): a dated basis and the analysis's sentence; the
+      broader backdrop as a surface of large cited figures with the volatility rank on a labelled 0-100 scale; the
+      curve table with its date qualification in the reading flow; then one titled disclosure per relationship. Rank
+      and parts take their colours from the Director's composition: the rank amber, the real yield frost, inflation
+      compensation amber. ========================================================================================= */
+.ah-basis{margin:6px 0 var(--s3);font:500 13px/20px var(--sans);color:var(--muted)}
+.backdrop{max-width:var(--measure);margin:var(--s5) 0 0;padding:var(--s4) var(--hang);background:var(--surface);border-radius:6px}
+.backdrop figcaption{display:flex;flex-wrap:wrap;gap:2px var(--s3);align-items:baseline;margin:0 0 var(--s3);color:var(--teal)}
+.backdrop figcaption span{font:400 12.5px/1.4 var(--sans);letter-spacing:normal;text-transform:none;color:var(--faint)}
+.backdrop-cells{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:var(--s3) var(--s5);margin:0}
+.bd-cell dt{font-size:13.5px;line-height:1.35;color:var(--muted)}
+.bd-cell dd{margin:2px 0 0;font-variant-numeric:tabular-nums}
+.bd-num{display:block;font:600 32px/1.15 var(--sans);letter-spacing:-.01em;text-decoration:none;white-space:nowrap}
+.bd-num.bp-up{color:var(--rate-up)}.bd-num.bp-down{color:var(--rate-down)}.bd-num.bp-flat{color:var(--muted)}.bd-num.ah-rank{color:var(--amber)}
+.bd-num:hover{text-decoration:underline;text-decoration-color:var(--line)}
+.bd-cell dd span{display:block;font-size:12.5px;line-height:1.4;color:var(--faint);margin-top:2px}
+.rank{margin:var(--s4) 0 0}
+.rank-title{display:flex;flex-wrap:wrap;gap:2px var(--s3);align-items:baseline;margin:0 0 var(--s2);font-size:14px;line-height:1.4;color:var(--ink)}.rank-title span{font-size:12.5px;color:var(--faint)}
+.rank-track{position:relative;height:12px;border-radius:6px;background:var(--line)}
+.rank-mark{position:absolute;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:var(--amber);box-shadow:0 0 0 2px var(--surface)}
+.rank-scale{display:flex;justify-content:space-between;margin-top:6px;font:500 12.5px/1 var(--sans);color:var(--muted);font-variant-numeric:tabular-nums}
+.backdrop-read{margin:var(--s4) 0 0;font-size:15px;line-height:1.5;color:var(--ink)}
+.curve-table{margin-top:var(--s5)}
+.curve-table .fine{max-width:var(--inset)}
+.curve-gap-line{margin:var(--s2) 0 0;font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}.curve-gap-line b{color:var(--ink)}
+.values-link{margin:var(--s1) 0 0;font-size:12.5px}.values-link a{color:var(--muted)}
+/* one titled disclosure per relationship: title in ink, what it holds beneath, one rule between them */
+details.explore,details.exact-values{max-width:var(--measure);border-top:1px solid var(--rule)}
+section.macro details.explore:first-of-type{margin-top:var(--s5)}
+details.explore+details,details.exact-values{border-bottom:0}
+section.macro>details:last-of-type{border-bottom:1px solid var(--rule)}
+details.explore>summary .x-title,details.exact-values>summary .x-title{display:block;font:600 15px/20px var(--sans);color:var(--ink)}
+details.explore>summary .x-sub,details.exact-values>summary .x-sub{display:block;font:400 13px/18px var(--sans);color:var(--muted);margin-top:2px}
+.explore-body{padding:0 0 var(--s5)}
+.explore-body>:first-child{margin-top:0}
+.x-lead{margin:0 0 var(--s2);font-size:15px;font-variant-numeric:tabular-nums;color:var(--muted)}.x-lead b{color:var(--ink);font-size:17px}
+.x-read{margin:var(--s3) 0 0;font-size:15px;line-height:1.5;color:var(--ink)}
+.x-head{margin:var(--s5) 0 6px;display:flex;flex-wrap:wrap;gap:2px var(--s3);align-items:baseline}
+.x-head span{font:400 12.5px/1.4 var(--sans);letter-spacing:normal;text-transform:none;color:var(--faint)}
+.x-rows{max-width:var(--inset);margin:var(--s3) 0 0}
+.x-rows div{display:grid;grid-template-columns:minmax(5.5rem,max-content) minmax(0,1fr);gap:0 var(--s4);align-items:baseline;padding:7px 0;border-top:1px solid var(--rule);font-size:14px;font-variant-numeric:tabular-nums}
+.x-rows dt{font-weight:600;color:var(--ink)}.x-rows dt small{display:block;font-weight:400;font-size:12px;color:var(--faint)}
+.x-rows dd{margin:0;color:var(--muted)}.x-rows dd b{color:var(--ink)}.x-rows dd small{color:var(--faint)}
+.values-group{margin:var(--s4) 0 0}.values-group:first-child{margin-top:0}.values-group .ah-label{color:var(--ink);margin:0 0 6px}
+/* the 2Y-10Y gap: two endpoints on one yield scale, the distance bracketed and labelled once */
+.gapfig{position:relative;max-width:var(--inset);margin:var(--s3) 0 0;padding:0 0 var(--s2)}
+.gap-ends{position:relative;height:42px}
+.gap-end{position:absolute;bottom:4px;transform:translateX(-50%);text-align:center;font:500 13px/1.25 var(--sans);color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.gap-end b{display:block;font-size:15px;font-weight:600;color:var(--ink)}
+.gap-track{position:relative;height:16px}
+.gap-track::before{content:"";position:absolute;left:0;right:0;top:7px;height:2px;background:var(--line)}
+.gap-span{position:absolute;top:6px;height:4px;background:var(--frost)}
+.gap-dot{position:absolute;top:1px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:var(--frost);box-shadow:0 0 0 2px var(--paper)}
+.gap-bracket{position:relative;height:10px;margin-top:6px;border:1.5px solid var(--muted);border-top:0}
+.gap-value{margin:var(--s2) 0 0;text-align:center;font:600 26px/1.15 var(--sans);color:var(--frost);font-variant-numeric:tabular-nums}
+.gapfig.inverted .gap-value{color:var(--rate-down)}
+/* what makes up the 10-year: the level split into its two legs, each leg's colour under its own share */
+.partsfig{max-width:var(--inset);margin:0}
+.partsfig figcaption{display:flex;flex-wrap:wrap;gap:2px var(--s3);align-items:baseline;margin:0 0 4px}
+.partsfig figcaption span{font:400 12.5px/1.4 var(--sans);letter-spacing:normal;text-transform:none;color:var(--faint)}
+.parts-total{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s1) var(--s3);margin:0 0 var(--s2);font-variant-numeric:tabular-nums}
+.parts-total b{font:600 30px/1.15 var(--sans);color:var(--ink)}.parts-total small{font-size:12.5px;color:var(--faint)}
+.parts-bar{display:flex;height:14px;border-radius:4px;overflow:hidden}
+.part-real{background:var(--frost)}.part-comp{background:var(--amber)}
+.parts-legs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s3) var(--s5);margin:var(--s3) 0 0}
+.parts-legs dt{font-size:13.5px;color:var(--muted)}
+.parts-legs dd{margin:2px 0 0;font-variant-numeric:tabular-nums}.parts-legs dd b{display:block;font:600 24px/1.2 var(--sans)}
+.leg-real dd b{color:var(--frost)}.leg-comp dd b{color:var(--amber)}
+.bp-move{font-size:13.5px;font-weight:600;white-space:nowrap}.bp-move.bp-up{color:var(--rate-up)}.bp-move.bp-down{color:var(--rate-down)}.bp-move.bp-flat{color:var(--muted)}
+.support-link{margin:6px 0 0;font-size:12.5px}.support-link a{color:var(--muted)}
+/* Session details: New York beside each Vancouver clock; the session hand-off line among them */
+.edition-clock dd span.ny{color:var(--muted);font-size:13px;margin-top:0}
+.session-details-body .session-handoff{margin:0 0 var(--s2);max-width:var(--measure)}
+/* What changed: a window's verdicts and the continuity window, each labelled once */
+.read-verdicts,.window-parts{max-width:var(--measure);margin:var(--s2) 0 0}
+.window-parts{font-size:15px;line-height:1.55;color:var(--ink)}
+/* the equity read resumes after What changed as its own block, a section's rule and spacing without a heading */
+.read.after-changed{margin-top:40px;padding-top:var(--s5);border-top:1px solid var(--rule)}
+
+/* == component roles shared across the page (AH-BRIEF-05 audit): every table caption names its subject in ink with its
+      basis muted, as Macro & rates already did; the supporting observation's caption (not a table caption) keeps its
+      accepted muted. Table headers are sans everywhere: mono is for technical IDs only. */
+.caption:has(+table){color:var(--ink);line-height:1.4}.caption:has(+table) span{color:var(--muted)}
+#session-timeline th{font-family:var(--sans);font-size:11px}
+/* no reading text below 11 px (the Reference Library and Letters already hold this): table headers, the small
+   clock under a figure and an evidence row's date rise from 10.5 */
+th,.refs small,.ledger .when{font-size:11px}
+
+/* AH-BRIEF-06: a figure stays on one line; the clock under it may wrap inside the column (it overflowed at 768) */
+td.number>small{white-space:normal}
+
+/* AH-BRIEF-06: closed relationship rows read at scan speed. Title and subtitle keep the shared summary layout; a
+   preview (dated numbers, with a decorative miniature of the figure the row opens) sits beside them on wide frames
+   and under them on phones. The marker is teal on these rows, so they read as controls, not as headings. */
+details.explore>summary,details.exact-values>summary{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--s4);align-items:start}
+details.explore>summary .x-title,details.explore>summary .x-sub,details.exact-values>summary .x-title,details.exact-values>summary .x-sub{grid-column:1}
+details.explore>summary::before,details.exact-values>summary::before{color:var(--teal);font-weight:600}
+.x-preview{grid-column:2;grid-row:1/span 2;align-self:center;display:flex;align-items:center;gap:10px;font:400 13px/18px var(--sans);color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.x-preview b{font-weight:600;color:var(--ink)}.x-preview b.bp-up{color:var(--rate-up)}.x-preview b.bp-down{color:var(--rate-down)}.x-preview b.ah-rank{color:var(--amber)}
+.pv-date{white-space:nowrap}
+.pv-fig{position:relative;display:inline-block;flex:0 0 56px;width:56px;height:12px}
+.pv-gap .pv-line,.pv-rank .pv-line{position:absolute;left:0;right:0;top:5px;height:2px;background:var(--line)}
+.pv-gap .pv-span{position:absolute;top:5px;height:2px;background:var(--frost)}
+.pv-gap .pv-dot{position:absolute;top:2px;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:var(--frost)}
+.pv-gap.inverted .pv-span,.pv-gap.inverted .pv-dot{background:var(--rate-down)}
+.pv-bar{display:flex;height:8px;border-radius:2px;overflow:hidden}.pv-bar i{display:block;height:100%}
+.pv-bar .part-real{background:var(--frost)}.pv-bar .part-comp{background:var(--amber)}
+.pv-rank .pv-mark{position:absolute;top:1px;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:var(--amber)}
+@media(max-width:600px){details.explore>summary,details.exact-values>summary{grid-template-columns:minmax(0,1fr)}
+  .x-preview{grid-column:1;grid-row:auto;margin-top:6px;white-space:normal;flex-wrap:wrap}}
+
+/* AH-BRIEF-06: compact controls keep their drawn size; a transparent, centred hit area makes each at least 44 x 44 px
+   to a finger (the evidence mark, a figure's value link, a breadth number; the primary navigation is in amon-foundation.css) */
+details.cite>summary::after,a.value::after,a.bd-num::after{content:"";position:absolute;left:50%;top:50%;width:max(100%,44px);height:max(100%,44px);transform:translate(-50%,-50%)}
+a.value,a.bd-num{position:relative}
+a.skip{min-height:44px;display:flex;align-items:center}
+/* AH-BRIEF-06 closure (AH-RELEASE-ASSURANCE-02): no hit area may lie over a neighbouring control. Where 44 px does not
+   fit in the drawn density, the area stops at its own row's edge and the measured size is reported (touch_targets.cjs).
+   A figure's value: its own 30 px row, widened over the value column and the gap before it, never into the next row.
+   The value is centred in its row, so the area is centred on the value (the row itself positions nothing). */
+.signed-row a.value::after{left:auto;right:0;top:50%;width:calc(4.8rem + var(--s3));height:30px;transform:translateY(-50%)}
+@media(max-width:600px){.signed-row a.value::after{width:calc(4.2rem + var(--s2))}}
+/* An evidence mark on a move's small window line sits right under that move's value link, and one in a note right
+   under a summary (Sources & coverage) sits 6 px below that summary: its area keeps the 44 px width but starts below
+   the shared edge (the top padding no longer reaches it). An opened mark sits right over its own evidence list: it
+   keeps its drawn box. */
+.moves .window details.cite>summary{padding-top:2px}
+summary+.fine details.cite>summary{padding-top:4px}
+.moves .window details.cite>summary::after,summary+.fine details.cite>summary::after{top:0;bottom:0;height:auto;transform:translateX(-50%)}
+details.cite[open]>summary::after{top:0;bottom:0;height:auto;transform:translateX(-50%)}
+/* The values summary under a table: its own line plus the empty margin above it, stopping at the shared edge with
+   the row below (its inline padding no longer paints past that edge either) */
+details.proof>summary{padding-top:0;padding-bottom:0}
+details.proof>summary::after,details.proof[open]>summary::after{top:-10px;bottom:-2px;height:auto;transform:translateX(-50%)}
+/* the What-changed figure links paint above the next line's caption, so they own their whole glyph box (no offset) */
+.tn-row b a{position:relative}
+
+/* == phones and narrow frames ======================================================================================= */
+@media(max-width:859px){.take-row{grid-template-columns:minmax(0,1fr);grid-template-areas:"take" "support" "chart"}.support{max-width:var(--inset)}}
+@media(max-width:719px){.edition-clocks{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){h1{margin:20px 0 12px}.ah-status{margin-top:20px}.ah-clock-group{column-gap:var(--s6)}.take{font-size:20.5px}.then-now{grid-template-columns:max-content 1.1rem max-content minmax(0,1fr)}.tn-row .who{grid-column:1/-1}.tn-row b{font-size:18px}.signed-row{grid-template-columns:4.6rem minmax(0,1fr) 4.2rem;gap:var(--s2)}.signed-row .who{font-size:13px}}
+@media(max-width:359px){td,th{padding-left:3px;padding-right:3px}.edition-clocks{grid-template-columns:minmax(0,1fr)}.then-now{grid-template-columns:max-content 1rem max-content}.tn-row .step{grid-column:1/-1;text-align:left}}

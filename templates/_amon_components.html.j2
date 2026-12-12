@@ -1,0 +1,84 @@
+{#- Reading-desk components shared by the Brief's native includes (AH-BRIEF-03). Import with context. -#}
+{%- macro relation(cells, title, basis) -%}
+{%- if cells %}<figure class="relation" aria-label="{{ title }}"><figcaption class="ah-label">{{ title }}<span>{{ basis }}</span></figcaption><dl>
+{%- for c in cells %}<div class="rel-cell"><dt><b>{{ c.topic }}</b><span>{{ c.measure }}</span></dt><dd><a class="ah-num {{ c.tone }}" href="#{{ c.anchor_id }}">{{ c.display }}</a><small>{{ c.group }} · {{ c.when|replace(' Vancouver time', '') }}</small></dd></div>{% endfor -%}
+</dl></figure>{% endif -%}
+{%- endmacro -%}
+
+{#- direction class for a basis-point display such as "+3 bp", "−1 bp" or "0 bp" -#}
+{%- macro bp_tone(display) -%}{{ 'bp-up' if display.startswith('+') else 'bp-down' if display.startswith(('−', '-')) else 'bp-flat' }}{%- endmacro -%}
+
+{#- a signed basis-point change with its arrow, toned by direction: "↓ −1 bp" -#}
+{%- macro bp_move(display) -%}<span class="bp-move {{ bp_tone(display) }}"><span aria-hidden="true">{{ '↑' if display.startswith('+') else '↓' if display.startswith(('−', '-')) else '→' }}</span> {{ display }}</span>{%- endmacro -%}
+
+{#- AH-BRIEF-05 (AH-EDITORIAL-GRAMMAR-01, the Director's accepted Macro & rates composition). Each draws only the
+    numbers macro_composition hands it, from rows the page holds; positions are linear in the value. -#}
+
+{#- A titled, subtitled disclosure that holds one relationship. Closed by default; the key qualification stays
+    outside it, on the closed page. -#}
+{#- A relationship disclosure (AH-BRIEF-05). AH-BRIEF-06: the closed row may carry a preview, the relationship's
+    dated numbers with a decorative miniature of its figure; the numbers are the miniature's text equivalent. -#}
+{%- macro explore(ident, title, sub, pv=none, kind=none) -%}
+<details class="ah-disclosure drawer explore" id="{{ ident }}"><summary><span class="x-title">{{ title }}</span><span class="x-sub">{{ sub }}</span>{% if pv %}{{ preview(kind, pv) }}{% endif %}</summary><div class="explore-body">{{ caller() }}</div></details>
+{%- endmacro -%}
+
+{%- macro preview(kind, p) -%}
+<span class="x-preview pv-{{ kind }}">
+{%- if kind == 'curve' -%}<span class="pv-fig pv-gap{% if p.inverted %} inverted{% endif %}" aria-hidden="true"><i class="pv-line"></i><i class="pv-span" style="left:{{ [p.left.at, p.right.at]|min }}%;width:{{ ([p.left.at, p.right.at]|max) - ([p.left.at, p.right.at]|min) }}%"></i><i class="pv-dot" style="left:{{ p.left.at }}%"></i><i class="pv-dot" style="left:{{ p.right.at }}%"></i></span><span class="pv-text">2Y {{ p.left.display }} · 10Y {{ p.right.display }} → <b>{{ p.display }}</b>{% if p.date %} · <span class="pv-date">{{ p.date }}</span>{% endif %}</span>
+{%- elif kind == 'parts' -%}<span class="pv-fig pv-bar" aria-hidden="true"><i class="part-real" style="width:{{ p.real.share }}%"></i><i class="part-comp" style="width:{{ p.comp.share }}%"></i></span><span class="pv-text">{{ p.maturity }} <b>{{ p.nominal }}</b> = real {{ p.real.display }} + compensation {{ p.comp.display }}{% if p.date %} · <span class="pv-date">{{ p.date }}</span>{% endif %}</span>
+{%- elif kind == 'history' -%}{% if p.rank is not none %}<span class="pv-fig pv-rank" aria-hidden="true"><i class="pv-line"></i><i class="pv-mark" style="left:{{ p.rank }}%"></i></span>{% endif %}<span class="pv-text">{% if p.change %}10Y <b class="{{ p.tone }}">{{ p.change }}</b> over 20 sessions{% endif %}{% if p.change and p.rank_display %} · {% endif %}{% if p.rank_display %}volatility <b class="ah-rank">{{ p.rank_display }}</b> percentile{% endif %}{% if p.date %} · <span class="pv-date">{{ p.date }}</span>{% endif %}</span>
+{%- elif kind == 'funding' -%}<span class="pv-text">SOFR <b>{{ p.sofr }}</b>{% if p.spread %} · SOFR − EFFR <b>{{ p.spread }}</b>{% endif %}{% if p.date %} · <span class="pv-date">{{ p.date }} business day</span>{% endif %}</span>
+{%- endif -%}</span>
+{%- endmacro -%}
+
+{#- The broader backdrop: cited history measures as large figures, the volatility rank on a labelled 0-100 scale,
+    one sentence. -#}
+{%- macro backdrop(b) -%}
+<figure class="backdrop" aria-labelledby="backdrop-title"><figcaption class="ah-label" id="backdrop-title">The broader backdrop<span>cited by the analysis, as it saw them</span></figcaption>
+<dl class="backdrop-cells">{% for c in b.cells %}<div class="bd-cell"><dt>{{ c.name }}</dt><dd><a class="bd-num {{ c.tone }}" href="#{{ c.anchor_id }}">{{ c.display }}</a><span>{{ c.basis }}</span></dd></div>{% endfor %}</dl>
+{% for c in b.cells if c.rank is defined %}<div class="rank" role="img" aria-label="{{ c.scale }}, {{ c.scale_basis }}: {{ c.display }} on a scale from 0 to 100"><p class="rank-title">{{ c.scale }}<span>{{ c.scale_basis }}</span></p><div class="rank-track" aria-hidden="true"><i class="rank-mark" style="left:{{ '%.2f'|format(c.rank) }}%"></i></div><div class="rank-scale" aria-hidden="true"><span>0</span><span>50</span><span>100</span></div></div>{% endfor %}
+{% if b.sentence %}<p class="backdrop-read">{{ b.sentence }}</p>{% endif %}</figure>
+{%- endmacro -%}
+
+{#- Two yields on one scale and the distance between them, labelled once (the 2Y-10Y gap). -#}
+{%- macro gap_figure(g) -%}
+<figure class="gapfig{% if g.inverted %} inverted{% endif %}" role="img" aria-label="2-year {{ g.left.display }} and 10-year {{ g.right.display }} on one yield scale; the gap is {{ g.display }}."><div class="gap-ends" aria-hidden="true"><span class="gap-end" style="left:{{ '%.2f'|format(g.left.at) }}%"><b>{{ g.left.name }}</b>{{ g.left.display }}</span><span class="gap-end" style="left:{{ '%.2f'|format(g.right.at) }}%"><b>{{ g.right.name }}</b>{{ g.right.display }}</span></div><div class="gap-track" aria-hidden="true"><i class="gap-span" style="left:{{ '%.2f'|format([g.left.at, g.right.at]|min) }}%;width:{{ '%.2f'|format((g.right.at - g.left.at)|abs) }}%"></i><i class="gap-dot" style="left:{{ '%.2f'|format(g.left.at) }}%"></i><i class="gap-dot" style="left:{{ '%.2f'|format(g.right.at) }}%"></i></div><div class="gap-bracket" aria-hidden="true" style="left:{{ '%.2f'|format([g.left.at, g.right.at]|min) }}%;width:{{ '%.2f'|format((g.right.at - g.left.at)|abs) }}%"></div><p class="gap-value" aria-hidden="true">{{ g.display }}</p></figure>
+{%- endmacro -%}
+
+{#- A level split into two named parts (the 10-year's real yield and inflation compensation), changes beneath. -#}
+{%- macro parts_figure(p) -%}
+<figure class="partsfig" aria-labelledby="parts-title"><figcaption id="parts-title" class="ah-label">{{ p.maturity }} nominal yield<span>{{ p.date }} · Treasury par curves</span></figcaption><p class="parts-total"><b>{{ p.nominal }}</b>{% if p.nominal_change %}{{ bp_move(p.nominal_change) }}{% if p.since %}<small>vs {{ p.since }}</small>{% endif %}{% endif %}</p>
+<div class="parts-bar" role="img" aria-label="{{ p.nominal }} = real yield {{ p.real.display }} + inflation compensation {{ p.comp.display }}"><i class="part-real" style="width:{{ '%.2f'|format(p.real.share) }}%"></i><i class="part-comp" style="width:{{ '%.2f'|format(p.comp.share) }}%"></i></div>
+<dl class="parts-legs"><div class="leg-real"><dt>Real yield</dt><dd><b>{{ p.real.display }}</b>{% if p.real.change %}{{ bp_move(p.real.change) }}{% endif %}</dd></div><div class="leg-comp"><dt>Inflation compensation</dt><dd><b>{{ p.comp.display }}</b>{% if p.comp.change %}{{ bp_move(p.comp.change) }}{% endif %}</dd></div></dl></figure>
+{%- endmacro -%}
+
+
+{#- MI-CONVERGENCE-05 WP4 (flag macro_relationships). Both draw only what amon_macro hands them. -#}
+
+{#- The dated 2s10s path over the retained Treasury entries: one line on one scale, first, last and extremes
+    labelled, the zero line only when the path reaches it, the sentence beneath as the text equivalent. -#}
+{%- macro spread_history(h, lean=false) -%}
+<figure class="spreadfig"><figcaption class="ah-label">2s10s over {{ h.count }} Treasury entries<span>{% if not lean %}{{ h.first_date }} to {{ h.last_date }} · {% endif %}basis points</span></figcaption>
+<div class="sf-plot" role="img" aria-label="{{ h.sentence }}" style="height:{{ h.height }}px"><svg viewBox="0 0 1000 {{ h.height }}" preserveAspectRatio="none" aria-hidden="true" focusable="false">{% if h.zero is not none %}<line class="sf-zero" x1="0" x2="1000" y1="{{ h.zero }}" y2="{{ h.zero }}" vector-effect="non-scaling-stroke"/>{% endif %}<path class="sf-line" d="{{ h.path }}" vector-effect="non-scaling-stroke"/></svg>
+{%- for m in h.marks %}<i class="sf-pt" aria-hidden="true" style="left:{{ m.at }}%;top:{{ m.top }}%"></i>{% if m.label %}<span class="sf-lab {{ m.anchor }} {{ m.side }}" aria-hidden="true" style="left:{{ m.at }}%;top:{{ m.top }}%">{{ m.text }}</span>{% endif %}{% endfor -%}
+{%- if h.zero is not none %}<span class="sf-lab start below sf-zero-lab" aria-hidden="true" style="top:{{ '%.2f'|format(100 * h.zero / h.height) }}%">0</span>{% endif %}</div>
+<div class="sf-axis" aria-hidden="true"><span>{{ h.first_date }}</span><span>{{ h.last_date }}</span></div>
+{% if not lean %}<p class="x-read">{{ h.sentence }}</p>{% endif %}
+<p class="fine">{% if lean %}Axis shortened to the range drawn; both legs of each point from the same entry.{% else %}Axis shortened to the range drawn, in basis points; one point per Treasury business day, both legs from the same entry.{% endif %}</p></figure>
+{%- endmacro -%}
+
+{#- What moved the 10-year: for each horizon, the real yield change then the inflation-compensation change,
+    on two lanes from a common zero (real yield above, compensation below), the tick marking the nominal change. The numbers beneath are the text equivalent. -#}
+{%- macro contribution(c) -%}
+<figure class="contribfig" aria-labelledby="contrib-title"><figcaption id="contrib-title" class="ah-label">What moved the 10-year<span>change in basis points · nominal = real + inflation compensation</span></figcaption>
+<ol class="cf-rows">{% for r in c.rows %}<li class="cf-row"><p class="cf-when">{{ r.label }}<small>since {{ r.since }}</small></p><div class="cf-track" aria-hidden="true"><i class="cf-zero" style="left:{{ c.zero }}%"></i><i class="cf-seg part-real" style="left:{{ r.real_seg.left }}%;width:{{ r.real_seg.width }}%"></i><i class="cf-seg part-comp" style="left:{{ r.comp_seg.left }}%;width:{{ r.comp_seg.width }}%"></i><i class="cf-end" style="left:{{ r.end }}%"></i></div><p class="cf-nums"><span class="cf-leg"><i class="cf-sw part-real" aria-hidden="true"></i>real yield {{ bp_move(r.real_text) }}</span><span class="cf-leg"><i class="cf-sw part-comp" aria-hidden="true"></i>inflation compensation {{ bp_move(r.comp_text) }}</span><span class="cf-leg cf-nom">10-year {{ bp_move(r.nominal_text) }}</span></p></li>{% endfor %}</ol>
+{% if c.sentence %}<p class="x-read">{{ c.sentence }}</p>{% endif %}
+<p class="fine">The bars share one axis in basis points; the grey line is zero and the tick marks the 10-year's nominal change. Each row's three legs share the same entry dates.</p></figure>
+{%- endmacro -%}
+
+{#- Rates against metals and equities on one daily clock: compact cells, one date for all, each in its own unit. -#}
+{%- macro aligned(s) -%}
+<figure class="alignfig" aria-label="{{ s.title }}"><figcaption class="ah-label">{{ s.title }}<span>{{ s.basis }} · each in its own unit</span></figcaption><dl class="al-cells">
+{%- for c in s.cells %}<div class="al-cell"><dt><b>{{ c.name }}</b>{% if c.detail %}<span>{{ c.detail }}</span>{% endif %}</dt><dd><a class="ah-num {{ c.tone }}" href="#{{ c.anchor_id }}">{{ c.display }}</a><small>{{ c.measure }}</small></dd></div>{% endfor -%}
+</dl></figure>
+{%- endmacro -%}

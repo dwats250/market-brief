@@ -1,0 +1,3148 @@
+{
+ "schema": "mi-observation-1-brief-rows/1",
+ "description": "Market Brief extension to the shared mi-observation/1 vectors. The shared file conformance/mi-observation-1/vectors.json is the MI-ANALYTICS-FOUNDATION-01 fixtures/contract/observation-vectors.json verbatim (sha256 in foundation_source), byte-identical in the Market Brief and Market Lab; this file holds what only the Brief checks. `units`/`proposed_units`: the closed unit set and the units awaiting an owner decision. `brief_rows`: a Market Brief evidence row (production shape, synthetic values) with the minimal packet context it needs, the observation the Brief adapter must produce, the oracle's codes for it, and the codes once the contract adopts `proposed_units`.",
+ "foundation_source": {
+  "file": "fixtures/contract/observation-vectors.json",
+  "sha256": "68a04fd66e0576e5573be3301182ec85ee7eb85ea7b1717f4f54bd0e6e91931a"
+ },
+ "units": {
+  "price": {
+   "baseline": false,
+   "coverage": false
+  },
+  "percent_yield": {
+   "baseline": false,
+   "coverage": false
+  },
+  "bp_spread": {
+   "baseline": false,
+   "coverage": false
+  },
+  "vol_pct": {
+   "baseline": false,
+   "coverage": false
+  },
+  "pct_change": {
+   "baseline": true,
+   "coverage": false
+  },
+  "bp_change": {
+   "baseline": true,
+   "coverage": false
+  },
+  "pp": {
+   "baseline": true,
+   "coverage": false
+  },
+  "pct_of_members": {
+   "baseline": false,
+   "coverage": true
+  },
+  "member_pct_change": {
+   "baseline": true,
+   "coverage": true
+  },
+  "contract_ratio": {
+   "baseline": false,
+   "coverage": true
+  },
+  "usd_gamma_per_1pct": {
+   "baseline": false,
+   "coverage": true
+  }
+ },
+ "proposed_units": {
+  "bp_per_day": {
+   "baseline": false,
+   "coverage": false
+  },
+  "percent_level": {
+   "baseline": false,
+   "coverage": false
+  },
+  "thousand_jobs": {
+   "baseline": true,
+   "coverage": false
+  }
+ },
+ "brief_rows": [
+  {
+   "name": "% rate / overnight reference rate / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-23"
+     }
+    },
+    "observations": [
+     {
+      "id": "nyfed-sofr",
+      "topic": "SOFR",
+      "metric": "overnight reference rate",
+      "value": 0.25,
+      "unit": "% rate",
+      "baseline": "New York Fed published rate for the business day, released the next business day; not an intraday market rate",
+      "frequency": "daily",
+      "observed_at": "2026-11-20",
+      "retrieved_at": "2026-11-23T21:01:46.226070+00:00",
+      "source_id": "nyfed-sofr",
+      "status": "BACKGROUND",
+      "reason": ""
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "nyfed-sofr",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.overnight_reference_rate",
+    "symbol": "SOFR",
+    "unit": "percent_yield",
+    "source": "nyfed-sofr",
+    "price_basis": "nyfed_published_rate",
+    "status": "ok",
+    "reason": "",
+    "value": 0.25,
+    "last_value": null,
+    "as_of": "2026-11-20",
+    "collected_at": "2026-11-23T21:01:46.226070+00:00",
+    "session_date": "2026-11-20",
+    "baseline": null,
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "% yield / daily par yield / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-03"
+     }
+    },
+    "observations": [
+     {
+      "id": "treasury-2y",
+      "topic": "US 2Y",
+      "metric": "daily par yield",
+      "value": 0.75,
+      "unit": "% yield",
+      "baseline": "daily Treasury par curve, not an intraday quote",
+      "frequency": "daily",
+      "observed_at": "2026-11-02",
+      "retrieved_at": "2026-11-03T21:01:51.107965+00:00",
+      "source_id": "treasury",
+      "status": "BACKGROUND",
+      "reason": ""
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "treasury-2y",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.daily_par_yield",
+    "symbol": "US 2Y",
+    "unit": "percent_yield",
+    "source": "treasury",
+    "price_basis": "treasury_par_curve_daily",
+    "status": "ok",
+    "reason": "",
+    "value": 0.75,
+    "last_value": null,
+    "as_of": "2026-11-02",
+    "collected_at": "2026-11-03T21:01:51.107965+00:00",
+    "session_date": "2026-11-02",
+    "baseline": null,
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "% yield / daily real par yield / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-03"
+     }
+    },
+    "observations": [
+     {
+      "id": "treasury-real-5y",
+      "topic": "US 5Y real",
+      "metric": "daily real par yield",
+      "value": 1.25,
+      "unit": "% yield",
+      "baseline": "daily Treasury real (TIPS) par curve, not an intraday quote",
+      "frequency": "daily",
+      "observed_at": "2026-11-02",
+      "retrieved_at": "2026-11-03T21:01:52.154716+00:00",
+      "source_id": "treasury-real",
+      "status": "BACKGROUND",
+      "reason": ""
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "treasury-real-5y",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.daily_real_par_yield",
+    "symbol": "US 5Y real",
+    "unit": "percent_yield",
+    "source": "treasury-real",
+    "price_basis": "treasury_real_par_curve_daily",
+    "status": "ok",
+    "reason": "",
+    "value": 1.25,
+    "last_value": null,
+    "as_of": "2026-11-02",
+    "collected_at": "2026-11-03T21:01:52.154716+00:00",
+    "session_date": "2026-11-02",
+    "baseline": null,
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "% yield / par inflation compensation / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-03"
+     }
+    },
+    "observations": [
+     {
+      "id": "treasury-5y-inflation-comp",
+      "topic": "US 5Y inflation compensation",
+      "metric": "par inflation compensation",
+      "value": 1.75,
+      "unit": "% yield",
+      "baseline": "5Y nominal minus 5Y real (TIPS) daily par yield, one daily entry; includes inflation risk and liquidity premiums, not expected inflation",
+      "frequency": "daily",
+      "observed_at": "2026-11-02",
+      "retrieved_at": "2026-11-03T21:01:52.154716+00:00",
+      "source_id": "treasury-real",
+      "status": "BACKGROUND",
+      "reason": ""
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "treasury-5y-inflation-comp",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.par_inflation_compensation",
+    "symbol": "US 5Y inflation compensation",
+    "unit": "percent_yield",
+    "source": "treasury-real",
+    "price_basis": "treasury_real_par_curve_daily",
+    "status": "ok",
+    "reason": "",
+    "value": 1.75,
+    "last_value": null,
+    "as_of": "2026-11-02",
+    "collected_at": "2026-11-03T21:01:52.154716+00:00",
+    "session_date": "2026-11-02",
+    "baseline": null,
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "% / daily return / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-03"
+     }
+    },
+    "history": [
+     {
+      "symbol": "AMZN",
+      "dates": [
+       "2026-08-03",
+       "2026-08-04",
+       "2026-08-05",
+       "2026-08-06",
+       "2026-08-07",
+       "2026-08-10",
+       "2026-08-11",
+       "2026-08-12",
+       "2026-08-13",
+       "2026-08-14",
+       "2026-08-17",
+       "2026-08-18",
+       "2026-08-19",
+       "2026-08-20",
+       "2026-08-21",
+       "2026-08-24",
+       "2026-08-25",
+       "2026-08-26",
+       "2026-08-27",
+       "2026-08-28",
+       "2026-08-31",
+       "2026-09-01",
+       "2026-09-02",
+       "2026-09-03",
+       "2026-09-04",
+       "2026-09-08",
+       "2026-09-09",
+       "2026-09-10",
+       "2026-09-11",
+       "2026-09-14",
+       "2026-09-15",
+       "2026-09-16",
+       "2026-09-17",
+       "2026-09-18",
+       "2026-09-21",
+       "2026-09-22",
+       "2026-09-23",
+       "2026-09-24",
+       "2026-09-25",
+       "2026-09-28",
+       "2026-09-29",
+       "2026-09-30",
+       "2026-10-01",
+       "2026-10-02",
+       "2026-10-05",
+       "2026-10-06",
+       "2026-10-07",
+       "2026-10-08",
+       "2026-10-09",
+       "2026-10-12",
+       "2026-10-13",
+       "2026-10-14",
+       "2026-10-15",
+       "2026-10-16",
+       "2026-10-19",
+       "2026-10-20",
+       "2026-10-21",
+       "2026-10-22",
+       "2026-10-23",
+       "2026-10-26",
+       "2026-10-27",
+       "2026-10-28",
+       "2026-10-29",
+       "2026-10-30",
+       "2026-11-02"
+      ]
+     }
+    ],
+    "observations": [
+     {
+      "id": "AMZN-daily",
+      "topic": "AMZN",
+      "metric": "daily return",
+      "value": 2.25,
+      "unit": "%",
+      "baseline": "prior regular close / price return",
+      "frequency": "daily",
+      "observed_at": "2026-11-02",
+      "retrieved_at": "2026-11-03T21:01:52.154812+00:00",
+      "source_id": "alpaca-daily",
+      "status": "BACKGROUND",
+      "reason": "",
+      "adjustment": "split"
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "AMZN-daily",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.daily_return",
+    "symbol": "AMZN",
+    "unit": "pct_change",
+    "source": "alpaca-daily",
+    "price_basis": "alpaca_regular_close_split_adjusted",
+    "status": "ok",
+    "reason": "",
+    "value": 2.25,
+    "last_value": null,
+    "as_of": "2026-11-02",
+    "collected_at": "2026-11-03T21:01:52.154812+00:00",
+    "session_date": "2026-11-02",
+    "baseline": {
+     "session_date": "2026-10-30",
+     "basis": "prior regular close / price return",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "% / distance from 50DMA / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-03"
+     }
+    },
+    "history": [
+     {
+      "symbol": "AMZN",
+      "dates": [
+       "2026-08-03",
+       "2026-08-04",
+       "2026-08-05",
+       "2026-08-06",
+       "2026-08-07",
+       "2026-08-10",
+       "2026-08-11",
+       "2026-08-12",
+       "2026-08-13",
+       "2026-08-14",
+       "2026-08-17",
+       "2026-08-18",
+       "2026-08-19",
+       "2026-08-20",
+       "2026-08-21",
+       "2026-08-24",
+       "2026-08-25",
+       "2026-08-26",
+       "2026-08-27",
+       "2026-08-28",
+       "2026-08-31",
+       "2026-09-01",
+       "2026-09-02",
+       "2026-09-03",
+       "2026-09-04",
+       "2026-09-08",
+       "2026-09-09",
+       "2026-09-10",
+       "2026-09-11",
+       "2026-09-14",
+       "2026-09-15",
+       "2026-09-16",
+       "2026-09-17",
+       "2026-09-18",
+       "2026-09-21",
+       "2026-09-22",
+       "2026-09-23",
+       "2026-09-24",
+       "2026-09-25",
+       "2026-09-28",
+       "2026-09-29",
+       "2026-09-30",
+       "2026-10-01",
+       "2026-10-02",
+       "2026-10-05",
+       "2026-10-06",
+       "2026-10-07",
+       "2026-10-08",
+       "2026-10-09",
+       "2026-10-12",
+       "2026-10-13",
+       "2026-10-14",
+       "2026-10-15",
+       "2026-10-16",
+       "2026-10-19",
+       "2026-10-20",
+       "2026-10-21",
+       "2026-10-22",
+       "2026-10-23",
+       "2026-10-26",
+       "2026-10-27",
+       "2026-10-28",
+       "2026-10-29",
+       "2026-10-30",
+       "2026-11-02"
+      ]
+     }
+    ],
+    "observations": [
+     {
+      "id": "AMZN-dma50",
+      "topic": "AMZN",
+      "metric": "distance from 50DMA",
+      "value": 2.75,
+      "unit": "%",
+      "baseline": "last completed close versus fifty-session average",
+      "frequency": "daily",
+      "observed_at": "2026-11-02",
+      "retrieved_at": "2026-11-03T21:01:52.154812+00:00",
+      "source_id": "alpaca-daily",
+      "status": "BACKGROUND",
+      "reason": "",
+      "adjustment": "split"
+     }
+    ],
+    "derived": [
+     {
+      "id": "AMZN-sma50",
+      "topic": "AMZN",
+      "metric": "fifty-session average",
+      "value": 100.0,
+      "unit": "USD",
+      "baseline": "fifty completed regular closes",
+      "frequency": "daily",
+      "observed_at": "2026-11-02",
+      "retrieved_at": "2026-11-03T21:01:52.154812+00:00",
+      "source_id": "alpaca-daily",
+      "status": "BACKGROUND",
+      "reason": "",
+      "adjustment": "split"
+     }
+    ]
+   },
+   "row_id": "AMZN-dma50",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.distance_from_50dma",
+    "symbol": "AMZN",
+    "unit": "pct_change",
+    "source": "alpaca-daily",
+    "price_basis": "alpaca_regular_close_split_adjusted",
+    "status": "ok",
+    "reason": "",
+    "value": 2.75,
+    "last_value": null,
+    "as_of": "2026-11-02",
+    "collected_at": "2026-11-03T21:01:52.154812+00:00",
+    "session_date": "2026-11-02",
+    "baseline": {
+     "session_date": "2026-08-24",
+     "basis": "fifty-session simple average of regular closes from 2026-08-24 to 2026-11-02",
+     "value": 100.0
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "% / premarket return / PROVISIONAL / regular",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-12-04"
+     }
+    },
+    "history": [
+     {
+      "symbol": "META",
+      "dates": [
+       "2026-09-02",
+       "2026-09-03",
+       "2026-09-04",
+       "2026-09-08",
+       "2026-09-09",
+       "2026-09-10",
+       "2026-09-11",
+       "2026-09-14",
+       "2026-09-15",
+       "2026-09-16",
+       "2026-09-17",
+       "2026-09-18",
+       "2026-09-21",
+       "2026-09-22",
+       "2026-09-23",
+       "2026-09-24",
+       "2026-09-25",
+       "2026-09-28",
+       "2026-09-29",
+       "2026-09-30",
+       "2026-10-01",
+       "2026-10-02",
+       "2026-10-05",
+       "2026-10-06",
+       "2026-10-07",
+       "2026-10-08",
+       "2026-10-09",
+       "2026-10-12",
+       "2026-10-13",
+       "2026-10-14",
+       "2026-10-15",
+       "2026-10-16",
+       "2026-10-19",
+       "2026-10-20",
+       "2026-10-21",
+       "2026-10-22",
+       "2026-10-23",
+       "2026-10-26",
+       "2026-10-27",
+       "2026-10-28",
+       "2026-10-29",
+       "2026-10-30",
+       "2026-11-02",
+       "2026-11-03",
+       "2026-11-04",
+       "2026-11-05",
+       "2026-11-06",
+       "2026-11-09",
+       "2026-11-10",
+       "2026-11-11",
+       "2026-11-12",
+       "2026-11-13",
+       "2026-11-16",
+       "2026-11-17",
+       "2026-11-18",
+       "2026-11-19",
+       "2026-11-20",
+       "2026-11-23",
+       "2026-11-24",
+       "2026-11-25",
+       "2026-11-27",
+       "2026-11-30",
+       "2026-12-01",
+       "2026-12-02",
+       "2026-12-03"
+      ]
+     }
+    ],
+    "observations": [
+     {
+      "id": "META-intraday",
+      "topic": "META",
+      "metric": "premarket return",
+      "value": 3.25,
+      "unit": "%",
+      "baseline": "Alpaca IEX latest trade versus previous regular close",
+      "frequency": "intraday",
+      "observed_at": "2026-12-04T20:59:59.642901796Z",
+      "retrieved_at": "2026-12-04T22:24:30.474115+00:00",
+      "source_id": "alpaca-iex",
+      "status": "PROVISIONAL",
+      "reason": "session-ending print from the final minutes before the close; provisional, not an official closing bar"
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "META-intraday",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.change_vs_prior_close",
+    "symbol": "META",
+    "unit": "pct_change",
+    "source": "alpaca-iex",
+    "price_basis": "alpaca_iex_last_trade_regular",
+    "status": "ok",
+    "reason": "",
+    "value": 3.25,
+    "last_value": null,
+    "as_of": "2026-12-04T20:59:59.642901+00:00",
+    "collected_at": "2026-12-04T22:24:30.474115+00:00",
+    "session_date": "2026-12-04",
+    "baseline": {
+     "session_date": "2026-12-03",
+     "basis": "Alpaca IEX latest trade versus previous regular close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "% / premarket return / STALE / premarket",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-03"
+     }
+    },
+    "history": [
+     {
+      "symbol": "GLD",
+      "dates": [
+       "2026-08-03",
+       "2026-08-04",
+       "2026-08-05",
+       "2026-08-06",
+       "2026-08-07",
+       "2026-08-10",
+       "2026-08-11",
+       "2026-08-12",
+       "2026-08-13",
+       "2026-08-14",
+       "2026-08-17",
+       "2026-08-18",
+       "2026-08-19",
+       "2026-08-20",
+       "2026-08-21",
+       "2026-08-24",
+       "2026-08-25",
+       "2026-08-26",
+       "2026-08-27",
+       "2026-08-28",
+       "2026-08-31",
+       "2026-09-01",
+       "2026-09-02",
+       "2026-09-03",
+       "2026-09-04",
+       "2026-09-08",
+       "2026-09-09",
+       "2026-09-10",
+       "2026-09-11",
+       "2026-09-14",
+       "2026-09-15",
+       "2026-09-16",
+       "2026-09-17",
+       "2026-09-18",
+       "2026-09-21",
+       "2026-09-22",
+       "2026-09-23",
+       "2026-09-24",
+       "2026-09-25",
+       "2026-09-28",
+       "2026-09-29",
+       "2026-09-30",
+       "2026-10-01",
+       "2026-10-02",
+       "2026-10-05",
+       "2026-10-06",
+       "2026-10-07",
+       "2026-10-08",
+       "2026-10-09",
+       "2026-10-12",
+       "2026-10-13",
+       "2026-10-14",
+       "2026-10-15",
+       "2026-10-16",
+       "2026-10-19",
+       "2026-10-20",
+       "2026-10-21",
+       "2026-10-22",
+       "2026-10-23",
+       "2026-10-26",
+       "2026-10-27",
+       "2026-10-28",
+       "2026-10-29",
+       "2026-10-30",
+       "2026-11-02"
+      ]
+     }
+    ],
+    "observations": [
+     {
+      "id": "GLD-intraday",
+      "topic": "GLD",
+      "metric": "premarket return",
+      "value": null,
+      "unit": "%",
+      "baseline": "Alpaca IEX latest trade versus previous regular close",
+      "frequency": "intraday",
+      "observed_at": "2026-11-03T13:36:19.626352846Z",
+      "retrieved_at": "2026-11-03T14:01:33.019631+00:00",
+      "source_id": "alpaca-iex",
+      "status": "STALE",
+      "reason": "intraday observation older than twenty minutes"
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "GLD-intraday",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.change_vs_prior_close",
+    "symbol": "GLD",
+    "unit": "pct_change",
+    "source": "alpaca-iex",
+    "price_basis": "alpaca_iex_last_trade_premarket",
+    "status": "stale",
+    "reason": "intraday observation older than twenty minutes",
+    "value": null,
+    "last_value": null,
+    "as_of": null,
+    "collected_at": "2026-11-03T14:01:33.019631+00:00",
+    "session_date": null,
+    "baseline": {
+     "session_date": "2026-11-02",
+     "basis": "Alpaca IEX latest trade versus previous regular close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "% / premarket return / STALE / regular",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-12-04"
+     }
+    },
+    "history": [
+     {
+      "symbol": "GLD",
+      "dates": [
+       "2026-09-02",
+       "2026-09-03",
+       "2026-09-04",
+       "2026-09-08",
+       "2026-09-09",
+       "2026-09-10",
+       "2026-09-11",
+       "2026-09-14",
+       "2026-09-15",
+       "2026-09-16",
+       "2026-09-17",
+       "2026-09-18",
+       "2026-09-21",
+       "2026-09-22",
+       "2026-09-23",
+       "2026-09-24",
+       "2026-09-25",
+       "2026-09-28",
+       "2026-09-29",
+       "2026-09-30",
+       "2026-10-01",
+       "2026-10-02",
+       "2026-10-05",
+       "2026-10-06",
+       "2026-10-07",
+       "2026-10-08",
+       "2026-10-09",
+       "2026-10-12",
+       "2026-10-13",
+       "2026-10-14",
+       "2026-10-15",
+       "2026-10-16",
+       "2026-10-19",
+       "2026-10-20",
+       "2026-10-21",
+       "2026-10-22",
+       "2026-10-23",
+       "2026-10-26",
+       "2026-10-27",
+       "2026-10-28",
+       "2026-10-29",
+       "2026-10-30",
+       "2026-11-02",
+       "2026-11-03",
+       "2026-11-04",
+       "2026-11-05",
+       "2026-11-06",
+       "2026-11-09",
+       "2026-11-10",
+       "2026-11-11",
+       "2026-11-12",
+       "2026-11-13",
+       "2026-11-16",
+       "2026-11-17",
+       "2026-11-18",
+       "2026-11-19",
+       "2026-11-20",
+       "2026-11-23",
+       "2026-11-24",
+       "2026-11-25",
+       "2026-11-27",
+       "2026-11-30",
+       "2026-12-01",
+       "2026-12-02",
+       "2026-12-03"
+      ]
+     }
+    ],
+    "observations": [
+     {
+      "id": "GLD-intraday",
+      "topic": "GLD",
+      "metric": "premarket return",
+      "value": null,
+      "unit": "%",
+      "baseline": "Alpaca IEX latest trade versus previous regular close",
+      "frequency": "intraday",
+      "observed_at": "2026-12-04T20:59:58.643785466Z",
+      "retrieved_at": "2026-12-04T21:40:41.864212+00:00",
+      "source_id": "alpaca-iex",
+      "status": "STALE",
+      "reason": "intraday observation older than twenty minutes"
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "GLD-intraday",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.change_vs_prior_close",
+    "symbol": "GLD",
+    "unit": "pct_change",
+    "source": "alpaca-iex",
+    "price_basis": "alpaca_iex_last_trade_regular",
+    "status": "stale",
+    "reason": "intraday observation older than twenty minutes",
+    "value": null,
+    "last_value": null,
+    "as_of": null,
+    "collected_at": "2026-12-04T21:40:41.864212+00:00",
+    "session_date": null,
+    "baseline": {
+     "session_date": "2026-12-03",
+     "basis": "Alpaca IEX latest trade versus previous regular close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "% / premarket return / UNAVAILABLE / after_hours",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-03"
+     }
+    },
+    "history": [
+     {
+      "symbol": "XLI",
+      "dates": [
+       "2026-08-03",
+       "2026-08-04",
+       "2026-08-05",
+       "2026-08-06",
+       "2026-08-07",
+       "2026-08-10",
+       "2026-08-11",
+       "2026-08-12",
+       "2026-08-13",
+       "2026-08-14",
+       "2026-08-17",
+       "2026-08-18",
+       "2026-08-19",
+       "2026-08-20",
+       "2026-08-21",
+       "2026-08-24",
+       "2026-08-25",
+       "2026-08-26",
+       "2026-08-27",
+       "2026-08-28",
+       "2026-08-31",
+       "2026-09-01",
+       "2026-09-02",
+       "2026-09-03",
+       "2026-09-04",
+       "2026-09-08",
+       "2026-09-09",
+       "2026-09-10",
+       "2026-09-11",
+       "2026-09-14",
+       "2026-09-15",
+       "2026-09-16",
+       "2026-09-17",
+       "2026-09-18",
+       "2026-09-21",
+       "2026-09-22",
+       "2026-09-23",
+       "2026-09-24",
+       "2026-09-25",
+       "2026-09-28",
+       "2026-09-29",
+       "2026-09-30",
+       "2026-10-01",
+       "2026-10-02",
+       "2026-10-05",
+       "2026-10-06",
+       "2026-10-07",
+       "2026-10-08",
+       "2026-10-09",
+       "2026-10-12",
+       "2026-10-13",
+       "2026-10-14",
+       "2026-10-15",
+       "2026-10-16",
+       "2026-10-19",
+       "2026-10-20",
+       "2026-10-21",
+       "2026-10-22",
+       "2026-10-23",
+       "2026-10-26",
+       "2026-10-27",
+       "2026-10-28",
+       "2026-10-29",
+       "2026-10-30",
+       "2026-11-02"
+      ]
+     }
+    ],
+    "observations": [
+     {
+      "id": "XLI-intraday",
+      "topic": "XLI",
+      "metric": "premarket return",
+      "value": null,
+      "unit": "%",
+      "baseline": "Alpaca IEX latest trade versus previous regular close",
+      "frequency": "intraday",
+      "observed_at": "2026-11-03T21:00:00.067593266Z",
+      "retrieved_at": "2026-11-03T21:01:53.400908+00:00",
+      "source_id": "alpaca-iex",
+      "status": "UNAVAILABLE",
+      "reason": "after-hours trade, after the regular-session close"
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "XLI-intraday",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.change_vs_prior_close",
+    "symbol": "XLI",
+    "unit": "pct_change",
+    "source": "alpaca-iex",
+    "price_basis": "alpaca_iex_last_trade_after_hours",
+    "status": "missing",
+    "reason": "after-hours trade, after the regular-session close",
+    "value": null,
+    "last_value": null,
+    "as_of": null,
+    "collected_at": "2026-11-03T21:01:53.400908+00:00",
+    "session_date": null,
+    "baseline": {
+     "session_date": "2026-11-02",
+     "basis": "Alpaca IEX latest trade versus previous regular close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "% / premarket return / usable / premarket",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-03"
+     }
+    },
+    "history": [
+     {
+      "symbol": "AMZN",
+      "dates": [
+       "2026-08-03",
+       "2026-08-04",
+       "2026-08-05",
+       "2026-08-06",
+       "2026-08-07",
+       "2026-08-10",
+       "2026-08-11",
+       "2026-08-12",
+       "2026-08-13",
+       "2026-08-14",
+       "2026-08-17",
+       "2026-08-18",
+       "2026-08-19",
+       "2026-08-20",
+       "2026-08-21",
+       "2026-08-24",
+       "2026-08-25",
+       "2026-08-26",
+       "2026-08-27",
+       "2026-08-28",
+       "2026-08-31",
+       "2026-09-01",
+       "2026-09-02",
+       "2026-09-03",
+       "2026-09-04",
+       "2026-09-08",
+       "2026-09-09",
+       "2026-09-10",
+       "2026-09-11",
+       "2026-09-14",
+       "2026-09-15",
+       "2026-09-16",
+       "2026-09-17",
+       "2026-09-18",
+       "2026-09-21",
+       "2026-09-22",
+       "2026-09-23",
+       "2026-09-24",
+       "2026-09-25",
+       "2026-09-28",
+       "2026-09-29",
+       "2026-09-30",
+       "2026-10-01",
+       "2026-10-02",
+       "2026-10-05",
+       "2026-10-06",
+       "2026-10-07",
+       "2026-10-08",
+       "2026-10-09",
+       "2026-10-12",
+       "2026-10-13",
+       "2026-10-14",
+       "2026-10-15",
+       "2026-10-16",
+       "2026-10-19",
+       "2026-10-20",
+       "2026-10-21",
+       "2026-10-22",
+       "2026-10-23",
+       "2026-10-26",
+       "2026-10-27",
+       "2026-10-28",
+       "2026-10-29",
+       "2026-10-30",
+       "2026-11-02"
+      ]
+     }
+    ],
+    "observations": [
+     {
+      "id": "AMZN-intraday",
+      "topic": "AMZN",
+      "metric": "premarket return",
+      "value": 5.25,
+      "unit": "%",
+      "baseline": "Alpaca IEX latest trade versus previous regular close",
+      "frequency": "intraday",
+      "observed_at": "2026-11-03T13:57:12.329041149Z",
+      "retrieved_at": "2026-11-03T14:01:33.019631+00:00",
+      "source_id": "alpaca-iex",
+      "status": "DELAYED",
+      "reason": "feed=IEX; latest trade timestamp; prior close 2026-11-02 regular session"
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "AMZN-intraday",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.change_vs_prior_close",
+    "symbol": "AMZN",
+    "unit": "pct_change",
+    "source": "alpaca-iex",
+    "price_basis": "alpaca_iex_last_trade_premarket",
+    "status": "ok",
+    "reason": "",
+    "value": 5.25,
+    "last_value": null,
+    "as_of": "2026-11-03T13:57:12.329041+00:00",
+    "collected_at": "2026-11-03T14:01:33.019631+00:00",
+    "session_date": "2026-11-03",
+    "baseline": {
+     "session_date": "2026-11-02",
+     "basis": "Alpaca IEX latest trade versus previous regular close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "% / premarket return / usable / regular",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-03"
+     }
+    },
+    "history": [
+     {
+      "symbol": "GOOG",
+      "dates": [
+       "2026-08-03",
+       "2026-08-04",
+       "2026-08-05",
+       "2026-08-06",
+       "2026-08-07",
+       "2026-08-10",
+       "2026-08-11",
+       "2026-08-12",
+       "2026-08-13",
+       "2026-08-14",
+       "2026-08-17",
+       "2026-08-18",
+       "2026-08-19",
+       "2026-08-20",
+       "2026-08-21",
+       "2026-08-24",
+       "2026-08-25",
+       "2026-08-26",
+       "2026-08-27",
+       "2026-08-28",
+       "2026-08-31",
+       "2026-09-01",
+       "2026-09-02",
+       "2026-09-03",
+       "2026-09-04",
+       "2026-09-08",
+       "2026-09-09",
+       "2026-09-10",
+       "2026-09-11",
+       "2026-09-14",
+       "2026-09-15",
+       "2026-09-16",
+       "2026-09-17",
+       "2026-09-18",
+       "2026-09-21",
+       "2026-09-22",
+       "2026-09-23",
+       "2026-09-24",
+       "2026-09-25",
+       "2026-09-28",
+       "2026-09-29",
+       "2026-09-30",
+       "2026-10-01",
+       "2026-10-02",
+       "2026-10-05",
+       "2026-10-06",
+       "2026-10-07",
+       "2026-10-08",
+       "2026-10-09",
+       "2026-10-12",
+       "2026-10-13",
+       "2026-10-14",
+       "2026-10-15",
+       "2026-10-16",
+       "2026-10-19",
+       "2026-10-20",
+       "2026-10-21",
+       "2026-10-22",
+       "2026-10-23",
+       "2026-10-26",
+       "2026-10-27",
+       "2026-10-28",
+       "2026-10-29",
+       "2026-10-30",
+       "2026-11-02"
+      ]
+     }
+    ],
+    "observations": [
+     {
+      "id": "GOOG-intraday",
+      "topic": "GOOG",
+      "metric": "premarket return",
+      "value": 5.75,
+      "unit": "%",
+      "baseline": "Alpaca IEX latest trade versus previous regular close",
+      "frequency": "intraday",
+      "observed_at": "2026-11-03T20:59:59.422954212Z",
+      "retrieved_at": "2026-11-03T21:01:53.400908+00:00",
+      "source_id": "alpaca-iex",
+      "status": "DELAYED",
+      "reason": "feed=IEX; latest trade timestamp; prior close 2026-11-02 regular session"
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "GOOG-intraday",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.change_vs_prior_close",
+    "symbol": "GOOG",
+    "unit": "pct_change",
+    "source": "alpaca-iex",
+    "price_basis": "alpaca_iex_last_trade_regular",
+    "status": "ok",
+    "reason": "",
+    "value": 5.75,
+    "last_value": null,
+    "as_of": "2026-11-03T20:59:59.422954+00:00",
+    "collected_at": "2026-11-03T21:01:53.400908+00:00",
+    "session_date": "2026-11-03",
+    "baseline": {
+     "session_date": "2026-11-02",
+     "basis": "Alpaca IEX latest trade versus previous regular close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "% / twenty-session return / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-03"
+     }
+    },
+    "history": [
+     {
+      "symbol": "AMZN",
+      "dates": [
+       "2026-08-03",
+       "2026-08-04",
+       "2026-08-05",
+       "2026-08-06",
+       "2026-08-07",
+       "2026-08-10",
+       "2026-08-11",
+       "2026-08-12",
+       "2026-08-13",
+       "2026-08-14",
+       "2026-08-17",
+       "2026-08-18",
+       "2026-08-19",
+       "2026-08-20",
+       "2026-08-21",
+       "2026-08-24",
+       "2026-08-25",
+       "2026-08-26",
+       "2026-08-27",
+       "2026-08-28",
+       "2026-08-31",
+       "2026-09-01",
+       "2026-09-02",
+       "2026-09-03",
+       "2026-09-04",
+       "2026-09-08",
+       "2026-09-09",
+       "2026-09-10",
+       "2026-09-11",
+       "2026-09-14",
+       "2026-09-15",
+       "2026-09-16",
+       "2026-09-17",
+       "2026-09-18",
+       "2026-09-21",
+       "2026-09-22",
+       "2026-09-23",
+       "2026-09-24",
+       "2026-09-25",
+       "2026-09-28",
+       "2026-09-29",
+       "2026-09-30",
+       "2026-10-01",
+       "2026-10-02",
+       "2026-10-05",
+       "2026-10-06",
+       "2026-10-07",
+       "2026-10-08",
+       "2026-10-09",
+       "2026-10-12",
+       "2026-10-13",
+       "2026-10-14",
+       "2026-10-15",
+       "2026-10-16",
+       "2026-10-19",
+       "2026-10-20",
+       "2026-10-21",
+       "2026-10-22",
+       "2026-10-23",
+       "2026-10-26",
+       "2026-10-27",
+       "2026-10-28",
+       "2026-10-29",
+       "2026-10-30",
+       "2026-11-02"
+      ]
+     }
+    ],
+    "observations": [
+     {
+      "id": "AMZN-r20",
+      "topic": "AMZN",
+      "metric": "twenty-session return",
+      "value": 6.25,
+      "unit": "%",
+      "baseline": "twenty completed sessions / price return",
+      "frequency": "daily",
+      "observed_at": "2026-11-02",
+      "retrieved_at": "2026-11-03T21:01:52.154812+00:00",
+      "source_id": "alpaca-daily",
+      "status": "BACKGROUND",
+      "reason": "",
+      "adjustment": "split"
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "AMZN-r20",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.twenty_session_return",
+    "symbol": "AMZN",
+    "unit": "pct_change",
+    "source": "alpaca-daily",
+    "price_basis": "alpaca_regular_close_split_adjusted",
+    "status": "ok",
+    "reason": "",
+    "value": 6.25,
+    "last_value": null,
+    "as_of": "2026-11-02",
+    "collected_at": "2026-11-03T21:01:52.154812+00:00",
+    "session_date": "2026-11-02",
+    "baseline": {
+     "session_date": "2026-10-05",
+     "basis": "twenty completed sessions / price return",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "USD / fifty-session average / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-03"
+     }
+    },
+    "history": [
+     {
+      "symbol": "AMZN",
+      "dates": [
+       "2026-08-03",
+       "2026-08-04",
+       "2026-08-05",
+       "2026-08-06",
+       "2026-08-07",
+       "2026-08-10",
+       "2026-08-11",
+       "2026-08-12",
+       "2026-08-13",
+       "2026-08-14",
+       "2026-08-17",
+       "2026-08-18",
+       "2026-08-19",
+       "2026-08-20",
+       "2026-08-21",
+       "2026-08-24",
+       "2026-08-25",
+       "2026-08-26",
+       "2026-08-27",
+       "2026-08-28",
+       "2026-08-31",
+       "2026-09-01",
+       "2026-09-02",
+       "2026-09-03",
+       "2026-09-04",
+       "2026-09-08",
+       "2026-09-09",
+       "2026-09-10",
+       "2026-09-11",
+       "2026-09-14",
+       "2026-09-15",
+       "2026-09-16",
+       "2026-09-17",
+       "2026-09-18",
+       "2026-09-21",
+       "2026-09-22",
+       "2026-09-23",
+       "2026-09-24",
+       "2026-09-25",
+       "2026-09-28",
+       "2026-09-29",
+       "2026-09-30",
+       "2026-10-01",
+       "2026-10-02",
+       "2026-10-05",
+       "2026-10-06",
+       "2026-10-07",
+       "2026-10-08",
+       "2026-10-09",
+       "2026-10-12",
+       "2026-10-13",
+       "2026-10-14",
+       "2026-10-15",
+       "2026-10-16",
+       "2026-10-19",
+       "2026-10-20",
+       "2026-10-21",
+       "2026-10-22",
+       "2026-10-23",
+       "2026-10-26",
+       "2026-10-27",
+       "2026-10-28",
+       "2026-10-29",
+       "2026-10-30",
+       "2026-11-02"
+      ]
+     }
+    ],
+    "observations": [
+     {
+      "id": "AMZN-sma50",
+      "topic": "AMZN",
+      "metric": "fifty-session average",
+      "value": 6.75,
+      "unit": "USD",
+      "baseline": "fifty completed regular closes",
+      "frequency": "daily",
+      "observed_at": "2026-11-02",
+      "retrieved_at": "2026-11-03T21:01:52.154812+00:00",
+      "source_id": "alpaca-daily",
+      "status": "BACKGROUND",
+      "reason": "",
+      "adjustment": "split"
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "AMZN-sma50",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.fifty_session_average",
+    "symbol": "AMZN",
+    "unit": "price",
+    "source": "alpaca-daily",
+    "price_basis": "alpaca_regular_close_split_adjusted",
+    "status": "ok",
+    "reason": "",
+    "value": 6.75,
+    "last_value": null,
+    "as_of": "2026-11-02",
+    "collected_at": "2026-11-03T21:01:52.154812+00:00",
+    "session_date": "2026-11-02",
+    "baseline": null,
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "USD / regular close / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-03"
+     }
+    },
+    "history": [
+     {
+      "symbol": "MSFT",
+      "dates": [
+       "2026-08-03",
+       "2026-08-04",
+       "2026-08-05",
+       "2026-08-06",
+       "2026-08-07",
+       "2026-08-10",
+       "2026-08-11",
+       "2026-08-12",
+       "2026-08-13",
+       "2026-08-14",
+       "2026-08-17",
+       "2026-08-18",
+       "2026-08-19",
+       "2026-08-20",
+       "2026-08-21",
+       "2026-08-24",
+       "2026-08-25",
+       "2026-08-26",
+       "2026-08-27",
+       "2026-08-28",
+       "2026-08-31",
+       "2026-09-01",
+       "2026-09-02",
+       "2026-09-03",
+       "2026-09-04",
+       "2026-09-08",
+       "2026-09-09",
+       "2026-09-10",
+       "2026-09-11",
+       "2026-09-14",
+       "2026-09-15",
+       "2026-09-16",
+       "2026-09-17",
+       "2026-09-18",
+       "2026-09-21",
+       "2026-09-22",
+       "2026-09-23",
+       "2026-09-24",
+       "2026-09-25",
+       "2026-09-28",
+       "2026-09-29",
+       "2026-09-30",
+       "2026-10-01",
+       "2026-10-02",
+       "2026-10-05",
+       "2026-10-06",
+       "2026-10-07",
+       "2026-10-08",
+       "2026-10-09",
+       "2026-10-12",
+       "2026-10-13",
+       "2026-10-14",
+       "2026-10-15",
+       "2026-10-16",
+       "2026-10-19",
+       "2026-10-20",
+       "2026-10-21",
+       "2026-10-22",
+       "2026-10-23",
+       "2026-10-26",
+       "2026-10-27",
+       "2026-10-28",
+       "2026-10-29",
+       "2026-10-30",
+       "2026-11-02"
+      ]
+     }
+    ],
+    "observations": [
+     {
+      "id": "MSFT-close",
+      "topic": "MSFT",
+      "metric": "regular close",
+      "value": 17,
+      "unit": "USD",
+      "baseline": "last completed session",
+      "frequency": "daily",
+      "observed_at": "2026-11-02",
+      "retrieved_at": "2026-11-03T21:01:52.154812+00:00",
+      "source_id": "alpaca-daily",
+      "status": "BACKGROUND",
+      "reason": "",
+      "adjustment": "split"
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "MSFT-close",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.regular_close",
+    "symbol": "MSFT",
+    "unit": "price",
+    "source": "alpaca-daily",
+    "price_basis": "alpaca_regular_close_split_adjusted",
+    "status": "ok",
+    "reason": "",
+    "value": 17,
+    "last_value": null,
+    "as_of": "2026-11-02",
+    "collected_at": "2026-11-03T21:01:52.154812+00:00",
+    "session_date": "2026-11-02",
+    "baseline": null,
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "bp spread / curve spread / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-03"
+     }
+    },
+    "observations": [
+     {
+      "id": "treasury-2s10s",
+      "topic": "US 2s10s",
+      "metric": "curve spread",
+      "value": 18,
+      "unit": "bp spread",
+      "baseline": "10Y minus 2Y daily par yield, one daily entry",
+      "frequency": "daily",
+      "observed_at": "2026-11-02",
+      "retrieved_at": "2026-11-03T21:01:51.107965+00:00",
+      "source_id": "treasury",
+      "status": "BACKGROUND",
+      "reason": ""
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "treasury-2s10s",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.curve_spread",
+    "symbol": "US 2s10s",
+    "unit": "bp_spread",
+    "source": "treasury",
+    "price_basis": "treasury_par_curve_daily",
+    "status": "ok",
+    "reason": "",
+    "value": 18,
+    "last_value": null,
+    "as_of": "2026-11-02",
+    "collected_at": "2026-11-03T21:01:51.107965+00:00",
+    "session_date": "2026-11-02",
+    "baseline": null,
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "bp spread / funding spread / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-23"
+     }
+    },
+    "observations": [
+     {
+      "id": "nyfed-sofr-effr",
+      "topic": "SOFR minus EFFR",
+      "metric": "funding spread",
+      "value": 19,
+      "unit": "bp spread",
+      "baseline": "SOFR minus EFFR, same business day; secured repo versus unsecured fed funds",
+      "frequency": "daily",
+      "observed_at": "2026-11-20",
+      "retrieved_at": "2026-11-23T21:01:46.226070+00:00",
+      "source_id": "nyfed-sofr",
+      "status": "BACKGROUND",
+      "reason": ""
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "nyfed-sofr-effr",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.funding_spread",
+    "symbol": "SOFR minus EFFR",
+    "unit": "bp_spread",
+    "source": "nyfed-sofr",
+    "price_basis": "nyfed_published_rate",
+    "status": "ok",
+    "reason": "",
+    "value": 19,
+    "last_value": null,
+    "as_of": "2026-11-20",
+    "collected_at": "2026-11-23T21:01:46.226070+00:00",
+    "session_date": "2026-11-20",
+    "baseline": null,
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "bp / daily inflation compensation change / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-03"
+     }
+    },
+    "observations": [
+     {
+      "id": "treasury-5y-inflation-comp-change",
+      "topic": "US 5Y inflation compensation",
+      "metric": "daily inflation compensation change",
+      "value": 20,
+      "unit": "bp",
+      "baseline": "daily observation 2026-10-30",
+      "frequency": "daily",
+      "observed_at": "2026-11-02",
+      "retrieved_at": "2026-11-03T21:01:52.154716+00:00",
+      "source_id": "treasury-real",
+      "status": "BACKGROUND",
+      "reason": ""
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "treasury-5y-inflation-comp-change",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.daily_inflation_compensation_change",
+    "symbol": "US 5Y inflation compensation",
+    "unit": "bp_change",
+    "source": "treasury-real",
+    "price_basis": "treasury_real_par_curve_daily",
+    "status": "ok",
+    "reason": "",
+    "value": 20,
+    "last_value": null,
+    "as_of": "2026-11-02",
+    "collected_at": "2026-11-03T21:01:52.154716+00:00",
+    "session_date": "2026-11-02",
+    "baseline": {
+     "session_date": "2026-10-30",
+     "basis": "daily observation 2026-10-30",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "bp / daily rate change / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-23"
+     }
+    },
+    "observations": [
+     {
+      "id": "nyfed-sofr-change",
+      "topic": "SOFR",
+      "metric": "daily rate change",
+      "value": 21,
+      "unit": "bp",
+      "baseline": "daily observation 2026-11-19",
+      "frequency": "daily",
+      "observed_at": "2026-11-20",
+      "retrieved_at": "2026-11-23T21:01:46.226070+00:00",
+      "source_id": "nyfed-sofr",
+      "status": "BACKGROUND",
+      "reason": ""
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "nyfed-sofr-change",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.daily_rate_change",
+    "symbol": "SOFR",
+    "unit": "bp_change",
+    "source": "nyfed-sofr",
+    "price_basis": "nyfed_published_rate",
+    "status": "ok",
+    "reason": "",
+    "value": 21,
+    "last_value": null,
+    "as_of": "2026-11-20",
+    "collected_at": "2026-11-23T21:01:46.226070+00:00",
+    "session_date": "2026-11-20",
+    "baseline": {
+     "session_date": "2026-11-19",
+     "basis": "daily observation 2026-11-19",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "bp / daily real yield change / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-03"
+     }
+    },
+    "observations": [
+     {
+      "id": "treasury-real-5y-change",
+      "topic": "US 5Y real",
+      "metric": "daily real yield change",
+      "value": 22,
+      "unit": "bp",
+      "baseline": "daily observation 2026-10-30",
+      "frequency": "daily",
+      "observed_at": "2026-11-02",
+      "retrieved_at": "2026-11-03T21:01:52.154716+00:00",
+      "source_id": "treasury-real",
+      "status": "BACKGROUND",
+      "reason": ""
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "treasury-real-5y-change",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.daily_real_yield_change",
+    "symbol": "US 5Y real",
+    "unit": "bp_change",
+    "source": "treasury-real",
+    "price_basis": "treasury_real_par_curve_daily",
+    "status": "ok",
+    "reason": "",
+    "value": 22,
+    "last_value": null,
+    "as_of": "2026-11-02",
+    "collected_at": "2026-11-03T21:01:52.154716+00:00",
+    "session_date": "2026-11-02",
+    "baseline": {
+     "session_date": "2026-10-30",
+     "basis": "daily observation 2026-10-30",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "bp / daily spread change / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-03"
+     }
+    },
+    "observations": [
+     {
+      "id": "treasury-2s10s-change",
+      "topic": "US 2s10s",
+      "metric": "daily spread change",
+      "value": 23,
+      "unit": "bp",
+      "baseline": "daily observation 2026-10-30",
+      "frequency": "daily",
+      "observed_at": "2026-11-02",
+      "retrieved_at": "2026-11-03T21:01:51.107965+00:00",
+      "source_id": "treasury",
+      "status": "BACKGROUND",
+      "reason": ""
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "treasury-2s10s-change",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.daily_spread_change",
+    "symbol": "US 2s10s",
+    "unit": "bp_change",
+    "source": "treasury",
+    "price_basis": "treasury_par_curve_daily",
+    "status": "ok",
+    "reason": "",
+    "value": 23,
+    "last_value": null,
+    "as_of": "2026-11-02",
+    "collected_at": "2026-11-03T21:01:51.107965+00:00",
+    "session_date": "2026-11-02",
+    "baseline": {
+     "session_date": "2026-10-30",
+     "basis": "daily observation 2026-10-30",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "bp / daily yield change / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-03"
+     }
+    },
+    "observations": [
+     {
+      "id": "treasury-2y-change",
+      "topic": "US 2Y",
+      "metric": "daily yield change",
+      "value": 24,
+      "unit": "bp",
+      "baseline": "daily observation 2026-10-30",
+      "frequency": "daily",
+      "observed_at": "2026-11-02",
+      "retrieved_at": "2026-11-03T21:01:51.107965+00:00",
+      "source_id": "treasury",
+      "status": "BACKGROUND",
+      "reason": ""
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "treasury-2y-change",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.daily_yield_change",
+    "symbol": "US 2Y",
+    "unit": "bp_change",
+    "source": "treasury",
+    "price_basis": "treasury_par_curve_daily",
+    "status": "ok",
+    "reason": "",
+    "value": 24,
+    "last_value": null,
+    "as_of": "2026-11-02",
+    "collected_at": "2026-11-03T21:01:51.107965+00:00",
+    "session_date": "2026-11-02",
+    "baseline": {
+     "session_date": "2026-10-30",
+     "basis": "daily observation 2026-10-30",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "bp / five-session inflation compensation change / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-23"
+     }
+    },
+    "observations": [
+     {
+      "id": "treasury-10y-inflation-comp-change-5s",
+      "topic": "US 10Y inflation compensation",
+      "metric": "five-session inflation compensation change",
+      "value": 25,
+      "unit": "bp",
+      "baseline": "official entry 5 entries earlier",
+      "frequency": "daily",
+      "observed_at": "2026-11-20",
+      "retrieved_at": "2026-11-23T21:01:45.757321+00:00",
+      "source_id": "treasury-real",
+      "status": "BACKGROUND",
+      "reason": "",
+      "window_start": "2026-11-13"
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "treasury-10y-inflation-comp-change-5s",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.five_session_inflation_compensation_change",
+    "symbol": "US 10Y inflation compensation",
+    "unit": "bp_change",
+    "source": "treasury-real",
+    "price_basis": "treasury_real_par_curve_daily",
+    "status": "ok",
+    "reason": "",
+    "value": 25,
+    "last_value": null,
+    "as_of": "2026-11-20",
+    "collected_at": "2026-11-23T21:01:45.757321+00:00",
+    "session_date": "2026-11-20",
+    "baseline": {
+     "session_date": "2026-11-13",
+     "basis": "official entry 5 entries earlier",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "bp / five-session real yield change / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-23"
+     }
+    },
+    "observations": [
+     {
+      "id": "treasury-real-10y-change-5s",
+      "topic": "US 10Y real",
+      "metric": "five-session real yield change",
+      "value": 26,
+      "unit": "bp",
+      "baseline": "official entry 5 entries earlier",
+      "frequency": "daily",
+      "observed_at": "2026-11-20",
+      "retrieved_at": "2026-11-23T21:01:45.757321+00:00",
+      "source_id": "treasury-real",
+      "status": "BACKGROUND",
+      "reason": "",
+      "window_start": "2026-11-13"
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "treasury-real-10y-change-5s",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.five_session_real_yield_change",
+    "symbol": "US 10Y real",
+    "unit": "bp_change",
+    "source": "treasury-real",
+    "price_basis": "treasury_real_par_curve_daily",
+    "status": "ok",
+    "reason": "",
+    "value": 26,
+    "last_value": null,
+    "as_of": "2026-11-20",
+    "collected_at": "2026-11-23T21:01:45.757321+00:00",
+    "session_date": "2026-11-20",
+    "baseline": {
+     "session_date": "2026-11-13",
+     "basis": "official entry 5 entries earlier",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "bp / five-session yield change / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-23"
+     }
+    },
+    "observations": [
+     {
+      "id": "treasury-3m-change-5s",
+      "topic": "US 3M",
+      "metric": "five-session yield change",
+      "value": 27,
+      "unit": "bp",
+      "baseline": "official entry 5 entries earlier",
+      "frequency": "daily",
+      "observed_at": "2026-11-20",
+      "retrieved_at": "2026-11-23T21:01:43.998645+00:00",
+      "source_id": "treasury",
+      "status": "BACKGROUND",
+      "reason": "",
+      "window_start": "2026-11-13"
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "treasury-3m-change-5s",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.five_session_yield_change",
+    "symbol": "US 3M",
+    "unit": "bp_change",
+    "source": "treasury",
+    "price_basis": "treasury_par_curve_daily",
+    "status": "ok",
+    "reason": "",
+    "value": 27,
+    "last_value": null,
+    "as_of": "2026-11-20",
+    "collected_at": "2026-11-23T21:01:43.998645+00:00",
+    "session_date": "2026-11-20",
+    "baseline": {
+     "session_date": "2026-11-13",
+     "basis": "official entry 5 entries earlier",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "bp / twenty-session inflation compensation change / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-23"
+     }
+    },
+    "observations": [
+     {
+      "id": "treasury-10y-inflation-comp-change-20s",
+      "topic": "US 10Y inflation compensation",
+      "metric": "twenty-session inflation compensation change",
+      "value": 28,
+      "unit": "bp",
+      "baseline": "official entry 20 entries earlier",
+      "frequency": "daily",
+      "observed_at": "2026-11-20",
+      "retrieved_at": "2026-11-23T21:01:45.757321+00:00",
+      "source_id": "treasury-real",
+      "status": "BACKGROUND",
+      "reason": "",
+      "window_start": "2026-10-22"
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "treasury-10y-inflation-comp-change-20s",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.twenty_session_inflation_compensation_change",
+    "symbol": "US 10Y inflation compensation",
+    "unit": "bp_change",
+    "source": "treasury-real",
+    "price_basis": "treasury_real_par_curve_daily",
+    "status": "ok",
+    "reason": "",
+    "value": 28,
+    "last_value": null,
+    "as_of": "2026-11-20",
+    "collected_at": "2026-11-23T21:01:45.757321+00:00",
+    "session_date": "2026-11-20",
+    "baseline": {
+     "session_date": "2026-10-22",
+     "basis": "official entry 20 entries earlier",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "bp / twenty-session real yield change / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-23"
+     }
+    },
+    "observations": [
+     {
+      "id": "treasury-real-10y-change-20s",
+      "topic": "US 10Y real",
+      "metric": "twenty-session real yield change",
+      "value": 29,
+      "unit": "bp",
+      "baseline": "official entry 20 entries earlier",
+      "frequency": "daily",
+      "observed_at": "2026-11-20",
+      "retrieved_at": "2026-11-23T21:01:45.757321+00:00",
+      "source_id": "treasury-real",
+      "status": "BACKGROUND",
+      "reason": "",
+      "window_start": "2026-10-22"
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "treasury-real-10y-change-20s",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.twenty_session_real_yield_change",
+    "symbol": "US 10Y real",
+    "unit": "bp_change",
+    "source": "treasury-real",
+    "price_basis": "treasury_real_par_curve_daily",
+    "status": "ok",
+    "reason": "",
+    "value": 29,
+    "last_value": null,
+    "as_of": "2026-11-20",
+    "collected_at": "2026-11-23T21:01:45.757321+00:00",
+    "session_date": "2026-11-20",
+    "baseline": {
+     "session_date": "2026-10-22",
+     "basis": "official entry 20 entries earlier",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "bp / twenty-session yield change / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-23"
+     }
+    },
+    "observations": [
+     {
+      "id": "treasury-3m-change-20s",
+      "topic": "US 3M",
+      "metric": "twenty-session yield change",
+      "value": 30,
+      "unit": "bp",
+      "baseline": "official entry 20 entries earlier",
+      "frequency": "daily",
+      "observed_at": "2026-11-20",
+      "retrieved_at": "2026-11-23T21:01:43.998645+00:00",
+      "source_id": "treasury",
+      "status": "BACKGROUND",
+      "reason": "",
+      "window_start": "2026-10-22"
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "treasury-3m-change-20s",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.twenty_session_yield_change",
+    "symbol": "US 3M",
+    "unit": "bp_change",
+    "source": "treasury",
+    "price_basis": "treasury_par_curve_daily",
+    "status": "ok",
+    "reason": "",
+    "value": 30,
+    "last_value": null,
+    "as_of": "2026-11-20",
+    "collected_at": "2026-11-23T21:01:43.998645+00:00",
+    "session_date": "2026-11-20",
+    "baseline": {
+     "session_date": "2026-10-22",
+     "basis": "official entry 20 entries earlier",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "bp/day / twenty-session yield volatility / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-23"
+     }
+    },
+    "observations": [
+     {
+      "id": "treasury-10y-vol20",
+      "topic": "US 10Y",
+      "metric": "twenty-session yield volatility",
+      "value": 14.25,
+      "unit": "bp/day",
+      "baseline": "sample SD of the last 20 daily 10Y changes",
+      "frequency": "daily",
+      "observed_at": "2026-11-20",
+      "retrieved_at": "2026-11-23T21:01:43.998645+00:00",
+      "source_id": "treasury",
+      "status": "BACKGROUND",
+      "reason": "",
+      "window_start": "2026-10-23",
+      "sample_count": 20
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "treasury-10y-vol20",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.twenty_session_yield_volatility",
+    "symbol": "US 10Y",
+    "unit": "bp_per_day",
+    "source": "treasury",
+    "price_basis": "treasury_par_curve_daily",
+    "status": "ok",
+    "reason": "",
+    "value": 14.25,
+    "last_value": null,
+    "as_of": "2026-11-20",
+    "collected_at": "2026-11-23T21:01:43.998645+00:00",
+    "session_date": "2026-11-20",
+    "baseline": null,
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_UNIT"
+   ],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "percent change / average hourly earnings, 12-month change / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-06"
+     }
+    },
+    "observations": [
+     {
+      "id": "bls-empsit-earnings-yy",
+      "topic": "Employment Situation",
+      "metric": "average hourly earnings, 12-month change",
+      "value": 14.75,
+      "unit": "percent change",
+      "baseline": "private nonfarm, change over the past 12 months",
+      "frequency": "release",
+      "observed_at": "2026-11-06T13:30:00+00:00",
+      "retrieved_at": "2026-11-06T21:02:08.562003+00:00",
+      "source_id": "bls-empsit",
+      "status": "AVAILABLE",
+      "reason": "",
+      "reference_period": "2026-10"
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "bls-empsit-earnings-yy",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.average_hourly_earnings_12_month_change",
+    "symbol": "Employment Situation",
+    "unit": "pct_change",
+    "source": "bls-empsit",
+    "price_basis": "bls_release",
+    "status": "ok",
+    "reason": "",
+    "value": 14.75,
+    "last_value": null,
+    "as_of": "2026-11-06T13:30:00+00:00",
+    "collected_at": "2026-11-06T21:02:08.562003+00:00",
+    "session_date": "2026-11-06",
+    "baseline": {
+     "session_date": "2025-10-01",
+     "basis": "private nonfarm, change over the past 12 months",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "percent change / average hourly earnings, monthly change / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-06"
+     }
+    },
+    "observations": [
+     {
+      "id": "bls-empsit-earnings-mm",
+      "topic": "Employment Situation",
+      "metric": "average hourly earnings, monthly change",
+      "value": 15.25,
+      "unit": "percent change",
+      "baseline": "private nonfarm, change from the previous month, seasonally adjusted",
+      "frequency": "release",
+      "observed_at": "2026-11-06T13:30:00+00:00",
+      "retrieved_at": "2026-11-06T21:02:08.562003+00:00",
+      "source_id": "bls-empsit",
+      "status": "AVAILABLE",
+      "reason": "",
+      "reference_period": "2026-10"
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "bls-empsit-earnings-mm",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.average_hourly_earnings_monthly_change",
+    "symbol": "Employment Situation",
+    "unit": "pct_change",
+    "source": "bls-empsit",
+    "price_basis": "bls_release",
+    "status": "ok",
+    "reason": "",
+    "value": 15.25,
+    "last_value": null,
+    "as_of": "2026-11-06T13:30:00+00:00",
+    "collected_at": "2026-11-06T21:02:08.562003+00:00",
+    "session_date": "2026-11-06",
+    "baseline": {
+     "session_date": "2026-09-01",
+     "basis": "private nonfarm, change from the previous month, seasonally adjusted",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "percent / unemployment rate / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-06"
+     }
+    },
+    "observations": [
+     {
+      "id": "bls-empsit-unemployment-rate",
+      "topic": "Employment Situation",
+      "metric": "unemployment rate",
+      "value": 15.75,
+      "unit": "percent",
+      "baseline": "share of the labor force, seasonally adjusted",
+      "frequency": "release",
+      "observed_at": "2026-11-06T13:30:00+00:00",
+      "retrieved_at": "2026-11-06T21:02:08.562003+00:00",
+      "source_id": "bls-empsit",
+      "status": "AVAILABLE",
+      "reason": "",
+      "reference_period": "2026-10"
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "bls-empsit-unemployment-rate",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.unemployment_rate",
+    "symbol": "Employment Situation",
+    "unit": "percent_level",
+    "source": "bls-empsit",
+    "price_basis": "bls_release",
+    "status": "ok",
+    "reason": "",
+    "value": 15.75,
+    "last_value": null,
+    "as_of": "2026-11-06T13:30:00+00:00",
+    "collected_at": "2026-11-06T21:02:08.562003+00:00",
+    "session_date": "2026-11-06",
+    "baseline": null,
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_UNIT"
+   ],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "percentile / volatility percentile, 252 sessions / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-23"
+     }
+    },
+    "observations": [
+     {
+      "id": "treasury-10y-vol20-pct",
+      "topic": "US 10Y",
+      "metric": "volatility percentile, 252 sessions",
+      "value": 16.25,
+      "unit": "percentile",
+      "baseline": "share of the trailing 252 twenty-session values at or below today's, today included",
+      "frequency": "daily",
+      "observed_at": "2026-11-20",
+      "retrieved_at": "2026-11-23T21:01:43.998645+00:00",
+      "source_id": "treasury",
+      "status": "BACKGROUND",
+      "reason": "",
+      "sample_count": 252
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "treasury-10y-vol20-pct",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.volatility_percentile_252_sessions",
+    "symbol": "US 10Y",
+    "unit": "pct_of_members",
+    "source": "treasury",
+    "price_basis": "treasury_par_curve_daily",
+    "status": "ok",
+    "reason": "",
+    "value": 16.25,
+    "last_value": null,
+    "as_of": "2026-11-20",
+    "collected_at": "2026-11-23T21:01:43.998645+00:00",
+    "session_date": "2026-11-20",
+    "baseline": null,
+    "coverage": {
+     "n": 252,
+     "expected": 252
+    },
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "pp / relative to GLD / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-03"
+     }
+    },
+    "history": [
+     {
+      "symbol": "GDX",
+      "dates": [
+       "2026-08-03",
+       "2026-08-04",
+       "2026-08-05",
+       "2026-08-06",
+       "2026-08-07",
+       "2026-08-10",
+       "2026-08-11",
+       "2026-08-12",
+       "2026-08-13",
+       "2026-08-14",
+       "2026-08-17",
+       "2026-08-18",
+       "2026-08-19",
+       "2026-08-20",
+       "2026-08-21",
+       "2026-08-24",
+       "2026-08-25",
+       "2026-08-26",
+       "2026-08-27",
+       "2026-08-28",
+       "2026-08-31",
+       "2026-09-01",
+       "2026-09-02",
+       "2026-09-03",
+       "2026-09-04",
+       "2026-09-08",
+       "2026-09-09",
+       "2026-09-10",
+       "2026-09-11",
+       "2026-09-14",
+       "2026-09-15",
+       "2026-09-16",
+       "2026-09-17",
+       "2026-09-18",
+       "2026-09-21",
+       "2026-09-22",
+       "2026-09-23",
+       "2026-09-24",
+       "2026-09-25",
+       "2026-09-28",
+       "2026-09-29",
+       "2026-09-30",
+       "2026-10-01",
+       "2026-10-02",
+       "2026-10-05",
+       "2026-10-06",
+       "2026-10-07",
+       "2026-10-08",
+       "2026-10-09",
+       "2026-10-12",
+       "2026-10-13",
+       "2026-10-14",
+       "2026-10-15",
+       "2026-10-16",
+       "2026-10-19",
+       "2026-10-20",
+       "2026-10-21",
+       "2026-10-22",
+       "2026-10-23",
+       "2026-10-26",
+       "2026-10-27",
+       "2026-10-28",
+       "2026-10-29",
+       "2026-10-30",
+       "2026-11-02"
+      ]
+     }
+    ],
+    "observations": [
+     {
+      "id": "GDX-spread20",
+      "topic": "GDX",
+      "metric": "relative to GLD",
+      "value": 16.75,
+      "unit": "pp",
+      "baseline": "twenty-session price return minus GLD",
+      "frequency": "daily",
+      "observed_at": "2026-11-02",
+      "retrieved_at": "2026-11-03T21:01:52.154812+00:00",
+      "source_id": "alpaca-daily",
+      "status": "BACKGROUND",
+      "reason": "",
+      "adjustment": "split"
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "GDX-spread20",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.relative_to_gld",
+    "symbol": "GDX",
+    "unit": "pp",
+    "source": "alpaca-daily",
+    "price_basis": "alpaca_regular_close_split_adjusted",
+    "status": "ok",
+    "reason": "",
+    "value": 16.75,
+    "last_value": null,
+    "as_of": "2026-11-02",
+    "collected_at": "2026-11-03T21:01:52.154812+00:00",
+    "session_date": "2026-11-02",
+    "baseline": {
+     "session_date": "2026-10-05",
+     "basis": "twenty-session price return minus GLD",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "pp / relative to QQQ / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-03"
+     }
+    },
+    "history": [
+     {
+      "symbol": "AMZN",
+      "dates": [
+       "2026-08-03",
+       "2026-08-04",
+       "2026-08-05",
+       "2026-08-06",
+       "2026-08-07",
+       "2026-08-10",
+       "2026-08-11",
+       "2026-08-12",
+       "2026-08-13",
+       "2026-08-14",
+       "2026-08-17",
+       "2026-08-18",
+       "2026-08-19",
+       "2026-08-20",
+       "2026-08-21",
+       "2026-08-24",
+       "2026-08-25",
+       "2026-08-26",
+       "2026-08-27",
+       "2026-08-28",
+       "2026-08-31",
+       "2026-09-01",
+       "2026-09-02",
+       "2026-09-03",
+       "2026-09-04",
+       "2026-09-08",
+       "2026-09-09",
+       "2026-09-10",
+       "2026-09-11",
+       "2026-09-14",
+       "2026-09-15",
+       "2026-09-16",
+       "2026-09-17",
+       "2026-09-18",
+       "2026-09-21",
+       "2026-09-22",
+       "2026-09-23",
+       "2026-09-24",
+       "2026-09-25",
+       "2026-09-28",
+       "2026-09-29",
+       "2026-09-30",
+       "2026-10-01",
+       "2026-10-02",
+       "2026-10-05",
+       "2026-10-06",
+       "2026-10-07",
+       "2026-10-08",
+       "2026-10-09",
+       "2026-10-12",
+       "2026-10-13",
+       "2026-10-14",
+       "2026-10-15",
+       "2026-10-16",
+       "2026-10-19",
+       "2026-10-20",
+       "2026-10-21",
+       "2026-10-22",
+       "2026-10-23",
+       "2026-10-26",
+       "2026-10-27",
+       "2026-10-28",
+       "2026-10-29",
+       "2026-10-30",
+       "2026-11-02"
+      ]
+     }
+    ],
+    "observations": [
+     {
+      "id": "AMZN-spread20",
+      "topic": "AMZN",
+      "metric": "relative to QQQ",
+      "value": 17.25,
+      "unit": "pp",
+      "baseline": "twenty-session price return minus QQQ",
+      "frequency": "daily",
+      "observed_at": "2026-11-02",
+      "retrieved_at": "2026-11-03T21:01:52.154812+00:00",
+      "source_id": "alpaca-daily",
+      "status": "BACKGROUND",
+      "reason": "",
+      "adjustment": "split"
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "AMZN-spread20",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.relative_to_qqq",
+    "symbol": "AMZN",
+    "unit": "pp",
+    "source": "alpaca-daily",
+    "price_basis": "alpaca_regular_close_split_adjusted",
+    "status": "ok",
+    "reason": "",
+    "value": 17.25,
+    "last_value": null,
+    "as_of": "2026-11-02",
+    "collected_at": "2026-11-03T21:01:52.154812+00:00",
+    "session_date": "2026-11-02",
+    "baseline": {
+     "session_date": "2026-10-05",
+     "basis": "twenty-session price return minus QQQ",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "pp / relative to SPY / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-03"
+     }
+    },
+    "history": [
+     {
+      "symbol": "QQQ",
+      "dates": [
+       "2026-08-03",
+       "2026-08-04",
+       "2026-08-05",
+       "2026-08-06",
+       "2026-08-07",
+       "2026-08-10",
+       "2026-08-11",
+       "2026-08-12",
+       "2026-08-13",
+       "2026-08-14",
+       "2026-08-17",
+       "2026-08-18",
+       "2026-08-19",
+       "2026-08-20",
+       "2026-08-21",
+       "2026-08-24",
+       "2026-08-25",
+       "2026-08-26",
+       "2026-08-27",
+       "2026-08-28",
+       "2026-08-31",
+       "2026-09-01",
+       "2026-09-02",
+       "2026-09-03",
+       "2026-09-04",
+       "2026-09-08",
+       "2026-09-09",
+       "2026-09-10",
+       "2026-09-11",
+       "2026-09-14",
+       "2026-09-15",
+       "2026-09-16",
+       "2026-09-17",
+       "2026-09-18",
+       "2026-09-21",
+       "2026-09-22",
+       "2026-09-23",
+       "2026-09-24",
+       "2026-09-25",
+       "2026-09-28",
+       "2026-09-29",
+       "2026-09-30",
+       "2026-10-01",
+       "2026-10-02",
+       "2026-10-05",
+       "2026-10-06",
+       "2026-10-07",
+       "2026-10-08",
+       "2026-10-09",
+       "2026-10-12",
+       "2026-10-13",
+       "2026-10-14",
+       "2026-10-15",
+       "2026-10-16",
+       "2026-10-19",
+       "2026-10-20",
+       "2026-10-21",
+       "2026-10-22",
+       "2026-10-23",
+       "2026-10-26",
+       "2026-10-27",
+       "2026-10-28",
+       "2026-10-29",
+       "2026-10-30",
+       "2026-11-02"
+      ]
+     }
+    ],
+    "observations": [
+     {
+      "id": "QQQ-spread20",
+      "topic": "QQQ",
+      "metric": "relative to SPY",
+      "value": 17.75,
+      "unit": "pp",
+      "baseline": "twenty-session price return minus SPY",
+      "frequency": "daily",
+      "observed_at": "2026-11-02",
+      "retrieved_at": "2026-11-03T21:01:52.154812+00:00",
+      "source_id": "alpaca-daily",
+      "status": "BACKGROUND",
+      "reason": "",
+      "adjustment": "split"
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "QQQ-spread20",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.relative_to_spy",
+    "symbol": "QQQ",
+    "unit": "pp",
+    "source": "alpaca-daily",
+    "price_basis": "alpaca_regular_close_split_adjusted",
+    "status": "ok",
+    "reason": "",
+    "value": 17.75,
+    "last_value": null,
+    "as_of": "2026-11-02",
+    "collected_at": "2026-11-03T21:01:52.154812+00:00",
+    "session_date": "2026-11-02",
+    "baseline": {
+     "session_date": "2026-10-05",
+     "basis": "twenty-session price return minus SPY",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "thousand jobs / combined payroll revision / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-06"
+     }
+    },
+    "observations": [
+     {
+      "id": "bls-empsit-revision-combined",
+      "topic": "Employment Situation",
+      "metric": "combined payroll revision",
+      "value": 39,
+      "unit": "thousand jobs",
+      "baseline": "the revised months together, change from previously reported",
+      "frequency": "release",
+      "observed_at": "2026-11-06T13:30:00+00:00",
+      "retrieved_at": "2026-11-06T21:02:08.562003+00:00",
+      "source_id": "bls-empsit",
+      "status": "AVAILABLE",
+      "reason": "",
+      "reference_period": "2026-10"
+     }
+    ],
+    "derived": [
+     {
+      "id": "bls-empsit-revision-2026-08",
+      "topic": "Employment Situation",
+      "metric": "payroll revision",
+      "value": 53,
+      "unit": "thousand jobs",
+      "baseline": "change to the revised month's previously published estimate",
+      "frequency": "release",
+      "observed_at": "2026-11-06T13:30:00+00:00",
+      "retrieved_at": "2026-11-06T21:02:08.562003+00:00",
+      "source_id": "bls-empsit",
+      "status": "AVAILABLE",
+      "reason": "",
+      "reference_period": "2026-10",
+      "revised_month": "2026-08"
+     },
+     {
+      "id": "bls-empsit-revision-2026-09",
+      "topic": "Employment Situation",
+      "metric": "payroll revision",
+      "value": 31,
+      "unit": "thousand jobs",
+      "baseline": "change to the revised month's previously published estimate",
+      "frequency": "release",
+      "observed_at": "2026-11-06T13:30:00+00:00",
+      "retrieved_at": "2026-11-06T21:02:08.562003+00:00",
+      "source_id": "bls-empsit",
+      "status": "AVAILABLE",
+      "reason": "",
+      "reference_period": "2026-10",
+      "revised_month": "2026-09"
+     }
+    ]
+   },
+   "row_id": "bls-empsit-revision-combined",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.combined_payroll_revision",
+    "symbol": "Employment Situation",
+    "unit": "thousand_jobs",
+    "source": "bls-empsit",
+    "price_basis": "bls_release",
+    "status": "ok",
+    "reason": "",
+    "value": 39,
+    "last_value": null,
+    "as_of": "2026-11-06T13:30:00+00:00",
+    "collected_at": "2026-11-06T21:02:08.562003+00:00",
+    "session_date": "2026-11-06",
+    "baseline": {
+     "session_date": "2026-08-01",
+     "basis": "the revised months together, change from previously reported",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_UNIT"
+   ],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "thousand jobs / nonfarm payroll change / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-06"
+     }
+    },
+    "observations": [
+     {
+      "id": "bls-empsit-payrolls",
+      "topic": "Employment Situation",
+      "metric": "nonfarm payroll change",
+      "value": 40,
+      "unit": "thousand jobs",
+      "baseline": "total nonfarm, change from the previous month, seasonally adjusted",
+      "frequency": "release",
+      "observed_at": "2026-11-06T13:30:00+00:00",
+      "retrieved_at": "2026-11-06T21:02:08.562003+00:00",
+      "source_id": "bls-empsit",
+      "status": "AVAILABLE",
+      "reason": "",
+      "reference_period": "2026-10"
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "bls-empsit-payrolls",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.nonfarm_payroll_change",
+    "symbol": "Employment Situation",
+    "unit": "thousand_jobs",
+    "source": "bls-empsit",
+    "price_basis": "bls_release",
+    "status": "ok",
+    "reason": "",
+    "value": 40,
+    "last_value": null,
+    "as_of": "2026-11-06T13:30:00+00:00",
+    "collected_at": "2026-11-06T21:02:08.562003+00:00",
+    "session_date": "2026-11-06",
+    "baseline": {
+     "session_date": "2026-09-01",
+     "basis": "total nonfarm, change from the previous month, seasonally adjusted",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_UNIT"
+   ],
+   "expect_with_proposed_units": []
+  },
+  {
+   "name": "thousand jobs / payroll revision / usable",
+   "packet": {
+    "run": {
+     "session": {
+      "date": "2026-11-06"
+     }
+    },
+    "observations": [
+     {
+      "id": "bls-empsit-revision-2026-08",
+      "topic": "Employment Situation",
+      "metric": "payroll revision",
+      "value": 41,
+      "unit": "thousand jobs",
+      "baseline": "change to the revised month's previously published estimate",
+      "frequency": "release",
+      "observed_at": "2026-11-06T13:30:00+00:00",
+      "retrieved_at": "2026-11-06T21:02:08.562003+00:00",
+      "source_id": "bls-empsit",
+      "status": "AVAILABLE",
+      "reason": "",
+      "reference_period": "2026-10",
+      "revised_month": "2026-08"
+     }
+    ],
+    "derived": []
+   },
+   "row_id": "bls-empsit-revision-2026-08",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.payroll_revision",
+    "symbol": "Employment Situation",
+    "unit": "thousand_jobs",
+    "source": "bls-empsit",
+    "price_basis": "bls_release",
+    "status": "ok",
+    "reason": "",
+    "value": 41,
+    "last_value": null,
+    "as_of": "2026-11-06T13:30:00+00:00",
+    "collected_at": "2026-11-06T21:02:08.562003+00:00",
+    "session_date": "2026-11-06",
+    "baseline": {
+     "session_date": "2026-08-01",
+     "basis": "change to the revised month's previously published estimate",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_UNIT"
+   ],
+   "expect_with_proposed_units": []
+  }
+ ]
+}

@@ -1,0 +1,84 @@
+{#- Analytical continuity (MI-CONVERGENCE-05 WP3b). Native target only, behind the `analysis_depth` flag. Layout only: every
+    string and number comes from `analysis_depth.view`. Three macros, three places in the page's flow:
+      depth_changed(d)  inside What changed, after the earlier comparison blocks it extends
+      depth_read(d)     after the read, before What matters next; prints only what the page does not already say
+      depth_watch_prints(d, condition)
+                        one compact line inside a watch whose horizon has passed with no stored verdict
+      depth_held(d)     one closed disclosure, "How this read has held", after What matters next
+    Each macro renders nothing when its block is absent, so a quiet or carried or data-only edition shows only what
+    is true for it. Evidence anchors are the page's own `#evidence-<id>` rows. -#}
+{%- from "_amon_publication.html.j2" import disclosure -%}
+
+{%- macro depth_changed(d) -%}
+{%- if d and d.changed -%}
+{%- for w in d.changed.windows -%}
+<div class="depth-window" data-window="{{ w.kind }}">
+{%- if w.rows %}
+<p class="sub earlier">{{ w.label }}</p>
+<div class="then-now">{% for r in w.rows %}<div class="tn-row"><span class="who">{{ r.label }}</span><span class="then"><b>{{ r.before.display }}</b><small>{{ r.before.when }}{% if r.before.delayed %} · delayed{% endif %}</small></span><span class="arrow" aria-hidden="true">→</span><span class="now"><b><a href="#{{ r.after.anchor_id }}">{{ r.after.display }}</a></b><small>{{ r.after.when }}{% if r.after.delayed %} · delayed{% endif %}</small></span><span class="step direction-{{ r.direction }}"><b>{{ r.delta }}</b><small>{{ r.material_reasons|join(' · ') }}</small></span></div>{% endfor %}</div>
+<p class="fine depth-statement material">{{ w.statement }}{% if w.more %} {{ w.more|length }} more cited observation{{ 's' if w.more|length != 1 }} moved: {% for m in w.more %}{{ m.label }} {{ m.delta }}{% if not loop.last %}, {% endif %}{% endfor %}.{% endif %}</p>
+{%- else %}
+<p class="fine depth-statement"><b>{{ w.label }}.</b> {{ w.statement }}{% if w.routine %} Largest routine moves: {% for m in w.routine %}{{ m.label }} {{ m.delta }}{% if not loop.last %}, {% endif %}{% endfor %}.{% endif %}</p>
+{%- endif %}
+{%- if w.gaps %}<p class="fine gap">{{ w.gaps|length }} cited observation{{ 's' if w.gaps|length != 1 }} not compared: {% for g in w.gaps[:3] %}{{ g.topic }} ({{ g.reason }}){% if not loop.last %}; {% endif %}{% endfor %}{% if w.gaps|length > 3 %}; and {{ w.gaps|length - 3 }} more{% endif %}.</p>{% endif %}
+</div>
+{%- endfor -%}
+<p class="fine depth-basis">{{ d.changed.windows[0].basis }}</p>
+{%- endif -%}
+{%- endmacro -%}
+
+{#- What the page does not already say, and nothing else: the analyst's judgement of the read before this one, stored
+    counter-verdicts, and what was released or arrived since the preceding edition. Prints nothing when none holds. -#}
+{%- macro depth_read(d) -%}
+{%- if d -%}
+{%- set p = d.read.prior if d.read else none -%}
+{%- set against = d.rival.against if d.rival else [] -%}
+{%- set s = d.scheduled -%}
+{%- set news = s and (s.released or s.new_context) -%}
+{%- if p or against or news -%}
+<section class="depth depth-read" aria-label="Earlier judgements and what is new">
+{%- if p %}
+<p class="depth-line"><span class="eyebrow">At that analysis</span>{% if p.watches_total %}{{ p.watches_judged }} of {{ p.watches_total }} earlier watch{{ 'es' if p.watches_total != 1 }} judged{% if p.watch_words %}: {% for w in p.watch_words %}{{ w.n }} {{ w.word }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}{% if p.watches_not_judged %}; {{ p.watches_not_judged }} not judged{% endif %}.{% endif %}{% if p.relationship_words %} {{ p.relationships_judged }} relationship{{ 's' if p.relationships_judged != 1 }} judged: {% for w in p.relationship_words %}{{ w.n }} {{ w.word }}{% if not loop.last %}, {% endif %}{% endfor %}.{% endif %}</p>
+{%- endif %}
+{%- if against %}
+<span class="eyebrow">Earlier calls the analyst weakened or reversed</span>
+<ul class="depth-list">{% for c in against %}<li><b>{{ c.assessment|capitalize }}</b> — {{ c.text|trim('.') }}{% if c.reason %}. {{ c.reason }}{% else %}.{% endif %}<small>{{ c.kind|capitalize }} · stored verdict, {{ c.assessed_at.short }}</small></li>{% endfor %}</ul>
+{%- endif %}
+{%- if news %}
+<span class="eyebrow">Released or new since the {% if s.since_day %}{{ s.since_day }}, {% endif %}{{ s.since.short if s.since else 'last' }} edition</span>
+<ul class="depth-list">{% for e in s.released %}<li>{{ e.title }} released ({{ e.scheduled.short }} · {{ e.scheduled.new_york }}){% if s.since %}{% if e.known_before %}, on the calendar before that edition{% else %}, not on that edition's calendar{% endif %}{% endif %}.</li>{% endfor %}
+{%- for c in s.new_context %}<li>{{ c.title }}<small>published {{ c.published.short }}</small></li>{% endfor %}</ul>
+<p class="fine">{{ s.note }}</p>
+{%- endif %}
+</section>
+{%- endif -%}
+{%- endif -%}
+{%- endmacro -%}
+
+{#- One line for a watch whose horizon has passed with no stored verdict; `condition` is the watch's text as the page prints it. -#}
+{%- macro depth_watch_prints(d, condition) -%}
+{%- if d and d.watch_prints -%}{%- for w in d.watch_prints.entries if w.text == condition or w.raw == condition -%}
+<p class="fine depth-prints">Cited prints, when set → {% if w.later == 'inside' %}the last edition inside its horizon{% else %}the latest print, after its horizon ended{% endif %}: {% for r in w.prints %}{{ r.label }} {{ r.before.display }} at {{ r.before.when }}{% if r.before.delayed %}, delayed{% endif %} → {{ r.after.display }} at {{ r.after.when }}{% if r.after.delayed %}, delayed{% endif %}{% if not loop.last %}; {% endif %}{% endfor %}{% if w.more %}; {{ w.more }} more{% endif %}. Not judged: the criteria are prose.</p>
+{%- endfor -%}{%- endif -%}
+{%- endmacro -%}
+
+{%- macro depth_held(d) -%}
+{%- if d and (d.sessions or d.earlier_calls or d.changed) -%}
+<details class="ah-disclosure drawer depth-held" id="how-this-read-has-held"><summary class="ah-disclosure-heading">{{ disclosure("How this read has held", "Across sessions · earlier calls · how it is compared") }}</summary>
+<div class="depth-held-body">
+{%- if d.sessions %}{% set s = d.sessions %}
+{%- if s.inherited %}<p class="depth-line"><span class="eyebrow">Inherited</span>From the {{ s.inherited.day }} close: {% if s.inherited.closing %}“{{ s.inherited.closing.text }}” ({{ s.inherited.closing.label|lower }}, from the {{ s.inherited.closing.made.short }} {{ s.inherited.closing.title|lower }} edition{% if s.inherited.closing.provisional %}, provisional: near-close prints{% endif %}).{% endif %}{% if s.inherited.relationships %} Relationship carried: {{ s.inherited.relationships|join('; ')|trim('.') }}.{% endif %}</p>{% endif %}
+{%- if s.carried %}<span class="eyebrow">Carried across sessions</span><ul class="depth-list">{% for c in s.carried %}<li>{{ c.text }}<small>{{ c.kind|capitalize }} · first observed {{ c.first_day }}{% if c.age_sessions %} · session {{ c.age_sessions }}{% endif %}{% for a in c.assessments %} · {{ a.status }} {{ a.when }}{% endfor %}</small></li>{% endfor %}</ul>{% endif %}
+{%- if s.carries_forward %}{% set f = s.carries_forward %}<p class="depth-line"><span class="eyebrow">Carries forward</span>Into the {{ f.next_day }} session: {% if f.closing %}“{{ f.closing.text }}”{% if f.closing.provisional %} (provisional: near-close prints){% endif %}.{% endif %}{% for w in f.watches %} Watch: {{ w.text }}.{% endfor %}{% for x in f.relationships %} Relationship: {{ x }}.{% endfor %} Carried as stored; not a forecast.</p>{% endif %}
+{%- endif %}
+{%- if d.earlier_calls %}{% set e = d.earlier_calls %}{% set c = e.counts %}
+<span class="eyebrow">Earlier calls · {{ e.window.first_day }} to {{ e.window.last_day }}</span>
+<p class="depth-line">{{ c.ended }} watch{{ 'es' if c.ended != 1 }} ended: {{ c.with_verdict }} with a stored verdict, {{ c.without_verdict }} without{% if c.without_verdict_prints_on_hand %} ({{ c.without_verdict_prints_on_hand }} stored as assessable){% endif %}{% if c.dropped_by_limit %}; {{ c.dropped_by_limit }} dropped by the three-watch limit{% endif %}.{% if c.relationships_reversed or c.relationships_no_longer_carried %} Relationships: {{ c.relationships_reversed }} reversed, {{ c.relationships_no_longer_carried }} no longer carried.{% endif %}{% if c.awaiting_judgement %} {{ c.awaiting_judgement }} past their horizon, not yet judged.{% endif %}</p>
+<ul class="depth-list">{% for r in e.rows %}<li>{{ r.text }}<small>{{ r.kind|capitalize }} · first observed {{ r.first_day }} · {{ r.outcome }}{% if r.detail %} · {{ r.detail }}{% endif %}{% for h in r.history if h.status != 'new' %} · {{ h.status }} {{ h.when }}{% endfor %}</small>{% if r.prints %}<small>Cited prints, when set → last edition inside its horizon: {% for x in r.prints %}{{ x.label }} {{ x.before.display }} at {{ x.before.when }}{% if x.before.delayed %}, delayed{% endif %} → {{ x.after.display }} at {{ x.after.when }}{% if x.after.delayed %}, delayed{% endif %}{% if not loop.last %}; {% endif %}{% endfor %}. Not judged: the criteria are prose.</small>{% endif %}</li>{% endfor %}</ul>
+{%- if e.more %}<p class="fine">{{ e.more }} more not listed.</p>{% endif %}
+<p class="fine">{{ e.score }} {{ e.deterministic.reason }}</p>
+{%- endif %}
+{%- if d.changed %}<span class="eyebrow">How it is compared</span><p class="fine">{{ d.changed.rule }}{% if not (d.scheduled and (d.scheduled.released or d.scheduled.new_context)) %} {{ d.not_observed }}{% endif %}</p>{% endif %}
+</div></details>
+{%- endif -%}
+{%- endmacro -%}

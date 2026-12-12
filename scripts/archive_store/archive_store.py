@@ -1,0 +1,1164 @@
+#!/usr/bin/env python3
+"""Durable private store for Market Brief run archives (MI-CONVERGENCE-03 WP1, decision D3; hardened in
+MI-ARCHIVE-PRODUCTION-01). Standard library only.
+
+A store is a directory, and the same directory committed to a private git repository (the Lab's commit-data-to-git
+pattern). Layout:
+
+    ARCHIVE-STORE.json              {"format": "mb-archive-store/1"}
+    objects/<sha[:2]>/<sha256>      content-addressed bytes; the file name is the sha256 of its content
+    manifests/<batch>.jsonl         one row per logical file: path, kind, session, checkpoint, run_id, brief_run,
+                                    size, sha256, origin (+ github_digest, artifact_id, created_at when known)
+
+Batches only ever add files, so concurrent pushes never edit the same file and a rebase never conflicts. A logical
+path recorded twice must name the same bytes, or `verify` fails.
+
+    archive_store.py ingest-artifacts --store S --batch B --origin O [--source-manifest M.jsonl ...] ZIP_OR_DIR ...
+    archive_store.py ingest-run --store S --batch B --runs runs [--bundle runs/continuity/bundle.json]
+                                [--github-run-id ID] [--github-run-attempt N] [--require-eligible]
+    archive_store.py verify --store S
+    archive_store.py restore --store S --out DIR [--prefix P]
+    archive_store.py status --store S [--recent N]
+    archive_store.py push --store S --remote URL --workdir DIR [--message M] [--token-env NAME] [--git-timeout N]
+    archive_store.py archive-run --runs runs --scratch DIR [--bundle F] [--source-repository OWNER/NAME]
+                                 [--remote URL]            (the workflow step; reads MB_ARCHIVE_REPO/_TOKEN)
+
+`push` makes a shallow, blob-less, sparse clone of the remote (only the manifests are checked out, so its cost does
+not grow with the archive; an empty remote is initialised), adds the store's objects and manifests the remote lacks,
+verifies, commits and pushes; a rejected push is rebased onto the new tip and retried, never forced, and a commit that
+would delete or rewrite an archived file is refused. A token is never placed in a URL, in argv or in any git config
+file: it reaches git only as an environment-supplied `http.<origin>.extraheader`, and the clone is removed afterwards.
+"""
+
+import argparse
+import base64
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import zipfile
+from pathlib import Path
+
+FORMAT = "mb-archive-store/1"
+ARTIFACT = re.compile(r"^(?P<created>\d{4}-\d{2}-\d{2})_(?P<name>market-brief-[A-Za-z0-9_.-]+?)_(?P<id>\d+)\.zip$")
+CHECKPOINT = r"(?P<checkpoint>PREMARKET|OPEN_1M|OPEN_30M|HOURLY_\d{4}|CLOSE_1M|CURRENT)"
+KINDS = (
+    ("run", re.compile(rf"^market-brief-run-{CHECKPOINT}-(?P<run>\d+)$")),
+    ("receipt", re.compile(rf"^market-brief-receipt-(?P<session>\d{{4}}-\d{{2}}-\d{{2}})-{CHECKPOINT}-(?P<run>\d+)$")),
+    ("attempt", re.compile(rf"^market-brief-attempt-(?P<session>\d{{4}}-\d{{2}}-\d{{2}})-{CHECKPOINT}$")),
+    ("continuity", re.compile(r"^market-brief-continuity$")),
+)
+GIT_ENV = dict(GIT_TERMINAL_PROMPT="0", GIT_AUTHOR_NAME="market-brief-archive",
+               GIT_AUTHOR_EMAIL="archive@invalid", GIT_COMMITTER_NAME="market-brief-archive",
+               GIT_COMMITTER_EMAIL="archive@invalid")
+# The only variables of this process a git or gh child may inherit: never the job's other secrets.
+PASS_ENV = ("PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR", "GIT_SSL_CAINFO",
+            "SSH_AUTH_SOCK", "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy")
+GH_ENV = ("GH_TOKEN", "GITHUB_TOKEN", "GH_HOST", "GH_CONFIG_DIR")
+REPOSITORY = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+# What the scheduled push sweeps from earlier runs: accounting written after (receipt) or apart from (attempt) the push.
+SWEEP_KINDS = ("receipt", "attempt")
+# MI-CONVERGENCE-05 WP1: one artifact whose CONTENT the sweep cannot take (a digest that does not match, bytes that are
+# not a zip) is given up after this many failed attempts, across pushes. A failed DOWNLOAD is never an attempt: it says
+# nothing about the artifact (an outage of the zip endpoint fails every artifact at once and pushes run at every
+# checkpoint), so it writes no row, is retried on every push, and the push reports it unresolved (`sweep_incomplete`)
+# for as long as it fails. The attempts and the give-up are
+# recorded in the archive itself (append-only manifest rows), so the count survives the scratch store each push
+# starts from, and every later push reports the artifact as quarantined instead of failing on it again.
+QUARANTINE_AFTER = 3
+ATTEMPT_KIND, QUARANTINE_KIND = "sweep-attempt", "sweep-quarantine"
+# MI-ULTRAREVIEW-02-R1: no unresolved artifact leaves reconciliation by aging out of the listing. One the sweep leaves
+# unresolved is recorded pending in the archive (a `sweep-pending` row) and fetched by its id on every later push until
+# it is archived or quarantined. New artifacts are found by listing back to the archive's coverage watermark (a
+# `sweep-coverage` row), at most MAX_LISTING_PAGES pages inside the sweep's time budget; only a listing that did not
+# move while it was read advances it, and one cut short is a reported coverage gap. A wanted artifact the sweep owed
+# that expired before it was archived can never be archived: it is quarantined (recorded and named), not dropped.
+COVERAGE_KIND, PENDING_KIND = "sweep-coverage", "sweep-pending"
+EXPIRED_REASON = "expired_before_archive"
+MAX_LISTING_PAGES = 50
+SWEEP_RESULT_SCHEMA = "mb-archive-push-result/1"
+SWEEP_RESULT_FILE = "archive-push-result.json"
+PAGE_OUTCOMES = {"published", "published_degraded", "published_data_only"}
+# Seconds one git command may take. The workflow step's own 3-minute timeout is the outer bound; a laptop seed of the
+# whole store raises it with `push --git-timeout`.
+TIMEOUTS = dict(git=90)
+
+
+def sha256_bytes(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def dumps(row):
+    return json.dumps(row, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+# --- store ---------------------------------------------------------------------------------------
+
+def init(store):
+    store = Path(store)
+    marker = store / "ARCHIVE-STORE.json"
+    if marker.exists():
+        if json.loads(marker.read_text()).get("format") != FORMAT:
+            raise SystemExit(f"{marker}: not an {FORMAT} store")
+    else:
+        (store / "objects").mkdir(parents=True, exist_ok=True)
+        (store / "manifests").mkdir(parents=True, exist_ok=True)
+        marker.write_text(dumps({"format": FORMAT}) + "\n")
+    return store
+
+
+def object_path(store, digest):
+    return Path(store) / "objects" / digest[:2] / digest
+
+
+def rows(store):
+    out = []
+    for shard in sorted((Path(store) / "manifests").glob("*.jsonl")):
+        for number, line in enumerate(shard.read_text().splitlines(), 1):
+            if line.strip():
+                out.append((shard.name, number, json.loads(line)))
+    return out
+
+
+def put(store, data):
+    """Write bytes as an object (idempotent); return its sha256."""
+    digest = sha256_bytes(data)
+    target = object_path(store, digest)
+    if target.exists():
+        if sha256_file(target) != digest:
+            raise SystemExit(f"object {digest} exists with other bytes: store is damaged, run verify")
+        return digest
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(f".{digest}.{os.getpid()}.tmp")
+    temporary.write_bytes(data)
+    temporary.replace(target)
+    return digest
+
+
+def add_rows(store, batch, new):
+    """Append rows not already recorded (same path and sha256) to manifests/<batch>.jsonl."""
+    known = {(r["path"], r["sha256"]) for _, _, r in rows(store)}
+    fresh = [r for r in new if (r["path"], r["sha256"]) not in known]
+    if fresh:
+        shard = Path(store) / "manifests" / f"{batch}.jsonl"
+        with open(shard, "a", encoding="utf-8") as handle:
+            for row in fresh:
+                handle.write(dumps(row) + "\n")
+    return len(fresh)
+
+
+# --- classification --------------------------------------------------------------------------------
+
+def _zip_json(data, suffix):
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        for name in archive.namelist():
+            if name.endswith(suffix):
+                return name, json.loads(archive.read(name))
+    return None, None
+
+
+def classify(filename, data):
+    """Row fields of one GitHub artifact zip from its file name, refined from its own contents."""
+    match = ARTIFACT.match(filename)
+    if not match:
+        return dict(kind="other", session=None, checkpoint=None, run_id=None, brief_run=None,
+                    artifact_id=None, created=None)
+    name = match["name"]
+    row = dict(kind="other", session=None, checkpoint=None, run_id=None, brief_run=None,
+               artifact_id=match["id"], created=match["created"], artifact=name)
+    for kind, pattern in KINDS:
+        m = pattern.match(name)
+        if m:
+            fields = m.groupdict()
+            row.update(kind=kind, session=fields.get("session"), checkpoint=fields.get("checkpoint"),
+                       run_id=fields.get("run"))
+            break
+    try:
+        if row["kind"] == "run":
+            member, meta = _zip_json(data, "/metadata.json")
+            if meta:
+                row["brief_run"] = meta.get("run_id")
+                row["checkpoint"] = meta.get("checkpoint") or row["checkpoint"]
+            _, packet = _zip_json(data, "/evidence.json")
+            if packet:
+                row["session"] = packet["run"]["session"]["date"]
+            elif member:
+                row["session"] = member.split("/")[0]
+        elif row["kind"] == "continuity":
+            _, bundle = _zip_json(data, "bundle.json")
+            origin = ((bundle or {}).get("latest") or {}).get("origin") or {}
+            row.update(session=origin.get("session_date"), checkpoint=origin.get("checkpoint"),
+                       brief_run=(bundle or {}).get("updated_by_run"))
+        elif row["kind"] == "attempt":
+            _, record = _zip_json(data, ".json")
+            row["brief_run"] = (record or {}).get("run_id")
+    except (zipfile.BadZipFile, ValueError, KeyError, TypeError):
+        row["note"] = "contents unreadable; classified by name only"
+    return row
+
+
+def source_digests(paths):
+    """file name -> {github_digest, run_id} from preservation manifests (PRESERVE or fetch.sh MANIFEST.jsonl)."""
+    found = {}
+    for path in paths or ():
+        for line in Path(path).read_text().splitlines():
+            if not line.strip():
+                continue
+            entry = json.loads(line)
+            name = Path(entry.get("file") or entry.get("path") or "").name
+            if not name:
+                continue
+            digest = entry.get("digest") or entry.get("upstream_digest") or ""
+            if not digest and entry.get("digest_match") is True and entry.get("sha256"):
+                digest = entry["sha256"]
+            found[name] = dict(github_digest=digest.removeprefix("sha256:") or None, run_id=entry.get("run_id"))
+    return found
+
+
+def ingest_artifacts(store, batch, origin, sources, manifests=()):
+    store = init(store)
+    known = source_digests(manifests)
+    files = []
+    for source in sources:
+        source = Path(source)
+        files += sorted(source.glob("*.zip")) if source.is_dir() else [source]
+    new, mismatches = [], []
+    for path in files:
+        data = path.read_bytes()  # follows symlinks: the bytes, never the link, are preserved
+        digest = put(store, data)
+        row = classify(path.name, data)
+        hint = known.get(path.name, {})
+        if hint.get("run_id") and not row.get("run_id"):
+            row["run_id"] = str(hint["run_id"])
+        row.update(path=f"artifacts/{path.name}", size=len(data), sha256=digest, origin=origin,
+                   github_digest=hint.get("github_digest"))
+        if row["github_digest"] and row["github_digest"] != digest:
+            mismatches.append(path.name)
+        new.append(row)
+    added = add_rows(store, batch, new)
+    return dict(files=len(files), rows_added=added, digest_checked=sum(1 for r in new if r["github_digest"]),
+                digest_mismatches=mismatches)
+
+
+def eligible(metadata):
+    """The coverage rule: every production run that published a page or was accepted.
+
+    Production: mode LIVE, not an experiment, not a commissioning run. Published: the run wrote the reader page
+    (`published` is true), whatever the validator said of its synthesis, so a data-only page after a rejected or
+    failed synthesis (validation FAILED, publication DATA_ONLY) counts. Accepted: the run advanced continuity (a
+    close that records without a page). A rejected run that published nothing is not eligible; its receipt and
+    paid-attempt record are still kept (see `ingest_run` and `sweep_artifacts`)."""
+    if not isinstance(metadata, dict) or metadata.get("mode") != "LIVE":
+        return False
+    if metadata.get("experiment") or metadata.get("commissioning"):
+        return False
+    continuity = metadata.get("continuity")
+    return metadata.get("published") is True or (isinstance(continuity, dict) and continuity.get("advanced") is True)
+
+
+def ingest_run(store, batch, runs, bundle=None, github_run_id=None, github_run_attempt=None,
+               require_eligible=False):
+    """One CI run's `runs/` folder (what the 30-day artifact uploads, without runs/continuity) plus its bundle.
+
+    With `require_eligible`, a folder with no eligible run (see `eligible`) contributes only its paid-attempt records
+    (`runs/attempts/*.json`): money was spent whatever the validator then decided, so those are always kept. A re-run
+    of the same workflow run (attempt 2+) gets its own prefix, so a path is never recorded with two contents."""
+    store = init(store)
+    runs = Path(runs)
+    folders = sorted({p.parent for p in runs.glob("*/*/metadata.json")})
+    metas = []
+    for folder in folders:
+        try:
+            metas.append((folder, json.loads((folder / "metadata.json").read_text())))
+        except (OSError, ValueError):
+            continue  # an unreadable metadata file proves nothing: that folder is not eligible
+    is_eligible = any(eligible(m) for _, m in metas)
+    meta = metas[-1][1] if metas else {}
+    session = metas[-1][0].parent.name if metas else None
+    checkpoint, brief_run = meta.get("checkpoint"), meta.get("run_id")
+    run_key = str(github_run_id or brief_run or "unknown")
+    if github_run_attempt and str(github_run_attempt) != "1":
+        run_key += f".{github_run_attempt}"
+    prefix = f"runs/{session or 'unknown'}/{checkpoint or 'unknown'}/{run_key}"
+    new = []
+    for path in sorted(p for p in runs.rglob("*") if p.is_file()):
+        relative = path.relative_to(runs)
+        if relative.parts[0] == "continuity" or path.is_symlink():
+            continue
+        attempt = relative.parts[0] == "attempts"
+        if require_eligible and not is_eligible and not attempt:
+            continue
+        data = path.read_bytes()
+        new.append(dict(path=f"{prefix}/runs/{relative.as_posix()}", kind="attempt-record" if attempt else "run-file",
+                        session=session, checkpoint=checkpoint, run_id=github_run_id, brief_run=brief_run,
+                        size=len(data), sha256=put(store, data), origin="workflow"))
+    if bundle and Path(bundle).is_file() and not Path(bundle).is_symlink() and (is_eligible or not require_eligible):
+        data = Path(bundle).read_bytes()
+        new.append(dict(path=f"{prefix}/continuity/bundle.json", kind="continuity-bundle", session=session,
+                        checkpoint=checkpoint, run_id=github_run_id, brief_run=brief_run, size=len(data),
+                        sha256=put(store, data), origin="workflow"))
+    return dict(files=len(new), rows_added=add_rows(store, batch, new), prefix=prefix, eligible=is_eligible)
+
+
+# --- sweep of earlier runs' accounting artifacts -----------------------------------------------------
+
+def child_env(*extra):
+    return {key: os.environ[key] for key in (*PASS_ENV, *extra) if key in os.environ}
+
+
+def gh_api(args, binary=False, timeout=60):
+    """`gh api` with only the read token in its environment. Every failure is a SystemExit without the response."""
+    try:
+        result = subprocess.run(["gh", "api", *args], capture_output=True, check=False, timeout=timeout,
+                                env=child_env(*GH_ENV))
+    except (OSError, subprocess.TimeoutExpired):
+        raise SystemExit("GitHub API request failed or timed out") from None
+    if result.returncode != 0:
+        raise SystemExit("GitHub API request failed")
+    if binary:
+        return result.stdout
+    try:
+        return json.loads(result.stdout)
+    except ValueError:
+        raise SystemExit("GitHub API response malformed") from None
+
+
+def artifact_kind(name):
+    for kind, pattern in KINDS:
+        if pattern.match(name):
+            return kind
+    return "other"
+
+
+def sweep_note(store, batch, entry, filename, reason, expected, observed, attempts, threshold):
+    """Manifest rows recording one failed attempt on one artifact, and the quarantine once `attempts` reaches
+    `threshold`. Both are small JSON objects of their own, so a store without them is unchanged and restore, verify
+    and status read them like any other row. The attempt's path carries the batch, so concurrent pushes never record
+    one path with two contents; the quarantine's content is the same whichever push writes it."""
+    identity = str(entry["id"])
+    base = dict(session=None, checkpoint=None, run_id=None, brief_run=None, swept_artifact=identity,
+                origin="workflow-sweep")
+    note = dict(schema="mb-sweep-attempt/1", artifact_id=identity, artifact=str(entry.get("name")), file=filename,
+                reason=reason, attempt=attempts, github_digest=expected, observed_sha256=observed, batch=batch)
+    data = (dumps(note) + "\n").encode()
+    out = [dict(base, path=f"sweep/{identity}/attempt-{attempts}-{batch}.json", kind=ATTEMPT_KIND, size=len(data),
+                sha256=put(store, data), reason=reason)]
+    if attempts >= threshold:
+        record = dict(schema="mb-sweep-quarantine/1", artifact_id=identity, artifact=str(entry.get("name")),
+                      file=filename, after_attempts=threshold)
+        data = (dumps(record) + "\n").encode()
+        out.append(dict(base, path=f"sweep/{identity}/QUARANTINED.json", kind=QUARANTINE_KIND, size=len(data),
+                        sha256=put(store, data)))
+    return out
+
+
+def sweep_history(rows_):
+    """`(attempts, quarantined)` from archive rows: content-failure attempts per artifact id, and the ids already given
+    up. An attempt row whose `reason` is `download_failed` (written by an earlier tree, before a failed download stopped
+    counting) is not evidence about the artifact and is ignored. Rows written before the reason was kept in the row
+    carry none and cannot be told apart without their blob, which a sparse clone does not hold; no archive holds such
+    rows (the push has never been enabled)."""
+    attempts, quarantined = {}, set()
+    for row in rows_:
+        identity = str(row.get("swept_artifact") or "")
+        if not identity:
+            continue
+        if row.get("kind") == ATTEMPT_KIND:
+            if row.get("reason") == "download_failed":
+                continue
+            attempts[identity] = attempts.get(identity, 0) + 1
+        elif row.get("kind") == QUARANTINE_KIND:
+            quarantined.add(identity)
+    return attempts, quarantined
+
+
+def _source_key(repository):
+    """The source repository as a path segment (`owner/name` -> `owner--name`)."""
+    return str(repository).replace("/", "--")
+
+
+def sweep_watermark(rows_, repository=None):
+    """`(watermark, floor)` from the archive's own rows for one source repository (MI-ULTRAREVIEW-02-R1), or
+    `(None, None)` before its first coverage row. Every wanted artifact with an id from `floor` up to `watermark` was
+    seen by a push that archived it, quarantined it or recorded it pending (`sweep_pending`); `floor` is the oldest
+    artifact the first (baseline) push listed, and anything older predates the archive. Concurrent pushes each record
+    their own; the highest watermark stands, since none records one past what it listed whole. Rows of another source
+    repository (a drill pointed at the real archive) are never read."""
+    marks, floors = [], []
+    for row in rows_:
+        if row.get("kind") != COVERAGE_KIND or (repository is not None and row.get("source") != repository):
+            continue
+        mark, floor = row.get("covered_through"), row.get("baseline_from")
+        if type(mark) is int and mark >= 0:
+            marks.append(mark)
+        if type(floor) is int and floor >= 0:
+            floors.append(floor)
+    return (max(marks) if marks else None), (min(floors) if floors else None)
+
+
+def sweep_pending(rows_, repository=None):
+    """`{artifact id: file name}` of the wanted artifacts an earlier push saw and left unresolved (a failed download, a
+    content failure not yet quarantined, a deferral). A pending artifact is fetched by its id on every later push until
+    it is archived or quarantined, so its place in the listing never matters."""
+    pending = {}
+    for row in rows_:
+        if row.get("kind") == PENDING_KIND and (repository is None or row.get("source") == repository):
+            identity, filename = str(row.get("swept_artifact") or ""), row.get("file")
+            if identity.isdigit() and isinstance(filename, str) and ARTIFACT.match(filename):
+                pending[identity] = filename
+    return pending
+
+
+def _bookkeeping(store, path, record, **row):
+    """One small JSON object of the sweep's own, and its manifest row. Every caller's content is a function of the
+    path alone, so concurrent pushes never record one path with two contents."""
+    data = (dumps(record) + "\n").encode()
+    return dict(dict(session=None, checkpoint=None, run_id=None, brief_run=None, origin="workflow-sweep"), path=path,
+                size=len(data), sha256=put(store, data), **row)
+
+
+def expired_note(store, repository, entry, filename):
+    """The quarantine of a wanted artifact that expired before the archive held it: it can never be downloaded."""
+    identity = str(entry["id"])
+    record = dict(schema="mb-sweep-quarantine/1", source=repository, artifact_id=identity,
+                  artifact=str(entry.get("name")), file=filename, reason=EXPIRED_REASON)
+    return _bookkeeping(store, f"sweep/{identity}/EXPIRED.json", record, kind=QUARANTINE_KIND, swept_artifact=identity,
+                        source=repository, file=filename, reason=EXPIRED_REASON)
+
+
+def pending_note(store, repository, entry, filename):
+    identity = str(entry["id"])
+    record = dict(schema="mb-sweep-pending/1", source=repository, artifact_id=identity,
+                  artifact=str(entry.get("name")), file=filename)
+    return _bookkeeping(store, f"sweep/{identity}/PENDING.json", record, kind=PENDING_KIND, swept_artifact=identity,
+                        source=repository, file=filename)
+
+
+def coverage_note(store, repository, batch, covered, baseline_from=None):
+    """The coverage row of one push (`sweep_watermark`). The path names the source, the watermark and the batch."""
+    record = dict(schema="mb-sweep-coverage/1", source=repository, covered_through=covered, batch=batch,
+                  **({} if baseline_from is None else dict(baseline_from=baseline_from)))
+    return _bookkeeping(store, f"sweep/coverage/{_source_key(repository)}/{covered}-{batch}.json", record,
+                        kind=COVERAGE_KIND, source=repository, covered_through=covered,
+                        **({} if baseline_from is None else dict(baseline_from=baseline_from)))
+
+
+def _filename(entry):
+    return f"{str(entry.get('created_at') or '')[:10]}_{entry.get('name')}_{entry.get('id')}.zip"
+
+
+def sweep_artifacts(store, batch, repository, known_ids=(), gh_json=None, gh_bytes=None, kinds=SWEEP_KINDS,
+                    branch="main", max_pages=3, limit=50, budget=75.0, max_bytes=5_000_000, clock=time.monotonic,
+                    history=None, threshold=QUARANTINE_AFTER, max_listing_pages=None):
+    """Add the receipt and paid-attempt artifacts of earlier runs that the archive does not hold yet.
+
+    The receipt is written after the push step and the attempt record is uploaded after it (both pinned last in the
+    workflow), so a run cannot push its own; the next run's push sweeps them. Reads the source repository's artifact
+    list (read-only), keeps unexpired artifacts of the wanted kinds from this repository's own `branch` runs whose
+    artifact id is not in `known_ids`, downloads at most `limit` of them oldest first inside `budget` seconds, and
+    checks each sha256 against the digest GitHub reports before storing it under the same
+    `artifacts/<created>_<name>_<id>.zip` path the laptop capture uses. Anything left over is `deferred` to the next
+    run; a digest mismatch or a failed download is reported and nothing of that artifact is stored.
+
+    `history` is the archive's own earlier rows (`sweep_history`). An artifact whose content has failed `threshold`
+    times (a digest mismatch, bytes that are not a zip; never a failed download, which is retried on every push and
+    counts as `unresolved`) is quarantined: this push records the attempt and the give-up in the archive and no later
+    push tries it again, so it is `quarantined` (named), not a failure of the push (`unresolved` counts only failures
+    still being retried).
+    An artifact GitHub lists with no digest is accepted but marked `digest_status` `unverified_none_listed` in its
+    row and counted and named under `unverified`; a digest GitHub lists is always checked.
+
+    Completeness (MI-ULTRAREVIEW-02-R1). An artifact this push leaves unresolved (a failed download, a content failure
+    not yet quarantined, a deferral) is recorded pending in the archive, and every later push fetches it by its id
+    until it is archived or quarantined: it never depends on the listing again. New artifacts are found by listing:
+    at least the newest `max_pages` pages, then on until a whole page lies at or below the archive's coverage
+    watermark or the listing ends, within `max_listing_pages` pages and `budget`. Only a listing that is whole (its
+    `total_count` the same on every page, so nothing moved under it) records a new watermark. A listing cut short by
+    the page cap or the budget is a `coverage_gap`: unresolved, and no watermark is recorded. The first push records
+    the baseline: its listing's newest `max_pages` pages, the oldest id it saw (`baseline_from`) marking where the
+    archive's own reconciliation begins. A wanted artifact that expired before the archive held it is quarantined with
+    the reason `expired_before_archive` when it was pending or is not older than the baseline; older ones predate the
+    archive and are not the sweep's to report."""
+    gh_json = gh_json or gh_api
+    gh_bytes = gh_bytes or (lambda request: gh_api(request, binary=True))
+    if not REPOSITORY.match(repository or ""):
+        raise SystemExit("sweep: source repository must be OWNER/NAME")
+    store = init(store)
+    started = clock()
+    max_listing_pages = MAX_LISTING_PAGES if max_listing_pages is None else max_listing_pages
+    known = {str(i) for i in known_ids} | {str(r.get("artifact_id")) for _, _, r in rows(store)}
+    history = history if history is not None else [row for _, _, row in rows(store)]
+    prior, given_up = sweep_history(history)
+    watermark, floor = sweep_watermark(history, repository)
+    pending = sweep_pending(history, repository)
+    outstanding = {identity: name for identity, name in pending.items()
+                   if identity not in known and identity not in given_up}
+    baseline = watermark is None
+
+    def wanted(entry):
+        run = entry.get("workflow_run")
+        identity, name = str(entry.get("id")), str(entry.get("name") or "")
+        size = entry.get("size_in_bytes")
+        return (artifact_kind(name) in kinds and identity.isdigit() and identity not in known
+                and isinstance(run, dict) and run.get("head_branch") == branch
+                # A fork's pull-request run can upload an artifact of any name from a branch it called main.
+                and type(run.get("repository_id")) is int and run.get("repository_id") == run.get("head_repository_id")
+                and ARTIFACT.match(_filename(entry)) is not None and type(size) is int and size <= max_bytes)
+
+    def lost(identity):
+        """An expired wanted artifact is the sweep's to report when it was owed (pending) or is not older than the
+        archive's baseline; one older than the baseline predates the archive."""
+        return identity in outstanding or (floor is not None and int(identity) >= floor)
+
+    listed, candidates, skipped, expired, seen, totals = 0, [], [], [], set(), set()
+    newest = oldest = None
+    page, reached, complete, out_of_time = 0, False, False, False
+    while page < (max_pages if baseline else max_listing_pages) and (page < max_pages or not reached):
+        if page and clock() - started > budget:
+            out_of_time = True
+            break
+        page += 1
+        listing = gh_json([f"repos/{repository}/actions/artifacts?per_page=100&page={page}"])
+        if not isinstance(listing, dict) or not isinstance(listing.get("artifacts"), list):
+            raise SystemExit("sweep: artifact listing malformed")
+        totals.add(listing.get("total_count") if type(listing.get("total_count")) is int else None)
+        listed += len(listing["artifacts"])
+        ids = [entry["id"] for entry in listing["artifacts"]
+               if isinstance(entry, dict) and type(entry.get("id")) is int and entry["id"] >= 0]
+        if ids:
+            newest = max(ids) if newest is None else max(newest, max(ids))
+            oldest = min(ids) if oldest is None else min(oldest, min(ids))
+            # Reached once a whole page lies at or below the watermark: an old id out of order cannot end it early.
+            reached = reached or (watermark is not None and max(ids) <= watermark)
+        for entry in listing["artifacts"]:
+            if not isinstance(entry, dict) or str(entry.get("id")) in seen or not wanted(entry):
+                continue
+            identity = str(entry["id"])
+            seen.add(identity)
+            if entry.get("expired"):
+                # Never downloadable again: recorded and named when the sweep owed it, never dropped unseen.
+                if identity not in given_up and lost(identity):
+                    expired.append((entry, _filename(entry)))
+                continue
+            if identity in given_up:
+                skipped.append(_filename(entry))
+                continue
+            candidates.append(entry)
+        if len(listing["artifacts"]) < 100:
+            complete = True
+            break
+    whole = len(totals) == 1 and None not in totals
+    gap = not baseline and not (reached or complete)
+    # Pending artifacts the listing did not show: fetched by id, oldest first, inside the same limit and budget.
+    fetch_failed, unfetched = [], 0
+    for identity in sorted((i for i in outstanding if i not in seen), key=int):
+        if len(candidates) >= limit or clock() - started > budget:
+            unfetched += 1
+            continue
+        try:
+            entry = gh_json([f"repos/{repository}/actions/artifacts/{identity}"])
+        except SystemExit:
+            entry = None
+        if not isinstance(entry, dict) or str(entry.get("id")) != identity:
+            fetch_failed.append(outstanding[identity])
+            continue
+        seen.add(identity)
+        if entry.get("expired"):
+            expired.append((entry, _filename(entry)))
+        elif wanted(entry):
+            candidates.append(entry)
+        else:
+            fetch_failed.append(outstanding[identity])
+    candidates.sort(key=lambda entry: int(entry["id"]))
+    new, failed, mismatches, errors, taken, unverified = [], [], [], 0, 0, []
+    for entry in candidates[:limit]:
+        if clock() - started > budget:
+            break
+        taken += 1
+        filename = _filename(entry)
+        expected = str(entry.get("digest") or "").removeprefix("sha256:") or None
+        try:
+            data = gh_bytes([f"repos/{repository}/actions/artifacts/{entry['id']}/zip"])
+        except SystemExit:
+            errors += 1
+            failed.append((entry, filename, "download_failed", expected, None))
+            continue
+        digest = sha256_bytes(data)
+        if expected and expected != digest:
+            mismatches.append(filename)
+            failed.append((entry, filename, "digest_mismatch", expected, digest))
+            continue
+        if len(data) > max_bytes or not zipfile.is_zipfile(io.BytesIO(data)):
+            errors += 1
+            failed.append((entry, filename, "not_a_zip", expected, digest))
+            continue
+        row = classify(filename, data)
+        if not row.get("run_id") and entry["workflow_run"].get("id") is not None:
+            row["run_id"] = str(entry["workflow_run"]["id"])
+        row.update(path=f"artifacts/{filename}", size=len(data), sha256=put(store, data), origin="workflow-sweep",
+                   github_digest=expected, digest_status="verified" if expected else "unverified_none_listed")
+        if not expected:
+            unverified.append(filename)
+        new.append(row)
+    notes, newly = [], []
+    for entry, filename, reason, expected, observed in failed:
+        if reason == "download_failed":
+            continue  # not evidence about the artifact: no attempt, no count, retried next push, reported unresolved
+        attempts = prior.get(str(entry["id"]), 0) + 1
+        notes += sweep_note(store, batch, entry, filename, reason, expected, observed, attempts, threshold)
+        if attempts >= threshold:
+            newly.append(filename)
+    lost_names = []
+    for entry, filename in expired:
+        notes.append(expired_note(store, repository, entry, filename))
+        newly.append(filename)
+        lost_names.append(filename)
+    # Whatever this push leaves unresolved is recorded pending (once), so no later listing has to find it again.
+    left = [entry for entry, filename, *_ in failed if filename not in newly] + candidates[taken:]
+    notes += [pending_note(store, repository, entry, _filename(entry)) for entry in left
+              if str(entry["id"]) not in pending]
+    covered = None
+    if whole and not gap and not out_of_time and newest is not None and (watermark is None or newest > watermark):
+        covered = newest
+        notes.append(coverage_note(store, repository, batch, covered, oldest if baseline else None))
+    ingested = add_rows(store, batch, new)
+    add_rows(store, batch, notes)
+    quarantined = sorted(set(skipped) | set(newly))
+    unresolved = len([f for f in failed if f[1] not in newly]) + len(fetch_failed) + (1 if gap or out_of_time else 0)
+    return dict(listed=listed, candidates=len(candidates), ingested=ingested,
+                deferred=len(candidates) - taken + unfetched, digest_mismatches=mismatches, download_errors=errors,
+                unresolved=unresolved, quarantined=quarantined, newly_quarantined=sorted(newly),
+                unverified=unverified, pages=page, watermark=watermark,
+                covered_through=covered if covered is not None else watermark, coverage_gap=gap or out_of_time,
+                listing_whole=whole, pending=len(left) + unfetched + len(fetch_failed), expired=sorted(lost_names),
+                pending_unreachable=sorted(fetch_failed))
+
+
+# --- verify / restore -----------------------------------------------------------------------------
+
+def verify(store, present=None):
+    """Every object's name is its sha256; every manifest row names an existing object of that size; a path is never
+    recorded with two different contents. Returns a report; `ok` is False on any problem.
+
+    `present` (a sparse clone during `push` only) names objects the remote tree already holds whose bytes are not
+    checked out: a row may reference one, and it is counted as `objects_not_reread`, never as verified bytes. A full
+    clone verified without `present` is the complete check."""
+    store = Path(store)
+    present = set(present or ())
+    problems = []
+    marker = store / "ARCHIVE-STORE.json"
+    if not marker.is_file() or json.loads(marker.read_text()).get("format") != FORMAT:
+        problems.append("missing or wrong ARCHIVE-STORE.json")
+    objects = {}
+    for path in sorted((store / "objects").glob("*/*")):
+        if path.name.startswith("."):
+            problems.append(f"stray temporary file {path.relative_to(store)}")
+            continue
+        actual = sha256_file(path)
+        objects[path.name] = path.stat().st_size
+        if actual != path.name or path.parent.name != path.name[:2]:
+            problems.append(f"object {path.relative_to(store)} has sha256 {actual}")
+    paths, referenced, count = {}, set(), 0
+    for shard, number, row in rows(store):
+        count += 1
+        digest, logical = row.get("sha256"), row.get("path")
+        where = f"{shard}:{number}"
+        if not digest or not logical:
+            problems.append(f"{where} row lacks path or sha256")
+            continue
+        referenced.add(digest)
+        if digest not in objects:
+            if digest not in present:
+                problems.append(f"{where} {logical}: object {digest} missing")
+        elif row.get("size") is not None and objects[digest] != row["size"]:
+            problems.append(f"{where} {logical}: size {objects[digest]} != manifest {row['size']}")
+        if paths.setdefault(logical, digest) != digest:
+            problems.append(f"{where} {logical}: recorded with two different contents")
+    unreferenced = sorted(set(objects) - referenced)
+    report = dict(ok=not problems, objects=len(objects), rows=count, paths=len(paths),
+                  unreferenced_objects=len(unreferenced), problems=problems)
+    if present:
+        report["objects_not_reread"] = len((referenced & present) - set(objects))
+    return report
+
+
+def restore(store, out, prefix=""):
+    """Materialise every logical path (under `prefix`) from its object into an empty `out`, re-checking each sha256."""
+    out = Path(out)
+    if out.exists() and any(out.iterdir()):
+        raise SystemExit(f"{out} is not empty")
+    restored, problems = 0, []
+    seen = {}
+    for _, _, row in rows(store):
+        if not row["path"].startswith(prefix) or seen.get(row["path"]) == row["sha256"]:
+            continue
+        seen[row["path"]] = row["sha256"]
+        source = object_path(store, row["sha256"])
+        target = (out / row["path"]).resolve()
+        if out.resolve() not in target.parents:
+            problems.append(f"{row['path']}: escapes the restore directory")
+            continue
+        try:
+            data = source.read_bytes()
+        except OSError:
+            problems.append(f"{row['path']}: object missing")
+            continue
+        if sha256_bytes(data) != row["sha256"]:
+            problems.append(f"{row['path']}: object bytes do not match the manifest sha256")
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        restored += 1
+    return dict(ok=not problems, restored=restored, problems=problems)
+
+
+# --- status: the operator's cheap check ---------------------------------------------------------------
+
+def _number(value):
+    text = str(value or "").split(".")[0]
+    return int(text) if text.isdigit() else -1
+
+
+def status(store, recent=60):
+    """`last archived run` against `last published run`, from the store's manifests and its own receipts.
+
+    A workflow run is archived when the store holds its run folder (`run-file` rows) or its run artifact (`run`
+    rows). Each of the newest `recent` archived receipts that claims a published page or an advanced continuity names
+    a run that must be archived; any that is not is listed, and `ok` is False. The newest run's own receipt arrives
+    with the next run's push, so compare `last_archived_run` with GitHub's newest successful run for the last hour."""
+    store = Path(store)
+    kinds, archived, receipts = {}, {}, {}
+    for _, _, row in rows(store):
+        kinds[row.get("kind")] = kinds.get(row.get("kind"), 0) + 1
+        run = str(row.get("run_id") or "")
+        if row.get("kind") in ("run", "run-file") and _number(run) >= 0:
+            archived.setdefault(run.split(".")[0], dict(run_id=run.split(".")[0], session=row.get("session"),
+                                                        checkpoint=row.get("checkpoint")))
+        elif row.get("kind") == "receipt" and _number(run) >= 0:
+            receipts[run] = row
+    newest = sorted(receipts, key=_number)[-recent:] if recent else sorted(receipts, key=_number)
+    unreadable, published, missing = 0, [], []
+    for run in newest:
+        row = receipts[run]
+        try:
+            _, receipt = _zip_json(object_path(store, row["sha256"]).read_bytes(), ".json")
+        except (OSError, zipfile.BadZipFile, ValueError):
+            receipt = None
+        if not isinstance(receipt, dict):
+            unreadable += 1
+            continue
+        entry = dict(run_id=run, session=receipt.get("session_date") or row.get("session"),
+                     checkpoint=receipt.get("checkpoint") or row.get("checkpoint"), outcome=receipt.get("outcome"))
+        if receipt.get("published") is True or receipt.get("outcome") in PAGE_OUTCOMES:
+            published.append(entry)
+        elif receipt.get("continuity") != "advanced":
+            continue
+        if run not in archived:
+            missing.append(entry)
+    last = max(archived, key=_number) if archived else None
+    return dict(ok=not missing, kinds=dict(sorted(kinds.items(), key=str)), archived_runs=len(archived),
+                last_archived_run=archived.get(last), last_archived_receipt=(
+                    dict(run_id=newest[-1], session=receipts[newest[-1]].get("session"),
+                         checkpoint=receipts[newest[-1]].get("checkpoint")) if newest else None),
+                last_published_run=published[-1] if published else None, receipts_checked=len(newest),
+                receipts_unreadable=unreadable, published_or_accepted_without_run=missing)
+
+
+# --- push ------------------------------------------------------------------------------------------
+
+def remote_origin(remote):
+    """scheme://host[:port] of an http(s) remote, or None for a local path. A URL carrying credentials is refused."""
+    parts = urllib.parse.urlsplit(str(remote))
+    if parts.scheme not in ("http", "https"):
+        return None
+    if "@" in parts.netloc or parts.username or parts.password:
+        raise SystemExit("refusing to push: the remote URL must not carry credentials")
+    return f"{parts.scheme}://{parts.netloc}"
+
+
+def git_env(remote=None, token=None):
+    """The whole environment of every git child. System and user git configuration are switched off, no credential
+    helper or prompt can run, and the token (when there is one) exists only here, as an http.<origin>.extraheader
+    supplied through GIT_CONFIG_COUNT/KEY/VALUE: never in argv, in a URL or in a config file."""
+    env = dict(child_env(), **GIT_ENV, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+    settings = [("credential.helper", ""), ("core.askPass", ""), ("gc.auto", "0"), ("maintenance.auto", "false")]
+    origin = remote_origin(remote) if remote is not None else None
+    if token:
+        if origin is None:
+            raise SystemExit("refusing to push: a token is only sent to an http(s) remote")
+        host = urllib.parse.urlsplit(origin).hostname
+        if not origin.startswith("https://") and host not in ("127.0.0.1", "localhost", "::1"):
+            raise SystemExit("refusing to push: a token is only sent over https")
+        basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+        settings.append((f"http.{origin}/.extraheader", f"AUTHORIZATION: basic {basic}"))
+    env["GIT_CONFIG_COUNT"] = str(len(settings))
+    for index, (key, value) in enumerate(settings):
+        env[f"GIT_CONFIG_KEY_{index}"] = key
+        env[f"GIT_CONFIG_VALUE_{index}"] = value
+    return env
+
+
+def scrub(text, token=None):
+    """`text` without the token in either form git or this tool ever holds it."""
+    text = str(text)
+    if token:
+        for secret in (token, base64.b64encode(f"x-access-token:{token}".encode()).decode()):
+            text = text.replace(secret, "***")
+    return text
+
+
+def git(*args, cwd=None, check=True, env=None):
+    try:
+        result = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=TIMEOUTS["git"],
+                                env=env if env is not None else git_env())
+    except subprocess.TimeoutExpired:
+        raise SystemExit(f"git {args[0]} timed out") from None
+    if check and result.returncode != 0:
+        # git's own output is never echoed: it can name the remote.
+        raise SystemExit(f"git {args[0]} failed ({result.returncode})")
+    return result
+
+
+def tree_objects(clone, env=None):
+    """sha256 names of the objects the clone's HEAD tree holds (tree data only: no blob is fetched)."""
+    listing = git("ls-tree", "-r", "--name-only", "HEAD", "--", "objects", cwd=clone, env=env).stdout
+    return {line.rsplit("/", 1)[-1] for line in listing.splitlines() if line}
+
+
+def copy_new(store, clone, present=()):
+    """Copy objects and manifest shards the clone lacks. An existing manifest shard is extended by its new lines only;
+    an object the remote already holds (`present`, or a file in the clone) is never rewritten. Each copied object is
+    re-hashed where it lands."""
+    store, clone = Path(store), Path(clone)
+    init(clone)
+    copied = 0
+    for path in sorted((store / "objects").glob("*/*")):
+        target = clone / path.relative_to(store)
+        if path.name in present or target.exists():
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, target)
+        if sha256_file(target) != path.name:
+            raise SystemExit(f"refusing to push: object {path.name} does not match its name")
+        copied += 1
+    for shard in sorted((store / "manifests").glob("*.jsonl")):
+        target = clone / "manifests" / shard.name
+        have = set(target.read_text().splitlines()) if target.exists() else set()
+        lines = [line for line in shard.read_text().splitlines() if line and line not in have]
+        if lines:
+            with open(target, "a", encoding="utf-8") as handle:
+                handle.write("".join(line + "\n" for line in lines))
+    return copied
+
+
+def staged_is_append_only(clone, env=None):
+    """Whether the staged commit only adds files, or extends a manifest shard. Anything else is never pushed."""
+    listing = git("diff", "--cached", "--name-status", "--no-renames", cwd=clone, env=env).stdout
+    for line in listing.splitlines():
+        state, _, name = line.partition("\t")
+        if state != "A" and not (state == "M" and name.startswith("manifests/")):
+            return False
+    return True
+
+
+def push(store, remote, workdir, message, attempts=3, token=None, before_copy=None, backoff=5):
+    """Shallow, blob-less, sparse clone; add what the remote lacks; verify; commit; push (see the module docstring).
+
+    `before_copy(clone_rows)` runs after the clone with the remote's manifest rows, and may add to `store` (the
+    workflow's sweep). The local store is verified in full; the clone is verified with the remote's own objects taken
+    as present. The clone is removed whatever happens."""
+    workdir = Path(workdir).resolve()
+    env = git_env(remote, token)
+    if workdir.exists():
+        shutil.rmtree(workdir)
+    workdir.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        # cwd is outside every repository, so no other checkout's configuration (or credential) applies.
+        git("clone", "--quiet", "--depth=1", "--no-tags", "--filter=blob:none", "--sparse", str(remote),
+            str(workdir), cwd=workdir.parent, env=env)
+        empty = git("rev-parse", "--verify", "--quiet", "HEAD", cwd=workdir, check=False, env=env).returncode != 0
+        if empty:
+            git("symbolic-ref", "HEAD", "refs/heads/main", cwd=workdir, env=env)
+        else:
+            git("sparse-checkout", "set", "manifests", cwd=workdir, env=env)
+            if not (workdir / "ARCHIVE-STORE.json").is_file():
+                raise SystemExit("refusing to push: the remote is not an archive store")
+        if before_copy is not None:
+            before_copy([row for _, _, row in rows(workdir)])
+        local = verify(store)
+        if not local["ok"]:
+            raise SystemExit("refusing to push: " + "; ".join(local["problems"][:5]))
+        present = set() if empty else tree_objects(workdir, env)
+        copied = copy_new(store, workdir, present)
+        report = verify(workdir, present)
+        if not report["ok"]:
+            raise SystemExit("refusing to push: " + "; ".join(report["problems"][:5]))
+        # Only what is in the working tree: objects the remote holds are not checked out and are left alone.
+        git("add", "--sparse", "--", *[name for name in ("ARCHIVE-STORE.json", "manifests", "objects")
+                                       if (workdir / name).exists()], cwd=workdir, env=env)
+        if git("diff", "--cached", "--quiet", cwd=workdir, check=False, env=env).returncode == 0:
+            return dict(pushed=False, reason="nothing new", objects_copied=copied, verify=report)
+        if not staged_is_append_only(workdir, env):
+            raise SystemExit("refusing to push: the commit would delete or rewrite an archived file")
+        git("commit", "--quiet", "-m", message, cwd=workdir, env=env)
+        branch = git("rev-parse", "--abbrev-ref", "HEAD", cwd=workdir, env=env).stdout.strip()
+        for attempt in range(1, attempts + 1):
+            if git("push", "--quiet", "origin", f"HEAD:refs/heads/{branch}", cwd=workdir, check=False,
+                   env=env).returncode == 0:
+                head = git("rev-parse", "HEAD", cwd=workdir, env=env).stdout.strip()
+                return dict(pushed=True, commit=head, branch=branch, objects_copied=copied, verify=report,
+                            push_attempts=attempt)
+            if attempt < attempts:
+                # Another run pushed first. Batches only add files, so replaying this one commit on the new tip is
+                # conflict-free; never forced. A remote that still has no branch is simply tried again.
+                time.sleep(backoff * attempt)
+                if git("fetch", "--quiet", "--depth=1", "--no-tags", "origin",
+                       f"+refs/heads/{branch}:refs/remotes/origin/{branch}", cwd=workdir, check=False,
+                       env=env).returncode == 0:
+                    root = git("rev-parse", "--verify", "--quiet", "HEAD~1", cwd=workdir, check=False,
+                               env=env).returncode != 0
+                    git("rebase", "--quiet", "--onto", f"origin/{branch}", *(["--root"] if root else ["HEAD~1"]),
+                        cwd=workdir, env=env)
+                    report = verify(workdir, tree_objects(workdir, env))
+                    if not report["ok"]:
+                        raise SystemExit("refusing to push: " + "; ".join(report["problems"][:5]))
+        raise SystemExit("push refused after retries; the 30-day artifacts are unchanged")
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
+def repository_is_private(repository, token, timeout=20):
+    """Whether GitHub reports `repository` as private to this token. Anything else (public, not found, a redirect,
+    no answer) is False: evidence is never pushed to a repository that cannot be confirmed private."""
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            return None
+
+    request = urllib.request.Request(
+        f"https://api.github.com/repos/{repository}",
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+                 "User-Agent": "market-brief-archive"})
+    try:
+        with urllib.request.build_opener(NoRedirect).open(request, timeout=timeout) as response:
+            return json.loads(response.read()).get("private") is True
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def announce_failure(reason):
+    """Same line shape as the Brief's operational alarms, so one grep finds them all; a warning, never an error:
+    the run it belongs to is not failed by the archive."""
+    action = (f"{reason}. This run's page is unaffected and its 30-day artifacts are unchanged; reconcile the "
+              "private archive from them (docs/run-archive-v2.md).")
+    print(f"ALARM / archive-push / {action}", flush=True)
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        print(f"::warning title=Market Brief archive push failed::{action}", flush=True)
+
+
+def archive_run(runs, scratch, bundle=None, remote=None, source_repository=None, environment=None, sweep=True,
+                private_check=repository_is_private, gh_json=None, gh_bytes=None):
+    """The workflow step: this run's folder and bundle (when eligible), its paid-attempt record, and the receipts and
+    attempt records of earlier runs the archive lacks, in one verified push. Never raises: the result's `state` is
+    `archived` (this run is in the archive), `not_eligible` (nothing of this run had to be; the sweep still ran),
+    `sweep_incomplete` (this run's part is pushed; earlier receipts or attempt records are not, and the sweep is still
+    retrying them) or `failed`; the last two carry `error` and are the step's failure. Artifacts the sweep gave up on
+    (quarantined) and artifacts it accepted without a digest are in `sweep`, not in `state`. Reads MB_ARCHIVE_REPO
+    and MB_ARCHIVE_TOKEN unless `remote` is given (a local drill)."""
+    environment = os.environ if environment is None else environment
+    token = None if remote else (environment.get("MB_ARCHIVE_TOKEN") or None)
+    scratch = Path(scratch)
+    result = dict(state="failed")
+    try:
+        run_id, attempt = environment.get("GITHUB_RUN_ID"), environment.get("GITHUB_RUN_ATTEMPT")
+        if not remote:
+            repository = environment.get("MB_ARCHIVE_REPO") or ""
+            if not repository or not token:
+                raise SystemExit("not configured: MB_ARCHIVE_REPO or MB_ARCHIVE_TOKEN is missing")
+            if not REPOSITORY.match(repository):
+                raise SystemExit("not configured: MB_ARCHIVE_REPO must be OWNER/NAME")
+            if repository.lower() == (environment.get("GITHUB_REPOSITORY") or "").lower():
+                raise SystemExit("refusing to push: the archive repository is the Brief repository itself")
+            if not private_check(repository, token):
+                raise SystemExit("refusing to push: the archive repository could not be confirmed private")
+            remote = f"https://github.com/{repository}.git"
+        if scratch.exists():
+            shutil.rmtree(scratch)
+        store, batch = scratch / "store", f"run-{run_id or 'local'}-{attempt or 1}"
+        result["run"] = ingest_run(store, batch, runs, bundle, run_id, attempt, require_eligible=True)
+
+        def swept(clone_rows):
+            if not sweep or not source_repository:
+                return
+            known = {str(row.get("artifact_id")) for row in clone_rows if row.get("artifact_id")}
+            try:
+                result["sweep"] = sweep_artifacts(store, batch, source_repository, known, gh_json, gh_bytes,
+                                                  history=clone_rows)
+            except SystemExit as exc:  # the run's own files are still pushed
+                result["sweep"] = dict(error=str(exc))
+
+        checkpoint = environment.get("CHECKPOINT") or "run"
+        result["push"] = push(store, remote, scratch / "clone", f"Archive {checkpoint} {run_id or 'local'}",
+                              token=token, before_copy=swept)
+        result["push"].pop("verify", None)
+        result["state"] = "archived" if result["run"]["eligible"] else "not_eligible"
+        swept_result = result.get("sweep") or {}
+        # A failure still being retried is a failed sweep; one given up on (quarantined) is reported on its own.
+        if swept_result.get("error") or swept_result.get("unresolved"):
+            result.update(state="sweep_incomplete", error="this run's own files are pushed, but the sweep of earlier "
+                          "receipts and attempt records is incomplete"
+                          + ("; the artifact listing did not reach the archive's coverage watermark within its page "
+                             "cap and time budget" if swept_result.get("coverage_gap") else ""))
+    except SystemExit as exc:
+        result["error"] = scrub(exc, token)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        result["error"] = type(exc).__name__  # contents never enter the log
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+    return result
+
+
+def announce_sweep(sweep):
+    """What the sweep gave up on or accepted without checking, as warnings (never errors: the run is not failed by the
+    archive, and a quarantined artifact is not a failed push). Silent when there is nothing to say."""
+    lost = set(sweep.get("expired") or [])
+    newly = [name for name in sweep.get("newly_quarantined") or [] if name not in lost]
+    kept = [name for name in sweep.get("quarantined") or [] if name not in lost]
+    if lost:
+        action = (f"{len(lost)} earlier artifact{'s' if len(lost) != 1 else ''} the sweep owed expired on GitHub "
+                  f"before the archive held {'them' if len(lost) != 1 else 'it'} ({', '.join(sorted(lost)[:5])}"
+                  f"{' and others' if len(lost) > 5 else ''}); recorded as quarantined. GitHub no longer has "
+                  f"{'them' if len(lost) != 1 else 'it'}: reconcile from another copy if one exists")
+        print(f"NOTICE / archive-push / {action}", flush=True)
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::warning title=Market Brief archive sweep lost an expired artifact::{action}", flush=True)
+    if kept:
+        action = (f"the sweep gave up on {len(kept)} earlier artifact{'s' if len(kept) != 1 else ''} after "
+                  f"{QUARANTINE_AFTER} failed attempts ({', '.join(kept[:5])}"
+                  f"{' and others' if len(kept) > 5 else ''}); "
+                  + ("newly quarantined this run: " + ", ".join(newly) + "; " if newly else "")
+                  + "reconcile them by hand from the 30-day artifacts while they exist (docs/run-archive-v2.md)")
+        print(f"NOTICE / archive-push / {action}", flush=True)
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::warning title=Market Brief archive sweep quarantined an artifact::{action}", flush=True)
+    if sweep.get("unverified"):
+        print(f"NOTICE / archive-push / {len(sweep['unverified'])} swept artifact"
+              f"{'s' if len(sweep['unverified']) != 1 else ''} accepted without a digest check (GitHub listed none)",
+              flush=True)
+
+
+def write_result_record(runs, result, environment=None):
+    """Leave `<runs>/archive-push-result.json` for the receipt step: the sweep's quarantine and unverified counts,
+    tied to this workflow run and attempt. Best effort and silent: the receipt simply carries no `sweep` without it."""
+    environment = os.environ if environment is None else environment
+    sweep = result.get("sweep") or {}
+    record = dict(schema=SWEEP_RESULT_SCHEMA, run_id=environment.get("GITHUB_RUN_ID"),
+                  run_attempt=environment.get("GITHUB_RUN_ATTEMPT"), state=result.get("state"),
+                  quarantined=len(sweep.get("quarantined") or []), unverified=len(sweep.get("unverified") or []),
+                  quarantined_artifacts=list(sweep.get("quarantined") or [])[:10])
+    try:
+        Path(runs).mkdir(parents=True, exist_ok=True)
+        (Path(runs) / SWEEP_RESULT_FILE).write_text(json.dumps(record, indent=1, sort_keys=True) + "\n")
+    except OSError:
+        pass
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    a = sub.add_parser("ingest-artifacts")
+    a.add_argument("--store", required=True)
+    a.add_argument("--batch", required=True)
+    a.add_argument("--origin", required=True)
+    a.add_argument("--source-manifest", action="append", default=[])
+    a.add_argument("sources", nargs="+")
+    r = sub.add_parser("ingest-run")
+    r.add_argument("--store", required=True)
+    r.add_argument("--batch", required=True)
+    r.add_argument("--runs", required=True)
+    r.add_argument("--bundle")
+    r.add_argument("--github-run-id")
+    r.add_argument("--github-run-attempt")
+    r.add_argument("--require-eligible", action="store_true")
+    v = sub.add_parser("verify")
+    v.add_argument("--store", required=True)
+    s = sub.add_parser("restore")
+    s.add_argument("--store", required=True)
+    s.add_argument("--out", required=True)
+    s.add_argument("--prefix", default="")
+    t = sub.add_parser("status")
+    t.add_argument("--store", required=True)
+    t.add_argument("--recent", type=int, default=60)
+    p = sub.add_parser("push")
+    p.add_argument("--store", required=True)
+    p.add_argument("--remote", required=True)
+    p.add_argument("--workdir", required=True)
+    p.add_argument("--message", default="Archive Market Brief runs")
+    p.add_argument("--token-env", help="name of the environment variable holding the token (never the token)")
+    p.add_argument("--git-timeout", type=int, default=TIMEOUTS["git"], help="seconds per git command")
+    w = sub.add_parser("archive-run")
+    w.add_argument("--runs", required=True)
+    w.add_argument("--scratch", required=True)
+    w.add_argument("--bundle")
+    w.add_argument("--source-repository")
+    w.add_argument("--remote", help="a local remote for a drill; without it MB_ARCHIVE_REPO/_TOKEN are used")
+    w.add_argument("--no-sweep", action="store_true")
+    args = parser.parse_args(argv)
+    token = None
+    if args.command == "ingest-artifacts":
+        result = ingest_artifacts(args.store, args.batch, args.origin, args.sources, args.source_manifest)
+        ok = not result["digest_mismatches"]
+    elif args.command == "ingest-run":
+        result = ingest_run(args.store, args.batch, args.runs, args.bundle, args.github_run_id,
+                            args.github_run_attempt, args.require_eligible)
+        ok = True
+    elif args.command == "verify":
+        result = verify(args.store)
+        ok = result["ok"]
+    elif args.command == "restore":
+        result = restore(args.store, args.out, args.prefix)
+        ok = result["ok"]
+    elif args.command == "status":
+        result = status(args.store, args.recent)
+        ok = result["ok"]
+    elif args.command == "push":
+        token = os.environ.get(args.token_env) if args.token_env else None
+        if args.token_env and not token:
+            raise SystemExit(f"{args.token_env} is not set")
+        TIMEOUTS["git"] = args.git_timeout
+        result = push(args.store, args.remote, args.workdir, args.message, token=token)
+        ok = True
+    else:
+        token = os.environ.get("MB_ARCHIVE_TOKEN")
+        result = archive_run(args.runs, args.scratch, args.bundle, args.remote, args.source_repository,
+                             sweep=not args.no_sweep)
+        ok = result["state"] in ("archived", "not_eligible")
+        if not ok:
+            announce_failure(result.get("error") or "the archive push failed")
+        announce_sweep(result.get("sweep") or {})
+        write_result_record(args.runs, result)
+        output = os.environ.get("GITHUB_OUTPUT")
+        if output:
+            with open(output, "a", encoding="utf-8") as handle:
+                handle.write(f"result={result['state']}\n")
+    print(scrub(json.dumps(result, indent=1, sort_keys=True), token))
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

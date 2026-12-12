@@ -1,0 +1,72 @@
+/* Shared reader chrome. Use with amon-foundation.css. */
+.ah-publication-footer {
+  display:block;
+  position:static;
+  box-sizing:border-box;
+  width:calc(100% - 2 * var(--gutter));
+  max-width:calc(var(--frame) - 2 * var(--gutter));
+  margin:var(--s5) auto 0;
+  padding:var(--s3) 0 var(--s5);
+  border:0;
+  border-top:1px solid var(--line);
+  color:var(--muted);
+  font:400 .8125rem/1.5 var(--sans);
+}
+.ah-publication-footer--brief {margin-top:0}
+.ah-publication-footer__identity,.ah-publication-footer__details,.ah-publication-footer__controls {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  gap:var(--s1) var(--s3);
+}
+.ah-publication-footer__controls {justify-content:space-between;margin-bottom:var(--s2)}
+.ah-publication-footer__identity strong {font-weight:650}
+.ah-publication-footer__details {margin-top:var(--s1)}
+.ah-publication-footer a {color:inherit;text-decoration:underline;text-underline-offset:3px}
+.ah-publication-footer a:hover {color:var(--ink)}
+.ah-publication-footer small {font:inherit}
+.ah-context-return {margin-top:var(--s5);font-size:.875rem;color:var(--muted)}
+
+.ah-disclosure-heading .ah-disclosure-title {
+  display:inline;
+  font:650 15px/20px var(--sans);
+  color:var(--ink);
+}
+.ah-disclosure-heading .ah-disclosure-detail {
+  display:inline;
+  margin-inline-start:var(--s2);
+  font:400 13px/20px var(--sans);
+  color:var(--muted);
+}
+details.reader-guide>summary.ah-disclosure-heading,
+details.coverage-disclosure>summary.ah-disclosure-heading {padding-block:10px}
+details.reader-guide>summary.ah-disclosure-heading::before,
+details.coverage-disclosure>summary.ah-disclosure-heading::before {top:10px}
+details.reader-guide+section.audit {margin-top:0;max-width:var(--measure)}
+details.reader-guide+section.audit>details.coverage-disclosure {margin-top:0;border-top:0}
+
+.ah-source-line {
+  display:block;
+  margin-top:var(--s1);
+  font:400 .8125rem/1.5 var(--sans);
+  color:var(--muted);
+}
+.ah-source-line a {color:var(--teal);text-underline-offset:3px}
+
+.sr-frame>main.ah-issue-index {
+  border:1px solid var(--border);
+  border-radius:var(--s4);
+}
+.ah-issue-index>.mast {border-bottom:0;padding-bottom:0;margin-bottom:0}
+.ah-issue-index>.mast+.issue {border-top:0;margin-top:var(--s4);padding-top:0}
+@media(max-width:600px) {
+  .sr-frame>main.ah-issue-index {
+    padding-inline:calc(var(--gutter) - 1px);
+  }
+}
+@media print {.ah-publication-footer {display:none}}
+/* A contiguous group has one leading rule; a new section supplies its own. */
+details.drawer+details.drawer,
+details.ah-disclosure+details.ah-disclosure,
+details.coverage-disclosure>.drawer+details.drawer {border-top:0}
+main:has(+ .ah-publication-footer--brief) {padding-bottom:var(--s5)}

@@ -1,0 +1,267 @@
+<style>
+.st{--st-reg:#1a4f4a;--st-reg-line:#6cc4b4;--st-ext:#3b4252;--st-ext-line:#a7b2c6;--st-night:#ebcb8b;--st-ats:#a7b2c6;--st-now:#eceff4;margin-top:8px}
+html[data-theme="light"] .st{--st-reg:#bfd3c8;--st-reg-line:#3f6660;--st-ext:#d6cdb8;--st-ext-line:#5e594e;--st-night:#7a5424;--st-ats:#5e594e;--st-now:#2f2b24}
+@media(prefers-color-scheme:light){html:not([data-theme]) .st{--st-reg:#bfd3c8;--st-reg-line:#3f6660;--st-ext:#d6cdb8;--st-ext-line:#5e594e;--st-night:#7a5424;--st-ats:#5e594e;--st-now:#2f2b24}}
+.st .st-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}.nw{white-space:nowrap}
+.st>details.st-d{border-top:0;padding-top:0}.st-more{margin:6px 0 0}.st-more[open]>summary{margin-bottom:10px}.st .st-gen{font-size:12px;line-height:1.35;color:var(--muted);margin:6px 0 4px;max-width:700px;overflow-wrap:anywhere}
+.st-now-card{background:var(--surface);border-radius:6px;padding:14px var(--hang);margin:0 0 16px;max-width:900px}
+.st-now-card dl{margin:0;display:grid;gap:12px}.st-row{display:block;min-width:0}.st-row+.st-row{border-top:1px solid var(--rule);padding-top:12px}
+.st-row dt{font-size:11px;font-weight:650;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-family:var(--mono)}
+.st-row dd{margin:2px 0 0;min-width:0;overflow-wrap:anywhere;font-size:14px;line-height:1.45;color:var(--muted)}
+.st-row .st-phase{display:block;font:700 22px/1.25 var(--mono);color:var(--ink);letter-spacing:-.01em}
+.st-row.lane-exchange .st-phase{font-size:28px}.st-row .st-status{font-size:13px;color:var(--amber)}
+.st-row span.st-line{display:block;font-variant-numeric:tabular-nums}
+.st-fig{margin:4px 0 6px;max-width:900px}.st-stack{position:relative;padding-top:22px}
+.st-lane{margin:0 0 3px}.st-lane-head{position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:0 10px;align-items:baseline;font-size:12px;line-height:1.3;margin:0 0 1px}
+.st-lane-head b{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink);font-weight:700}.st-lane-head span{color:var(--muted)}.st-lane-head>*{background:var(--paper);padding:0 3px;margin-left:-3px}
+.st .st-lane>svg{display:block;width:100%;overflow:visible}.st svg text{font-family:var(--mono);font-size:11px;fill:var(--ink);dominant-baseline:central;text-anchor:middle}
+.st .l-long{display:inline}.st .l-short{display:none}.st .has-long .l-short{display:none}.st .no-long .l-short{display:inline}
+.st .bar-reg{fill:var(--st-reg);stroke:var(--st-reg-line);stroke-width:2}.st .bar-ext{fill:var(--st-ext);stroke:var(--st-ext-line);stroke-width:1.5}
+.st .bar-night{fill:none;stroke:var(--st-night);stroke-width:2;stroke-dasharray:6 3}.st .bar-ats{fill:none;stroke:var(--st-ats);stroke-width:1.5;stroke-dasharray:2 3}
+.st .hatch-ext{stroke:var(--st-ext-line);stroke-width:1;opacity:.55}.st .hatch-night{stroke:var(--st-night);stroke-width:1;opacity:.7}.st .hatch-ats{stroke:var(--st-ats);stroke-width:1;opacity:.55}
+.st svg text.t-pre,.st svg text.t-after,.st svg text.t-night,.st svg text.t-ats{paint-order:stroke;stroke:var(--paper);stroke-width:3px;stroke-linejoin:round}.st .t-night{fill:var(--st-night)}.st .t-ats{fill:var(--muted)}
+.st .cp{fill:var(--teal);stroke:var(--paper);stroke-width:1.5}.st .cp-close{fill:var(--paper);stroke:var(--teal);stroke-width:2}
+.st-axis{position:relative;height:18px;margin-top:2px;font:11px/18px var(--mono);color:var(--muted)}.st-axis span{position:absolute;top:0;transform:translateX(-50%);font-variant-numeric:tabular-nums}
+.st-axis span.edge-start{transform:none}.st-axis span.edge-end{transform:translateX(-100%)}
+.st-axis-title{font-size:12px;line-height:1.35;color:var(--muted);margin:0 0 6px}
+.st-now{position:absolute;top:0;bottom:18px;width:0;border-left:2px solid var(--st-now);pointer-events:none}
+.st-now::before{content:"NOW";position:absolute;top:0;left:0;transform:translateX(-50%);font:700 10px/12px var(--mono);letter-spacing:.08em;color:var(--paper);background:var(--st-now);padding:0 4px;border-radius:2px;white-space:nowrap}
+.st-now.edge-left::before{transform:none}.st-now.edge-right::before{transform:translateX(-100%)}
+.st-now[hidden]{display:none}
+.st-key{display:flex;flex-wrap:wrap;gap:4px 16px;margin:6px 0 0;padding:0;list-style:none;font-size:12px;color:var(--muted)}.st-key li{display:flex;gap:6px;align-items:center}.st-key svg{width:22px;height:12px;flex:none}
+.st-claims{align-items:start;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));margin:0 0 14px;max-width:900px}
+.st-claim{border:1px solid var(--line);border-radius:6px;padding:10px 12px;min-width:0;overflow-wrap:anywhere;font-size:14px;line-height:1.5}
+.st-claim h3{font:700 11px/1.4 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:0 0 4px}
+.st-claim p{margin:4px 0;max-width:none}.st-claim .st-big{font:700 17px/1.3 var(--mono);color:var(--ink)}.st-claim ul{margin:4px 0 0;padding-left:18px}
+.st-d>summary.st-sum{position:relative;padding-left:28px!important;display:block;list-style:none;cursor:pointer;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:7px 12px;color:var(--ink);font-size:14px;line-height:1.4;overflow-wrap:anywhere}
+.st-d>summary.st-sum::-webkit-details-marker{display:none}.st-d>summary.st-sum::before{position:absolute;left:10px;top:11px}.st-d>summary.st-sum span{color:var(--ink);font-weight:500}.st-d>summary.st-sum .st-sumfine{color:var(--muted)}.st-sumline{display:block;margin:1px 0}.st-sumline+.st-sumline{border-top:1px solid var(--rule);padding-top:3px;margin-top:4px}
+.st-chip{display:inline-block;font:700 14px/1.25 var(--mono);color:var(--ink);border:1px solid var(--teal);border-radius:999px;padding:1px 10px;margin-right:6px}.st-sumfine{font-size:12px;color:var(--muted)}
+.st-jsonly{display:none}.st.js .st-jsonly{display:inline}.st-nojs{font-size:13px;color:var(--amber);margin:0 0 10px}.st.js .st-nojs{display:none}
+.st .st-loc,.st .st-local-col{display:none}.st.js .st-loc,.st.js .st-local-col{display:table-cell}
+.st-table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}.st-table th{text-align:left;font-family:var(--mono);font-size:10.5px;color:var(--muted);padding:6px 8px 6px 0;border-bottom:1px solid var(--line)}
+.st-table td{padding:6px 8px 6px 0;vertical-align:top;border-bottom:1px solid var(--rule)}.st-table small{display:block;color:var(--muted)}
+.st-stale{font-size:14px;color:var(--amber);border-left:3px solid var(--amber);padding:6px 12px;margin:0 0 12px}.st-stale[hidden]{display:none}
+@media(max-width:620px){.st .l-long{display:none}.st .l-short{display:inline}.st .no-long .l-short,.st .has-long .l-short{display:inline}.st-row .st-phase{font-size:20px}.st-row.lane-exchange .st-phase{font-size:24px}
+.st-table,.st-table tbody,.st-table tr,.st-table td{display:block}.st-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.st-table tr{border-bottom:1px solid var(--line);padding:6px 0}.st-table td{border:0;padding:1px 0;overflow-wrap:anywhere}.st-table td::before{content:attr(data-label) " ";color:var(--muted);font-family:var(--mono);font-size:10.5px}
+.st.js .st-loc{display:block}}
+</style>
+{%- set tl = session_timeline %}
+<section class="st" id="session-timeline" aria-labelledby="st-h" data-generated="{{ tl.generated_iso }}"{% if native %} data-native="1"{% if recorded %} data-archive="1"{% endif %}{% endif %}>
+<h2 id="st-h" class="st-sr">Market sessions</h2>
+
+{%- macro xphrase(code, to_label) -%}{% if code == 'CLOSED' %}reopens as {{ to_label }} at{% elif to_label == 'Closed' %}closes at{% else %}{{ to_label }} starts at{% endif %}{%- endmacro %}
+{%- set ex = tl.state.exchange %}<details class="drawer st-d"><summary class="st-sum"><span class="st-sumline">{% if native %}<span class="st-title">Market sessions</span> {% endif %}{% if native and recorded %}At generation{% else %}Now{% endif %} <b class="st-chip" data-st="sum-phase">{{ ex.label }} (exchange)</b> <span data-st="sum-ex">{% if ex.next %}<span class="nw">{{ xphrase(ex.code, ex.next.to_label) }} {{ ex.next.at.et }}</span> · <span class="nw">{{ ex.next.at.utc }}</span><span class="st-jsonly" data-st="sum-ex-local"></span>{% else %}no later window in the embedded schedule{% endif %}</span></span><span class="st-sumline st-sumfine">Night session: configured, not confirmed · ATS overnight: indicative, not collected</span></summary>
+<p class="st-nojs">Your local time needs JavaScript. Without it this section shows Eastern time (ET, with its offset) and UTC only, as of the generation time above.</p>
+<p class="st-stale" data-st="stale" hidden></p>
+<p class="st-gen">Page generated <b>{{ tl.generated.et }}</b> · {{ tl.generated.utc }}. <span class="st-age" data-st="age"></span></p>
+<figure class="st-fig" role="group" aria-labelledby="st-cap">
+<figcaption id="st-cap" class="st-axis-title">Eastern time (ET) hours of {{ tl.day_text }}, {{ tl.day_kind }}{% if tl.axis_hours != 24 %} · {{ tl.axis_hours }} hours long (clock change){% endif %}. Checkpoint marks are scheduled collection times only; they do not establish that a run executed, that collection succeeded, or when any print was made.</figcaption>
+<div class="st-stack">
+<div class="st-now" data-st="nowline" style="left:{{ tl.now_pct }}%"></div>
+{%- for lane in tl.lanes %}
+<div class="st-lane" data-lane="{{ lane.id }}"><div class="st-lane-head"><b>{{ lane.title }}</b><span>{{ lane.sub }}{% if not lane.segments %} · no window on this day{% endif %}</span></div>
+<svg height="{{ 28 if lane.segments else 0 }}" role="img" aria-labelledby="st-t-{{ lane.id }}"><title id="st-t-{{ lane.id }}">{{ lane.title }}: {% for s in lane.segments %}{{ s.label }} {{ s.span }}{% if not loop.last %}; {% endif %}{% else %}no window on this day{% endfor %}</title>
+{%- if loop.first %}<defs>
+<pattern id="st-p-ext" width="6" height="6" patternUnits="userSpaceOnUse"><path class="hatch-ext" d="M-1 7L7-1"/></pattern>
+<pattern id="st-p-night" width="5" height="5" patternUnits="userSpaceOnUse"><path class="hatch-night" d="M0 2.5h5M2.5 0v5"/></pattern>
+<pattern id="st-p-ats" width="8" height="8" patternUnits="userSpaceOnUse"><path class="hatch-ats" d="M-1 9L9-1"/></pattern></defs>{% endif %}
+{% for s in lane.segments %}{% set cls = {'PRE':'bar-ext','AFTER':'bar-ext','REGULAR':'bar-reg','NIGHT':'bar-night','ATS':'bar-ats'}[s.code] %}
+<g class="seg {{ 'has-long' if s.long_label else 'no-long' }}" data-code="{{ s.code }}"><title>{{ s.label }} {{ s.span }}</title><rect class="{{ cls }}" x="{{ s.left }}%" y="3" width="{{ s.width }}%" height="22" rx="3"/>
+{%- if s.code in ('PRE', 'AFTER') %}<rect x="{{ s.left }}%" y="3" width="{{ s.width }}%" height="22" rx="3" fill="url(#st-p-ext)"/>{% elif s.code == 'NIGHT' %}<rect x="{{ s.left }}%" y="3" width="{{ s.width }}%" height="22" rx="3" fill="url(#st-p-night)"/>{% elif s.code == 'ATS' %}<rect x="{{ s.left }}%" y="3" width="{{ s.width }}%" height="22" rx="3" fill="url(#st-p-ats)"/>{% endif %}
+{%- if s.long_label %}<text class="l-long t-{{ s.code|lower }}" x="{{ s.mid }}%" y="14">{{ s.label }}</text>{% endif %}{% if s.short_label %}<text class="l-short t-{{ s.code|lower }}" x="{{ s.mid }}%" y="14">{{ s.short }}</text>{% endif %}</g>
+{%- endfor %}
+</svg></div>
+{%- endfor %}
+<div class="st-lane" data-lane="brief"><div class="st-lane-head"><b>Scheduled collection checkpoints</b><span>times the Brief is set to collect; not proof a run happened</span></div>
+<svg height="26" role="img" aria-labelledby="st-t-brief"><title id="st-t-brief">Scheduled collection checkpoints on this day: {% for c in tl.checkpoints if c.applicable %}{{ c.title }}{% if c.kind == 'close' %} (close-cut retrieval){% endif %} {{ c.at.et_short }}{% if not loop.last %}; {% endif %}{% else %}none scheduled{% endfor %}</title>
+{%- for c in tl.checkpoints if c.applicable %}<svg class="cpn" x="{{ c.pct }}%" y="13" overflow="visible">{% if c.kind == 'synthesis' %}<path class="cp" d="M0 -7L7 0L0 7L-7 0Z"/>{% elif c.kind == 'close' %}<rect class="cp-close" x="-5" y="-5" width="10" height="10"/>{% else %}<circle class="cp" r="5"/>{% endif %}</svg>{% endfor %}
+</svg></div>
+</div>
+<div class="st-axis" aria-hidden="true">{% for t in tl.ticks %}<span class="edge-{{ t.edge }}" style="left:{{ t.pct }}%">{{ '24' if t.edge == 'end' else t.label }}</span>{% endfor %}</div>
+<ul class="st-key" aria-label="Key">
+<li><svg viewBox="0 0 22 12" aria-hidden="true"><rect class="bar-reg" x="1" y="1" width="20" height="10" rx="2"/></svg>Regular session</li>
+<li><svg viewBox="0 0 22 12" aria-hidden="true"><rect class="bar-ext" x="1" y="1" width="20" height="10" rx="2"/><rect x="1" y="1" width="20" height="10" rx="2" fill="url(#st-p-ext)"/></svg>Pre-market / after-hours</li>
+<li><svg viewBox="0 0 22 12" aria-hidden="true"><rect class="bar-night" x="1" y="1" width="20" height="10" rx="2"/><rect x="1" y="1" width="20" height="10" rx="2" fill="url(#st-p-night)"/></svg>Night session (exchange)</li>
+<li><svg viewBox="0 0 22 12" aria-hidden="true"><rect class="bar-ats" x="1" y="1" width="20" height="10" rx="2"/><rect x="1" y="1" width="20" height="10" rx="2" fill="url(#st-p-ats)"/></svg>ATS overnight (not exchange)</li>
+<li><svg viewBox="0 0 28 12" style="width:28px" aria-hidden="true"><path class="cp" d="M4 6L7 2L10 6L7 10Z"/><circle class="cp" cx="14" cy="6" r="3"/><rect class="cp-close" x="20" y="3" width="6" height="6"/></svg>Checkpoint: analysis, refresh, close-cut</li>
+</ul>
+</figure>
+<details class="drawer st-more"><summary>Coverage and detail</summary>
+<div class="st-now-card" aria-live="off"><dl>
+{%- for lane in ['exchange', 'night', 'ats'] %}{% set s = tl.state[lane] %}{% set head = tl.lanes[loop.index0] %}
+<div class="st-row lane-{{ lane }}" data-lane="{{ lane }}"><dt>{{ head.title }}</dt><dd>
+<b class="st-phase" data-st="phase">{% if lane == 'exchange' %}{{ s.label }}{% elif s.code == 'CLOSED' %}Outside the {{ 'expected' if lane == 'night' else 'indicative' }} window{% else %}Inside the {{ 'expected' if lane == 'night' else 'indicative' }} window{% endif %}</b>
+<span class="st-status">{{ head.status if lane != 'exchange' else '' }}{% if lane == 'night' %} (a configured entry; this page does not confirm the session is trading){% endif %}</span>
+{%- if s.next %}<span class="st-line" data-st="next">{% if lane == 'exchange' %}{{ xphrase(s.code, s.next.to_label)|capitalize }} <span class="nw"><b>{{ s.next.at.et }}</b></span> · <span class="nw">{{ s.next.at.utc }}</span> ({{ s.next.after }} after generation){% else %}{{ 'Configured window (not confirmed)' if lane == 'night' else 'Indicative window (not collected by the Brief)' }}: {% if s.code == 'CLOSED' %}starts{% else %}ends{% endif %} <span class="nw"><b>{{ s.next.at.et }}</b></span> · <span class="nw">{{ s.next.at.utc }}</span>{% endif %}</span>{% else %}<span class="st-line" data-st="next">No later window in the embedded schedule.</span>{% endif %}
+{% if lane == 'exchange' %}<span class="st-line" data-st="day">Today in ET: {{ tl.day_kind }}</span>{% endif %}<span class="st-line" data-st="trade">{% if lane == 'exchange' %}{% if s.trade_date %}Trade date of prints now: {{ s.trade_date }}{% elif s.next and s.next.trade_date %}Prints from the next window carry trade date {{ s.next.trade_date }}{% endif %}{% endif %}</span>
+</dd></div>
+{%- endfor %}
+</dl></div>
+<div class="st-claims">
+<div class="st-claim" data-claim="coverage"><h3>Scheduled collection checkpoints</h3>
+{%- if tl.coverage.live %}<p class="st-big">{{ tl.coverage.live }} scheduled checkpoints on <span class="nw">{{ tl.today.strftime('%a %b') }} {{ tl.today.day }}</span></p>
+<p>Scheduled times from {{ tl.coverage.first.et_short }} to {{ tl.coverage.last.et_short }}; no collection is scheduled between them or outside them. This schedule does not establish that a run executed, that collection succeeded, or when any print was made.{% if tl.coverage.skipped %} Not scheduled today: {{ tl.coverage.skipped|join(', ') }} (after the early close).{% endif %}</p>
+{%- else %}<p class="st-big">No checkpoints scheduled on <span class="nw">{{ tl.today.strftime('%a %b') }} {{ tl.today.day }}</span></p><p>{{ tl.day_kind|capitalize }}.</p>{% endif %}
+<ul>{% for r in tl.coverage.rows %}<li>{{ r.label }} {{ r.span }}: {% if r.count %}{{ r.count }} scheduled checkpoint{{ 's' if r.count != 1 }}, last scheduled {{ r.last }}{% if r.ends_before %}; none scheduled after{% endif %}{% else %}<b>none scheduled</b>{% endif %}</li>{% endfor %}</ul>
+{% if tl.coverage.close_cut %}<p>The close checkpoint ({{ tl.coverage.close_cut|join(', ') }}) is a close-cut retrieval: regular-session prints through the close, after-hours trades excluded. It is not counted as after-hours coverage.</p>{% endif %}<p>Brief phase at generation: {{ tl.coverage.brief_phase }}.</p></div>
+<div class="st-claim" data-claim="observation"><h3>Latest successful source retrieval</h3>
+{%- if tl.observation %}<p class="st-big" data-iso="{{ tl.observation.at.iso }}">{{ tl.observation.at.et }}</p><p>{{ tl.observation.at.utc }}<span class="st-jsonly" data-st="obs-local"></span></p><p>{{ tl.observation.basis|capitalize }}. A retrieval time, not a price time.</p>
+{%- else %}<p class="st-big">unknown</p><p>This page was not given a run timestamp, so none is guessed.</p>{% endif %}</div>
+<div class="st-claim" data-claim="publication"><h3>Next scheduled checkpoint</h3>
+<p class="st-big" data-st="pub-title">{{ tl.publication.title }}</p>
+<p data-st="pub-time"><span class="nw"><b>{{ tl.publication.at.et }}</b></span> · <span class="nw">{{ tl.publication.at.utc }}</span> ({{ tl.publication.after }} after generation)</p>
+{% if native and recorded %}<p>A scheduled checkpoint time, not a publication time: an edition is published only when its run succeeds, a minute or so after its checkpoint. Whether a later edition ran is not established here.</p>{% else %}<p>A scheduled checkpoint time, not a publication time: a run publishes only when it succeeds. The scheduler is configured to wake one minute past the hour (and at :31), so a checkpoint is eligible for the configured wake that follows it; actual execution is not established. The PREMARKET checkpoint at 09:00 ET is eligible for the configured 09:01 ET wake (14:01 UTC in winter, 13:01 UTC in summer); actual execution is not established. An analysis checkpoint stays eligible until 20 minutes after its time.</p>{% endif %}</div>
+</div>
+<details class="drawer"><summary>Session table (text alternative)</summary>
+<table class="st-table"><thead><tr><th>Window</th><th>Eastern</th><th>UTC</th><th class="st-local-col">Your time</th><th>Trade date</th></tr></thead><tbody>
+{%- for r in tl.table %}<tr data-start="{{ r.start.iso }}" data-end="{{ r.end.iso }}"><td data-label="Window"><b>{{ r.label }}</b><small>{{ r.lane }} · {{ 'exchange' if r.venue == 'exchange' else 'ATS, not an exchange' }}{% if r.status %} · {{ r.status }}{% endif %}</small></td><td data-label="ET">{{ r.start.et }} → {{ r.end.et }}</td><td data-label="UTC">{{ r.start.utc }} → {{ r.end.utc }}</td><td class="st-loc" data-label="Your time"></td><td data-label="Trade date">{{ r.trade_date }}</td></tr>
+{%- endfor %}</tbody></table>
+<p class="fine">Trade date: exchange prints from 21:00 ET and ATS prints from 20:00 ET belong to the next trading day; weekends and exchange holidays are skipped. An indicative ATS print is not a close; the official close is the exchange-calendar regular-session close ({% if tl.close_text %}{{ tl.close_text }} on {{ tl.today.strftime('%a %b') }} {{ tl.today.day }}{% else %}there is no regular session on this Eastern day{% endif %}). Overnight windows are sourced from the Nasdaq 23/5 hub and Alpaca's 24/5 documents and are not observed by this Brief.</p></details>
+<p class="fine">{% if native and recorded %}This is a recorded edition: phases, boundaries and the next scheduled checkpoint above describe the moment it was generated, never the present.{% else %}Phases, boundaries and the next scheduled checkpoint above are recomputed from your clock when scripts run; otherwise they describe the moment of generation only.{% endif %}</p>
+</details>
+</details>
+<script type="application/json" id="st-data">{{ tl.data|tojson }}</script>
+<script>
+(function (g) {
+  'use strict';
+  var ET = 'America/New_York', D = null, L = {};
+  function ms(s) { return Date.parse(s); }
+  function parts(t, zone) {
+    var o = {weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZoneName: 'short'};
+    if (zone) o.timeZone = zone;
+    var p = {};
+    new Intl.DateTimeFormat('en-US', o).formatToParts(new Date(t)).forEach(function (x) { p[x.type] = x.value; });
+    return p;
+  }
+  function et(t) { var p = parts(t, ET); return p.weekday + ' ' + p.month + ' ' + p.day + ' ' + p.hour + ':' + p.minute + ' ' + p.timeZoneName; }
+  function utc(t) { var p = parts(t, 'UTC'); return p.month + ' ' + p.day + ' ' + p.hour + ':' + p.minute + ' UTC'; }
+  function zoneName(name) {
+    var m = /^GMT(?:([+\-\u2212])(\d{1,2})(?::(\d{2}))?)?$/.exec(name);
+    return m ? (m[1] ? 'UTC' + (m[1] === '+' ? '+' : '\u2212') + m[2] + (m[3] ? ':' + m[3] : '') : 'UTC') : name;
+  }
+  function local(t, zone) { var p = parts(t, zone); return p.weekday + ' ' + p.hour + ':' + p.minute + ' (' + zoneName(p.timeZoneName) + ')'; }
+  function nw(h) { return '<span class="nw">' + h + '</span>'; }
+  function xphrase(s) { return s.code === 'CLOSED' ? 'reopens as ' + D.labels[s.to] + ' at' : (!s.to || s.to === 'CLOSED' ? 'closes at' : D.labels[s.to] + ' starts at'); }
+  function span(d) {
+    var m = Math.floor(d / 60000), days = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mm = m % 60;
+    return days ? days + ' d ' + h + ' h' : h ? h + ' h ' + (mm < 10 ? '0' : '') + mm + ' m' : mm + ' m';
+  }
+  function etDate(t) { var p = {}; new Intl.DateTimeFormat('en-CA', {timeZone: ET, year: 'numeric', month: '2-digit', day: '2-digit'}).formatToParts(new Date(t)).forEach(function (x) { p[x.type] = x.value; }); return p.year + '-' + p.month + '-' + p.day; }
+  function laneState(wins, now) {
+    var inside = null, i, w, next = null, following = null;
+    for (i = 0; i < wins.length; i++) { w = wins[i]; if (w.s <= now && now < w.e) { inside = w; break; } }
+    if (inside) {
+      for (i = 0; i < wins.length; i++) if (wins[i].s === inside.e) { following = wins[i]; break; }
+      return {code: inside.code, trade: inside.trade_date, at: inside.e, to: following ? following.code : 'CLOSED', toTrade: following ? following.trade_date : null};
+    }
+    for (i = 0; i < wins.length; i++) if (wins[i].s > now) { next = wins[i]; break; }
+    return next ? {code: 'CLOSED', trade: null, at: next.s, to: next.code, toTrade: next.trade_date} : {code: 'CLOSED', trade: null, at: null, to: null, toTrade: null};
+  }
+  function nextCheckpoint(now) {
+    for (var i = 0; i < D.checkpoints.length; i++) if (D.checkpoints[i].t > now) return D.checkpoints[i];
+    return null;
+  }
+  function load(data) {
+    D = data; L = {};
+    Object.keys(D.lanes).forEach(function (k) { L[k] = D.lanes[k].map(function (w) { return {code: w.code, s: ms(w.start), e: ms(w.end), trade_date: w.trade_date}; }); });
+    D.checkpoints = D.checkpoints.map(function (c) { return {t: ms(c[0]), title: c[1], kind: c[2]}; });
+    D.endMs = ms(D.horizon_end); D.axis = [ms(D.axis[0]), ms(D.axis[1])];
+  }
+  function snapshot(now) {
+    var s = {}, cp = nextCheckpoint(now);
+    Object.keys(L).forEach(function (k) { s[k] = laneState(L[k], now); });
+    return {lanes: s, publication: cp, covered: now < D.endMs};
+  }
+  function triple(t, zone) { return nw('<b>' + et(t) + '</b>') + ' · ' + nw(utc(t)) + ' · ' + nw('your time ' + local(t, zone)); }
+  function setHtml(el, h) { if (el) el.innerHTML = h; }
+  function unknown(root, q, why) {
+    // Every dynamic phase, boundary and checkpoint field is cleared or marked unknown, never left at its last value.
+    ['exchange', 'night', 'ats'].forEach(function (lane) {
+      var row = q('.st-row[data-lane=' + lane + ']');
+      if (!row) return;
+      row.querySelector('[data-st=phase]').textContent = 'Unknown';
+      setHtml(row.querySelector('[data-st=next]'), why);
+      var dayEl = row.querySelector('[data-st=day]');
+      if (dayEl) dayEl.textContent = '';
+      row.querySelector('[data-st=trade]').textContent = '';
+    });
+    q('[data-st=sum-phase]').textContent = 'Unknown (exchange)';{% if native %}
+    var stalePill = document.querySelector('[data-st-pill][data-live]');
+    if (stalePill) { stalePill.textContent = 'Unknown'; document.querySelector('[data-st-pill-basis]').textContent = 'exchange · schedule out of date'; }{% endif %}
+    setHtml(q('[data-st=sum-ex]'), 'this page is older than the schedule it carries; open for details');
+    q('[data-st=pub-title]').textContent = 'unknown'; setHtml(q('[data-st=pub-time]'), why);
+    var line = q('[data-st=nowline]');
+    if (line) line.hidden = true;
+  }
+  function paint(root, now, zone) {
+    var snap = snapshot(now), q = function (sel) { return root.querySelector(sel); };
+    var stale = q('[data-st=stale]'), gen = ms(D.generated);
+    setHtml(q('[data-st=age]'), {% if native %}root.dataset.archive ? 'Recorded edition: everything here is as at generation, not as of now.' : {% endif %}now >= gen ? 'Generated ' + span(now - gen) + ' ago by your clock.' : '');
+    if (!snap.covered) {
+      stale.hidden = false;
+      stale.textContent = 'This page is older than the schedule it carries (generated ' + et(gen) + '). Phase, boundaries and the next checkpoint are not shown; load a newer page.';
+      unknown(root, q, 'Not shown: this page is older than the schedule it carries.');
+      return;
+    }
+    stale.hidden = true;
+    ['exchange', 'night', 'ats'].forEach(function (lane) {
+      var row = q('.st-row[data-lane=' + lane + ']'), s = snap.lanes[lane];
+      var phase = lane === 'exchange' ? D.labels[s.code] : (s.code === 'CLOSED' ? 'Outside the ' : 'Inside the ') + (lane === 'night' ? 'expected' : 'indicative') + ' window';
+      row.querySelector('[data-st=phase]').textContent = phase;
+      if (lane === 'exchange') {
+        q('[data-st=sum-phase]').textContent = phase + ' (exchange)';{% if native %}
+        // AH-BRIEF-04: a live page's status pill follows the exchange phase now; a recorded one keeps its moment
+        var pill = document.querySelector('[data-st-pill][data-live]');
+        if (pill && !root.dataset.archive) { pill.textContent = phase; document.querySelector('[data-st-pill-basis]').textContent = 'exchange · now'; }{% endif %}
+        setHtml(q('[data-st=sum-ex]'), s.at === null ? 'no later window in the embedded schedule' : nw(xphrase(s) + ' ' + et(s.at)) + ' · ' + nw(utc(s.at)) + '<span class="st-jsonly"> · ' + nw('your time ' + local(s.at, zone)) + '</span>');
+      }
+      var nx;
+      if (s.at === null) nx = 'No later window in the embedded schedule.';
+      else if (lane === 'exchange') { nx = xphrase(s) + ' ' + triple(s.at, zone) + ' (in ' + span(s.at - now) + ')'; nx = nx.charAt(0).toUpperCase() + nx.slice(1); }
+      else nx = (lane === 'night' ? 'Configured window (not confirmed): ' : 'Indicative window (not collected by the Brief): ') + (s.code === 'CLOSED' ? 'starts ' : 'ends ') + triple(s.at, zone);
+      setHtml(row.querySelector('[data-st=next]'), nx);
+      var dayEl = row.querySelector('[data-st=day]');
+      if (dayEl) dayEl.textContent = D.days[etDate(now)] ? 'Today in ET: ' + D.days[etDate(now)] : '';
+      row.querySelector('[data-st=trade]').textContent = lane !== 'exchange' ? '' : s.trade ? 'Trade date of prints now: ' + s.trade : s.toTrade ? 'Prints from the next window carry trade date ' + s.toTrade : '';
+    });
+    var cp = snap.publication, title = q('[data-st=pub-title]'), when = q('[data-st=pub-time]');
+    if (cp) { title.textContent = cp.title; setHtml(when, triple(cp.t, zone) + ' (in ' + span(cp.t - now) + ')'); }
+    else { title.textContent = 'unknown'; setHtml(when, 'No later checkpoint in the embedded schedule.'); }
+    var line = q('[data-st=nowline]');
+    if (line) {
+      var inAxis = now >= D.axis[0] && now < D.axis[1];
+      line.hidden = !inAxis;
+      if (inAxis) { var pct = (now - D.axis[0]) / (D.axis[1] - D.axis[0]) * 100; line.style.left = pct + '%'; line.className = 'st-now' + (pct < 6 ? ' edge-left' : pct > 94 ? ' edge-right' : ''); }
+      var cap = q('#st-cap');
+      if (cap && !inAxis) cap.textContent = 'The chart shows the Eastern day of generation (' + etDate(gen) + '), not today (' + etDate(now) + ').';
+    }
+    root.querySelectorAll('.st-table tbody tr').forEach(function (tr) {
+      var cell = tr.querySelector('.st-loc');
+      if (cell) cell.textContent = local(ms(tr.dataset.start), zone) + ' → ' + local(ms(tr.dataset.end), zone);
+    });
+    var obs = q('[data-st=obs-local]');
+    var big = q('[data-claim=observation] [data-iso]');
+    if (obs && big) obs.textContent = ' · your time ' + local(ms(big.dataset.iso), zone);
+  }
+  g.__ST = {load: load, snapshot: snapshot, paint: paint, et: et, utc: utc, local: local, span: span};
+  if (!g.document) return;
+  var root = g.document.getElementById('session-timeline'), node = g.document.getElementById('st-data');
+  if (!root || !node) return;
+  try { load(JSON.parse(node.textContent)); } catch (error) { return; }
+  root.classList.add('js');
+  var drawer = root.querySelector('details.st-d');
+{% if native %}  // Native reading desk: the timeline stays one quiet line until opened. A recorded edition is history: it is
+  // painted once, at its own generation time, and never ticks.
+  var archived = !!root.dataset.archive;
+  var tick = function () { paint(root, archived ? ms(D.generated) : Date.now()); };
+  try { tick(); } catch (error) { root.classList.remove('js'); return; }
+  if (archived) return;
+{% else %}  if (drawer && g.matchMedia && g.matchMedia('(min-width:900px)').matches) drawer.open = true;
+  var tick = function () { paint(root, Date.now()); };
+  try { tick(); } catch (error) { root.classList.remove('js'); return; }
+{% endif %}  g.document.addEventListener('visibilitychange', tick);
+  g.setInterval(tick, 30000);
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+</section>

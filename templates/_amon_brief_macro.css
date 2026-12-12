@@ -1,0 +1,37 @@
+/* Macro & rates relationships (MI-CONVERGENCE-05 WP4, flag macro_relationships). Foundation tokens only: no new
+   colour, font or size scale. Included next to _amon_brief.css only when the flag is on. */
+.spreadfig,.contribfig{max-width:var(--inset);margin:var(--s5) 0 0}
+.spreadfig figcaption,.contribfig figcaption{display:flex;flex-wrap:wrap;gap:2px var(--s3);align-items:baseline;margin:0 0 var(--s2)}
+.spreadfig figcaption span,.contribfig figcaption span{font:400 12.5px/1.4 var(--sans);letter-spacing:normal;text-transform:none;color:var(--faint)}
+.sf-plot{position:relative;margin:0 8px}
+.sf-plot svg{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible}
+.sf-line{fill:none;stroke:var(--teal);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.sf-zero{stroke:var(--line);stroke-width:1;stroke-dasharray:4 3}
+.sf-pt{position:absolute;box-sizing:border-box;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:var(--teal);border:2px solid var(--paper)}
+.sf-lab{position:absolute;font:600 12px/1 var(--sans);color:var(--ink);white-space:nowrap;font-variant-numeric:tabular-nums}
+.sf-lab.mid{transform:translateX(-50%)}.sf-lab.end{transform:translateX(-100%)}
+.sf-lab.above{margin-top:-20px}.sf-lab.below{margin-top:8px}
+.sf-lab.sf-zero-lab{left:0;font-weight:400;color:var(--muted);margin-top:3px}
+.sf-axis{display:flex;justify-content:space-between;gap:var(--s3);margin:var(--s2) 8px 0;font:400 12.5px/1.4 var(--sans);color:var(--faint);font-variant-numeric:tabular-nums}
+.spreadfig .x-read,.contribfig .x-read{max-width:var(--inset)}
+.cf-rows{list-style:none;margin:0;padding:0}
+.cf-row{padding:var(--s2) 0;border-top:1px solid var(--rule)}
+.cf-when{margin:0;font-size:14px;font-weight:600;color:var(--ink)}.cf-when small{margin-left:var(--s2);font-size:12.5px;font-weight:400;color:var(--faint)}
+.cf-track{position:relative;height:30px;margin:var(--s2) 8px}
+.cf-zero{position:absolute;top:-2px;bottom:-2px;width:1px;margin-left:-.5px;background:var(--muted)}
+.cf-seg{position:absolute;height:9px;min-width:2px;border-radius:2px}.cf-seg.part-real{top:3px}.cf-seg.part-comp{top:18px}
+.cf-end{position:absolute;top:0;height:30px;width:2px;margin-left:-1px;background:var(--ink);border-radius:1px}
+.cf-nums{display:flex;flex-wrap:wrap;gap:2px var(--s4);margin:0;font-size:13.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.cf-leg{white-space:nowrap}.cf-nom{color:var(--ink);font-weight:600}
+.cf-sw{display:inline-block;width:10px;height:10px;margin-right:6px;border-radius:2px;vertical-align:-1px}
+.not-observed{color:var(--muted)}
+@media(max-width:420px){.cf-nums{gap:2px var(--s3)}.cf-leg{white-space:normal}}
+.alignfig{max-width:var(--inset);margin:var(--s5) 0 0}
+.alignfig figcaption{display:flex;flex-wrap:wrap;gap:2px var(--s3);align-items:baseline;margin:0 0 6px}
+.alignfig figcaption span{font:400 12.5px/1.4 var(--sans);letter-spacing:normal;text-transform:none;color:var(--faint)}
+.al-cells{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:0 var(--s4);margin:0}
+.al-cell{border-top:1px solid var(--rule);padding:var(--s2) 0}
+.al-cell dt{font-size:13px;line-height:1.35;color:var(--muted)}.al-cell dt b{display:block;font-weight:600;color:var(--ink)}.al-cell dt span{display:block}
+.al-cell dd{margin:var(--s1) 0 0}.al-cell dd a{display:block;font-size:18px;font-weight:600;line-height:1.25;text-decoration:none;font-variant-numeric:tabular-nums}
+.al-cell dd a:not([class*=bp-]):not([class*=direction-]){color:var(--ink)}
+.al-cell dd small{display:block;font-size:12px;color:var(--faint)}

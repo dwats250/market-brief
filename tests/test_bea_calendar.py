@@ -512,7 +512,7 @@ def test_a_failed_feed_reads_unavailable_with_its_reason_not_not_collected():
     assert "HTTP 503" in row and "not collected" not in row
 
 
-def test_readiness_does_not_change_the_fed_calendar_still_holds_coverage_partial(monkeypatch):
+def test_readiness_reaches_ready_with_fed_calendar_unavailable_and_partials_on_missing_bls_bea_or_cpi(monkeypatch):
     freeze(monkeypatch, NOW)
     _, bea, _ = collected(NOW, {BEA_URL: BEA_ICS})
     _, failed, _ = collected(NOW, {BEA_URL: SourceError("HTTP 503")})
@@ -523,18 +523,33 @@ def test_readiness_does_not_change_the_fed_calendar_still_holds_coverage_partial
                               "https://www.federalreserve.gov/newsevents/calendar.htm", NOW, "UNAVAILABLE",
                               "not automated in this slice; sourced input supported")
 
-    def status(bea_record, fed_record):
+    def build(bea_record, fed_record, *, drop_bls=False, incomplete_cpi=False):
         value = read_json(FIXTURES / "evidence.sample.json")
-        value["sources"] = [bea_record if s["id"] == "bea" else fed_record if s["id"] == "fed-calendar" else s
-                            for s in value["sources"]]
+        sources = [bea_record if s["id"] == "bea" else fed_record if s["id"] == "fed-calendar" else s
+                   for s in value["sources"]]
+        if drop_bls:
+            sources = [collect.source("bls", "BLS calendar", "calendar",
+                                      "https://www.bls.gov/schedule/news_release/", NOW, "UNAVAILABLE", "HTTP 503")
+                       if s["id"] == "bls" else s for s in sources]
+        if incomplete_cpi:
+            sources.append(collect.source("bls-cpi", "Consumer Price Index", "release",
+                                          "https://www.bls.gov/cpi/", NOW, "UNAVAILABLE", "HTTP 503"))
+        value["sources"] = sources
         value["cuttingboard"] = collect.cuttingboard_record(value["cuttingboard"], NOW, NOW)
         packet = derive(normalize_packet(value, NOW, "SAMPLE"), read_json(ROOT / "config/universe.json"))
-        return finalize_coverage(packet)["coverage"]["status"]
-    # The control: with the Fed calendar available, the collected BEA record is all readiness asks of BEA.
-    assert status(bea, fed) == "READY"
-    # As collected today: BEA available, the Fed calendar still a stub. The gate is as it was: partial.
-    assert status(bea, fed_stub) == "PARTIAL"
-    assert status(failed, fed) == "PARTIAL"  # and a failed BEA alone holds it partial too
+        return finalize_coverage(packet)
+
+    # Control: with Fed calendar available, collected BEA record is READY.
+    assert build(bea, fed)["coverage"]["status"] == "READY"
+    # D1 closed: READY is reached when SPY/QQQ/bls/bea are healthy even with fed-calendar UNAVAILABLE,
+    # while fed-calendar remains declared UNAVAILABLE in coverage["limitations"].
+    ready_packet = build(bea, fed_stub)
+    assert ready_packet["coverage"]["status"] == "READY"
+    assert any("Fed calendar" in item and "not automated" in item for item in ready_packet["coverage"]["limitations"])
+    # PARTIAL is still returned when bea or bls is missing, or CPI is incomplete.
+    assert build(failed, fed_stub)["coverage"]["status"] == "PARTIAL"
+    assert build(bea, fed_stub, drop_bls=True)["coverage"]["status"] == "PARTIAL"
+    assert build(bea, fed_stub, incomplete_cpi=True)["coverage"]["status"] == "PARTIAL"
 
 
 # --- What the analyst reads -------------------------------------------------------------------------------------------

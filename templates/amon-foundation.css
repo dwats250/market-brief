@@ -1,0 +1,71 @@
+/* Amon Hen foundation (AH-BRIEF-03). One shared visual language for every reading-desk page; normative rules in
+   docs/AMON_DESIGN_SYSTEM.md. Brief and The Second Read keep their own editorial type; they share these tokens, the
+   page frame, the masthead, focus, disclosures and numerals. Colour defaults use :where() so a page's own palette
+   (the Brief's light theme) always wins. The rate tokens are dark here; their light values live in the Brief layer,
+   the only page with a light palette. */
+
+/* -- tokens: colour ------------------------------------------------------------------------------------------- */
+:where(:root){--paper:#2e3440;--surface:#252a34;--ink:#eceff4;--muted:#a7b2c6;--faint:#98a5bb;--teal:#6cc4b4;
+  --frost:#88c0d0;--line:#4c566a;--rule:#3b4252;--amber:#ebcb8b;--positive:#a3be8c;--negative:#e0876f}
+/* rates move in basis points; colour shows direction only, never good or bad, so it stays outside the gain/loss pair */
+:root{--rate-up:#88c0d0;--rate-down:#c39ac0} /* light values live with the Brief, the only page with a light palette */
+
+/* -- tokens: type, space, geometry ---------------------------------------------------------------------------- */
+:root{--serif:Georgia,"Iowan Old Style",Charter,"Times New Roman",serif;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --mono:ui-monospace,"JetBrains Mono","DejaVu Sans Mono","Liberation Mono",Menlo,Consolas,monospace;
+  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px;
+  --frame:1000px;--gutter:54px;--top:36px;--measure:700px;--narrow:640px;--inset:560px;--aside:270px;--target:44px;
+  --label:650 11px/1.4 var(--sans);--label-track:.12em;
+  --body:17px;--body-lh:1.6;--deck:20px;--section-gap:var(--s7);--section-pad:var(--s4)}
+/* the phone spacing scale (MI-BRIEF-COMPOSITION-02-R1, canonical for every page): the same tokens, the larger steps
+   tighter on a phone only: gutter 54→16, top 36→14, s5 24→18, s6 32→24, s7 48→32 (s1–s4 keep their values). A section
+   boundary is --section-gap above its rule and --section-pad below it: 48 + 16 px on a desktop, 24 + 12 px on a phone.
+   Reading text is 17 px / 1.6 and the deck 20 px; on a phone 16.5 px / 1.55 and 18 px, as the Brief has always set them. */
+@media(max-width:600px){:root{--gutter:16px;--top:14px;--s5:18px;--s6:24px;--s7:32px;
+  --body:16.5px;--body-lh:1.55;--deck:18px;--section-gap:var(--s6);--section-pad:var(--s3)}}
+
+/* -- frame: every page's content box; the masthead and the reading column start on its left edge ---------------- */
+.ah-frame{box-sizing:border-box;max-width:var(--frame);margin:0 auto;padding:var(--top) var(--gutter) 0}
+
+/* -- masthead: identical on every page ------------------------------------------------------------------------ */
+.ah-mast{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0 18px;border-top:4px solid var(--teal);
+  padding-top:4px;font:600 11px/1.3 var(--sans);letter-spacing:.1em;text-transform:uppercase}
+.ah-mast a{display:inline-flex;align-items:center;min-height:var(--target);text-decoration:none}
+.ah-mast .ah-brand{color:var(--teal);font-weight:700;letter-spacing:.15em}
+.ah-mast nav{display:flex;flex-wrap:wrap;gap:0 18px}
+.ah-mast nav a{color:var(--muted)}.ah-mast nav a[aria-current]{color:var(--ink)}
+.ah-mast nav a:hover{color:var(--ink)}
+@media(max-width:359px){.ah-mast nav{gap:0 10px}.ah-mast{letter-spacing:.04em}} /* the four routes stay on one row at 320px, in Inter (the owner's desktop) and Roboto (Android) */
+
+/* -- focus and skip ------------------------------------------------------------------------------------------- */
+a:focus-visible,summary:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.skip{position:absolute;left:-9999px;top:0}.skip:focus{left:12px;top:8px;z-index:2;background:var(--paper);padding:10px 14px;color:var(--teal)}
+
+/* -- labels and captions: a caps label in ink, its basis in muted ---------------------------------------------- */
+.ah-label{font:var(--label);letter-spacing:var(--label-track);text-transform:uppercase;color:var(--ink)}
+
+/* -- numerals: tabular everywhere; rates coloured by direction ------------------------------------------------- */
+.ah-num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.bp-up{color:var(--rate-up)}.bp-down{color:var(--rate-down)}.bp-flat{color:var(--muted)}
+
+/* -- disclosure: one marker, on the summary's first line, in a fixed 14px box ------------------------------------ */
+/* one row geometry for every disclosure: 44px row, 12px padding, the marker in a 14px box on the first text line */
+details.ah-disclosure>summary{position:relative;display:block;min-height:var(--target);padding:var(--s3) 0 var(--s3) 22px;line-height:20px;cursor:pointer;list-style:none}
+details.ah-disclosure>summary::-webkit-details-marker{display:none}
+details.ah-disclosure>summary::before{content:"▸";position:absolute;left:0;top:var(--s3);width:14px;color:var(--faint);font:400 13px/20px var(--sans)}
+details.ah-disclosure[open]>summary::before{content:"▾"}
+
+/* -- explanatory figures (AH-BRIEF-04): drawn twice, for the reading column and for a phone; one is shown. The wide
+   drawing needs its full 560px to print labels at 12px, so the phone drawing serves every width below 700. -------- */
+/* a frozen Second Read figure keeps its own inline display, hence the !important on a phone.
+   a figure carries a concept of magnitude, change, spread, distribution or mechanism; prose explains it (design system) */
+.ah-fig{margin:var(--s4) 0 var(--s5);max-width:calc(var(--inset) + 2*var(--s4))}
+.ah-fig figcaption{font-size:13px;line-height:1.5;color:var(--muted);margin:var(--s2) 0 0}
+svg.fx{display:block;width:100%;height:auto}svg.fx.fx-phone{display:none}
+@media(max-width:699px){svg.fx.fx-wide{display:none!important}svg.fx.fx-phone{display:block}}
+@media(max-width:600px){figure.ah-fig,figure:has(>.ah-fig){padding-left:10px;padding-right:10px}}
+figure>.ah-fig{margin:0 0 var(--s3)}
+
+/* AH-BRIEF-06: every primary navigation link is at least 44 x 44 px to a finger, on every page, at its drawn size */
+.ah-mast nav a{position:relative}
+.ah-mast nav a::after{content:"";position:absolute;left:50%;top:50%;width:max(100%,44px);height:max(100%,44px);transform:translate(-50%,-50%)}

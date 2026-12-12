@@ -1,0 +1,122 @@
+/* The composed Brief (MI-BRIEF-COMPOSITION-01 and -02, flag brief_composition). Layout and grouping only, from foundation
+   tokens and the Brief's existing type scale: no new colour, font or asset. Three proposed component variants are
+   documented in docs/brief-composition.md: the standouts list, the relationship head, the continuity tally. */
+.standouts .ah-label span,.rel-head .ah-label span,.continuity .ah-label span,.participation h3.ah-label span{display:inline;margin-left:var(--s2);font:400 12.5px/1.4 var(--sans);letter-spacing:normal;text-transform:none;color:var(--faint)}
+.standouts{max-width:var(--measure);margin:var(--s5) 0 0;padding:var(--s3) 0 0;border-top:1px solid var(--rule)}
+.standouts .ah-label{margin:0 0 var(--s1);color:var(--teal)}
+.standouts ul{list-style:none;margin:0;padding:0}
+.standouts li{display:grid;grid-template-columns:4.25rem minmax(0,1fr);column-gap:var(--s3);padding:var(--s2) 0;border-top:1px solid var(--rule);font:400 15px/1.45 var(--sans);color:var(--muted)}
+.standouts li:first-child{border-top:0}
+.so-group{padding-top:3px;font:var(--label);letter-spacing:var(--label-track);text-transform:uppercase;color:var(--faint)}
+.so-body b{font-weight:600;color:var(--ink)}
+.so-body small{display:block;margin-top:2px;font-size:11.5px;color:var(--faint)}
+/* one equity-market composition: the read, breadth, sectors, mega-caps, flagged names */
+.equity-market section.participation{border-top:0;padding-top:0;margin-top:var(--s5)}
+.participation h3.ah-label{margin:0 0 var(--s1);color:var(--ink)}
+.equity-market .participation .ah-basis{margin-top:0}
+.eq-block{margin-top:var(--s5)}.eq-block .caption{margin-top:0}
+.eq-basis{margin-top:var(--s3)}
+.equity-market details.cite.proof .ah-label{margin:var(--s3) 0 var(--s1);color:var(--muted)}
+.equity-market>.eyebrow{margin-top:var(--s5)}
+/* a rates relationship: its head is on the page, its detail is the disclosure directly beneath */
+.rel-head{max-width:var(--measure);margin:var(--s5) 0 0;padding:var(--s4) 0 0;border-top:1px solid var(--rule)}
+.rel-head .ah-label{margin:0 0 var(--s2)}
+.rel-key{margin:0}
+.rel-key .x-preview{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;white-space:normal;font-size:15px;line-height:1.4}
+.rel-key .x-preview b{font-size:17px}
+.rel-note{margin:var(--s1) 0 0;font:600 13px/1.4 var(--sans);color:var(--ink)}
+.rel-head .x-read{margin-top:var(--s2);max-width:var(--inset)}
+.rel-head.promoted figure{margin-top:var(--s4)}
+section.macro .rel-head+details.explore,section.macro .rel-head+details.explore:first-of-type{border-top:0;margin-top:var(--s1)}
+section.macro .rel-head+details.explore>summary{padding-top:var(--s2);padding-bottom:var(--s2)}
+section.macro .rel-head+details.explore>summary::before{top:var(--s2)}
+section.macro .rel-head+details.explore>summary .x-title{font-size:14px;font-weight:500;color:var(--muted)}
+section.macro .rel-head+details.explore>summary .x-sub{display:none}
+/* the stored outcomes of earlier watches: one mark each, grouped by what the record holds */
+.continuity{max-width:var(--measure);margin:var(--s6) 0 0;padding:var(--s4) 0 0;border-top:1px solid var(--rule)}
+.continuity .ah-label{margin:0 0 var(--s3)}
+.tally{display:flex;flex-wrap:wrap;gap:4px}
+.tally i,.tally-key i{box-sizing:border-box;display:inline-block;width:12px;height:12px;border-radius:2px;border:1.5px solid var(--muted)}
+.tally i.t-verdict-strengthened,.tally-key i.t-verdict-strengthened,.tally i.t-verdict,.tally-key i.t-verdict{background:var(--teal);border-color:var(--teal)}
+.tally i.t-verdict-weakened,.tally-key i.t-verdict-weakened{background:var(--amber);border-color:var(--amber)}
+.tally i.t-verdict-reversed,.tally-key i.t-verdict-reversed{background:var(--ink);border-color:var(--ink)}
+.tally-key{list-style:none;display:flex;flex-wrap:wrap;gap:var(--s1) var(--s4);margin:var(--s3) 0 0;padding:0;font:400 13px/1.4 var(--sans);color:var(--muted)}
+.tally-key li{display:flex;align-items:center;gap:6px}.tally-key b{font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
+.continuity .fine{margin-top:var(--s2)}
+.continuity+details.depth-held,section.next+details.depth-held{border-top:0}
+/* -02 · a carried read: the latest prints lead, the read follows under its own clock */
+/* -02-R1 · the band takes the place of the read's own figure inside the editorial unit: the same slot and styling */
+.since-read{max-width:var(--inset)}
+.since-read figcaption span{margin-bottom:var(--s2)}
+.since-read .signed-row{min-height:38px}
+.signed-row .then{position:absolute;top:4px;width:2px;height:22px;margin-left:-1px;background:var(--ink)}
+.since-read .value{display:flex;flex-direction:column;align-items:flex-end;line-height:1.15}
+.since-read .value small{margin-top:1px;font-size:11.5px;font-weight:500;color:var(--faint)}
+.since-read .who small{display:block;max-width:6.5rem;margin-top:1px;font-size:11.5px;font-weight:500;line-height:1.15;color:var(--faint)}
+.read-kicker{margin:var(--s5) 0 0;font:var(--label);letter-spacing:var(--label-track);text-transform:uppercase;color:var(--teal)}
+.read-kicker span{margin-left:var(--s2);font:400 12.5px/1.4 var(--sans);letter-spacing:normal;text-transform:none;color:var(--faint)}
+.read-kicker+h1{margin-top:var(--s1)}
+.read-kicker.in-flow{margin:0 0 var(--s2)}
+/* -02 · what is still ahead, after the read; what has passed, with the record */
+section.next .ah-basis{margin:0 0 var(--s3)}
+section.record .watch{opacity:1}
+section.record .para+.watch,section.record p.fine+.watch{margin-top:var(--s4)}
+section.record>.eyebrow:not(:first-child){margin-top:var(--s5)}section.record>.eyebrow:first-child{margin-top:0}
+section.record details.retired{margin-top:var(--s3)}
+section.record .continuity{margin-top:var(--s5)}
+section.record details.depth-held{margin-top:var(--s4);border-top:1px solid var(--rule)}
+section.record.quiet{padding-top:var(--s4)}
+main>section+details.reader-guide{margin-top:var(--s6);border-top:1px solid var(--rule)}
+/* one rule between regions: the next region's top rule closes Macro & rates, not a second rule 40px above it */
+main>section.macro>details:last-of-type{border-bottom:0}
+main>section.record:not(.quiet)+details.reader-guide{margin-top:0}
+main>details.reader-guide+section.audit{padding-top:0}
+section.record details.depth-held:last-child{margin-bottom:0}
+/* -02 · one key for the two equity tables: each column named once */
+.eq-key{max-width:var(--measure);display:grid;grid-template-columns:max-content minmax(0,1fr);gap:var(--s1) var(--s3);margin:var(--s3) 0 0;font:400 13px/1.45 var(--sans);color:var(--muted)}
+.eq-key div{display:contents}
+.eq-key dt{font-weight:600;color:var(--ink);white-space:nowrap}
+.eq-key dd{margin:0}
+/* -02 · a relationship head: the miniature beside its numbers, never on a line of its own */
+.rel-key .x-preview{flex-wrap:nowrap;align-items:center}
+.rel-key .pv-fig{align-self:center}
+.rel-key .pv-text{flex:1 1 auto;min-width:0}
+/* -02-R1 · a rule between top-level regions spans the full column, as the Take row and the section rules do;
+   the text inside keeps its measure */
+main>.ah-clocks,main>aside.standouts,main>.read,main>details.reader-guide,main>details.reader-guide+section.audit{max-width:none}
+main>aside.standouts>ul,main>.ah-clocks .session-details-body,main>details.reader-guide>:not(summary),main>details.reader-guide+section.audit>details>:not(summary){max-width:var(--measure)}
+/* -02-R1 · six figures on one daily clock: three by two, never four and two */
+section.macro .al-cells{grid-template-columns:repeat(3,minmax(0,1fr))}
+section.macro .al-cells:has(>:nth-child(4):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:359px){section.macro .al-cells{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* -02-R1 · an ended watch: its question and status always shown; its prints and tests behind one tap on a phone,
+   open on a wider screen (one markup; the summary is removed where the detail is always shown) */
+details.past-detail{margin:var(--s1) 0 0}
+details.past-detail>summary{display:flex;align-items:center;gap:var(--s2);min-height:var(--target);cursor:pointer;list-style:none;font:500 13px/1.4 var(--sans);color:var(--muted)}
+details.past-detail>summary::-webkit-details-marker{display:none}
+details.past-detail>summary::before{content:"";width:0;height:0;border-left:5px solid currentColor;border-top:4px solid transparent;border-bottom:4px solid transparent}
+details.past-detail[open]>summary::before{transform:rotate(90deg)}
+@supports selector(::details-content){@media(min-width:601px){
+  details.past-detail>summary{display:none}
+  details.past-detail::details-content{content-visibility:visible}
+}}
+@media(max-width:600px){
+  section.macro .al-cells{gap:0 var(--s3)}
+  .standouts .ah-label span,.rel-head .ah-label span,.continuity .ah-label span,.participation h3.ah-label span{display:block;margin:2px 0 0}
+  .eq-key{grid-template-columns:5.75rem minmax(0,1fr);row-gap:var(--s2)}.eq-key dt{white-space:normal}
+}
+
+/* -02-R1 · the phone spacing scale now lives in amon-foundation.css, canonical for every page. Here the Brief's own
+   fixed phone gaps (section 38+17, What-changed 40, Take-row 26, status 20, clocks 18 px, set in brief.html.j2) are
+   mapped onto it. Unchanged: type, line-height, the 44 px touch target, table cell padding, chart geometry. */
+@media(max-width:600px){
+  main>section{margin-top:var(--section-gap);padding-top:var(--section-pad)}
+  main>.changed,main>.read.after-changed{margin-top:var(--s6)}
+  main>.read.after-changed{padding-top:var(--s4)}
+  main>.ah-status{margin-top:var(--s4)}
+  main>.ah-clocks{margin-top:var(--s4)}
+  main>.take-row{margin-top:var(--s5)}
+  /* a mark bound to its word can end a line: its 44 px touch area grows leftward from the mark, not past the column */
+  details.cite>summary::after{left:auto;right:0;transform:translateY(-50%)}
+  .moves .window details.cite>summary::after,summary+.fine details.cite>summary::after,details.cite[open]>summary::after{transform:none}
+}

@@ -1,0 +1,18 @@
+{% macro disclosure(title, detail) -%}
+<span class="ah-disclosure-title">{{ title }}</span><span class="ah-disclosure-detail">{{ detail }}</span>
+{%- endmacro %}
+
+{% macro source_line(content) -%}
+<span class="ah-source-line">{{ content }}</span>
+{%- endmacro %}
+
+{% macro footer(site_root, methodology=none, theme=false) -%}
+<footer class="ah-publication-footer{% if theme %} ah-publication-footer--brief{% endif %}">
+{% if methodology or theme %}<div class="ah-publication-footer__controls">
+{% if methodology %}<span>{{ methodology }}</span>{% endif %}
+{% if theme %}<span class="theme-control"><label for="theme-choice">Theme</label><select id="theme-choice" aria-label="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></span>{% endif %}
+</div>{% endif %}
+<div class="ah-publication-footer__identity"><strong>Amon Hen</strong><span>An ongoing inquiry into markets.</span></div>
+<div class="ah-publication-footer__details"><a href="{{ site_root }}/about/index.html">About</a><a href="{{ site_root }}/index.html#sources-coverage">Sources &amp; methodology</a><small>&copy; 2026 Amon Hen</small></div>
+</footer>
+{%- endmacro %}

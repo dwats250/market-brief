@@ -1,0 +1,64 @@
+/* Research, About and the recorded-editions archive (AH-BRIEF-03). These pages share the Brief's editorial type
+   (serif heads, system sans prose, tabular figures) on the foundation's frame, masthead and tokens; amon-foundation.css
+   is included before this file. Rules in docs/AMON_DESIGN_SYSTEM.md. */
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+html{background:var(--paper);color:var(--ink);scroll-padding-block:1rem}
+body{margin:0;padding:0 0 var(--s7);font:var(--body)/var(--body-lh) var(--sans);font-variant-numeric:tabular-nums;overflow-wrap:break-word}
+a{color:var(--teal);text-underline-offset:3px}
+a:hover{color:var(--ink)}
+.reading{margin:var(--s5) 0 0;min-width:0}
+h1,h2,h3{text-wrap:balance}
+h1{font:500 clamp(34px,5.6vw,52px)/1.06 var(--serif);letter-spacing:-.02em;margin:var(--s4) 0 var(--s4)}
+h2{font:600 clamp(22px,3.2vw,28px)/1.2 var(--serif);letter-spacing:-.01em;margin:var(--section-gap) 0 var(--s3);padding-top:var(--section-pad);border-top:1px solid var(--line)}
+h3{font:600 17px/1.35 var(--sans);margin:var(--s5) 0 var(--s2)}
+p,ul,ol,dl{max-width:var(--measure)}
+p{margin:var(--s3) 0}
+.eyebrow,.clock{font:var(--label);letter-spacing:var(--label-track);text-transform:uppercase;color:var(--teal);margin:0}
+.deck{font-size:var(--deck);line-height:1.5;color:var(--ink);max-width:var(--measure);margin:0 0 var(--s3)}
+figure,.inset{background:var(--surface);margin:var(--s5) 0;padding:var(--s3) var(--s4);border-radius:6px;max-width:var(--measure)}
+img,svg{max-width:100%;height:auto}
+figcaption,.sources,footer{font-size:14px;color:var(--muted)}
+.limit{border-left:3px solid var(--amber);padding-left:var(--s3);color:var(--amber);font-size:14px}
+table{border-collapse:collapse;width:100%;max-width:var(--measure)}
+th,td{text-align:start;vertical-align:top;padding:6px 8px;border-bottom:1px solid var(--rule)}
+details{border-top:1px solid var(--rule)}
+summary{cursor:pointer;color:var(--teal);padding:12px 0;min-height:var(--target)}
+footer{border-top:1px solid var(--line);padding:var(--s3) 0;margin-top:var(--s7);max-width:none}
+.library{margin-top:var(--s7)}
+.library-index{padding-left:1.2rem}.library-index li{margin:6px 0}
+.reference-entry{border-top:1px solid var(--rule);padding:var(--s3) 0;max-width:var(--measure)}
+.reference-entry h3{margin-top:0}
+.letter figure img{display:block;width:100%}
+.reading section[id],.reading article[id]{scroll-margin-top:1rem}
+@media print{.ah-mast nav,.skip{display:none}}
+
+/* AH-LIBRARY-02: minimal fragment & collection styles reusing AH-BRIEF-06 tokens */
+.table-scroll{max-width:100%;overflow:auto;margin:var(--s3) 0}
+figure .table-scroll{margin:0}
+@media(max-width:600px){figure[data-detail="fine"],figure[data-detail=fine]{overflow-x:auto}figure[data-detail="fine"] img,figure[data-detail=fine] img{width:38rem;max-width:none}}
+strong.lead{font:600 11px/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--teal);margin-right:var(--s1)}
+aside.limit,aside.inset{margin:var(--s3) 0;padding:var(--s3) var(--s4);background:var(--surface);border-left:2px solid var(--line);max-width:var(--measure)}
+aside.limit{border-left-color:var(--amber)}
+aside.limit p:last-child,aside.inset p:last-child{margin-bottom:0}
+figure.withheld,.withheld-ref{padding:var(--s3) var(--s4);border:1px dashed var(--line);color:var(--muted);font-size:14px;max-width:var(--measure)}
+figure.withheld{padding:var(--s4)}
+.withheld-ref{display:inline-block;padding:2px var(--s2);border-radius:4px}
+blockquote{margin:var(--s3) 0;padding-left:var(--s4);border-left:2px solid var(--line);color:var(--muted);max-width:var(--measure)}
+pre,code{font-family:var(--mono);font-size:14px}
+pre{background:var(--surface);padding:var(--s3);overflow:auto;max-width:var(--measure)}
+hr{border:0;border-top:1px solid var(--rule);margin:var(--s5) 0;max-width:var(--measure)}
+.breadcrumb{font:var(--label);letter-spacing:var(--label-track);text-transform:uppercase;color:var(--muted);margin:var(--s3) 0 var(--s2);max-width:var(--measure)}
+.breadcrumb a{color:var(--teal);text-decoration:none}
+.breadcrumb a:hover{color:var(--ink);text-decoration:underline}
+.ah-disclosure{max-width:var(--measure);margin:var(--s3) 0;border-top:1px solid var(--rule)}
+.ah-disclosure summary{color:var(--ink);font:650 15px/20px var(--sans)}
+.ah-disclosure summary:hover{color:var(--teal)}
+dl.record{display:grid;grid-template-columns:max-content 1fr;gap:var(--s1) var(--s4);margin:var(--s3) 0 var(--s4);font-size:14px;max-width:var(--measure)}
+dl.record dt{color:var(--muted);font:var(--label);letter-spacing:var(--label-track);text-transform:uppercase}
+dl.record dd{margin:0}
+@media(max-width:600px){dl.record{grid-template-columns:1fr;gap:var(--s1)}}
+ul.docs,nav.toc ul{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s4);list-style:none;padding:0;margin:var(--s3) 0;max-width:var(--measure)}
+ul.docs a[aria-current="page"]{color:var(--teal);font-weight:600}
+.ah-entry .sheet{font-size:15px}
+@media print{.ah-disclosure,.breadcrumb,nav[aria-label="Entry documents"]{display:none}.ah-entry .sheet{font-size:12pt;max-width:none}}

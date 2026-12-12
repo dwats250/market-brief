@@ -576,7 +576,7 @@ def finalize_coverage(packet):
     incomplete_cpi = (any(s["id"] == "bls-cpi" and s["status"] not in USABLE for s in packet["sources"])
                       or any(r["source_id"] == "bls-cpi" and r["frequency"] == "release"
                              and r["status"] not in USABLE for r in packet["observations"]))
-    ready = ({"SPY", "QQQ"} <= anchors and {"bls", "bea", "fed-calendar"} <= calendar_complete
+    ready = ({"SPY", "QQQ"} <= anchors and {"bls", "bea"} <= calendar_complete
              and not incomplete_cpi)
     usable = bool(packet["derived"] or packet["events"] or packet["context_items"]
                   or any(r["status"] in USABLE for r in packet["observations"]))
@@ -604,6 +604,13 @@ def finalize_coverage(packet):
              ("sector ETF proxies present; constituent breadth unavailable"
               if any(r.get("topic") in SECTOR_ETFS for r in packet["derived"])
               else "no sector ETF proxies; constituent breadth unavailable")]
+    has_credit = any(
+        any(tok in (row.get(k) or "").lower() for tok in ("oas", "credit"))
+        for row in (*packet["observations"], *packet["derived"])
+        for k in ("topic", "metric", "source_id")
+    )
+    if not has_credit:
+        basis.append("credit spreads / HYG / LQD unmeasured")
     if packet["run"]["session"].get("session_gap"):
         basis.append("session gap / holiday")
     packet["coverage"]["basis"] = "Basis: " + " · ".join(basis)

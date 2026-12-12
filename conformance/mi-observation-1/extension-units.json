@@ -1,0 +1,296 @@
+{
+ "schema": "mi-observation-1-extension-units/1",
+ "description": "Proposed extension to the closed mi-observation/1 unit set (MI-CONVERGENCE-05, owner decision O4). The foundation's vectors.json is unchanged and its unit set stays closed; these three units cover 189 rows of the retained Brief archives that the closed set answers E_UNIT. `units`: name -> baseline and coverage requirements. `cases`: an observation, the codes the closed set gives (`expect`), and the codes with the extension applied (`expect_proposed`). A validator applies the extension only when explicitly asked (default off); nothing here is in force until the owner approves it.",
+ "status": "proposed",
+ "units": {
+  "bp_per_day": {
+   "baseline": false,
+   "coverage": false
+  },
+  "percent_level": {
+   "baseline": false,
+   "coverage": false
+  },
+  "thousand_jobs": {
+   "baseline": true,
+   "coverage": false
+  }
+ },
+ "cases": [
+  {
+   "name": "bp_per_day: a volatility in basis points per day",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "brief.yield_volatility",
+    "symbol": "DGS10",
+    "unit": "bp_per_day",
+    "source": "treasury",
+    "price_basis": "treasury_par_curve_daily",
+    "status": "ok",
+    "reason": "",
+    "value": 6.1,
+    "last_value": null,
+    "as_of": "2026-12-04",
+    "collected_at": "2026-12-05T21:05:01+00:00",
+    "session_date": "2026-12-04",
+    "baseline": null,
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_UNIT"
+   ],
+   "expect_proposed": []
+  },
+  {
+   "name": "percent_level: a rate level in percent",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "bls.unemployment_rate",
+    "symbol": "UNRATE",
+    "unit": "percent_level",
+    "source": "bls-empsit",
+    "price_basis": "bls_release",
+    "status": "ok",
+    "reason": "",
+    "value": 4.4,
+    "last_value": null,
+    "as_of": "2026-12-04",
+    "collected_at": "2026-12-05T21:05:01+00:00",
+    "session_date": "2026-12-04",
+    "baseline": null,
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_UNIT"
+   ],
+   "expect_proposed": []
+  },
+  {
+   "name": "thousand_jobs: a payroll change against the prior month",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "bls.change_in_payrolls",
+    "symbol": "PAYEMS",
+    "unit": "thousand_jobs",
+    "source": "bls-empsit",
+    "price_basis": "bls_release",
+    "status": "ok",
+    "reason": "",
+    "value": 64.0,
+    "last_value": null,
+    "as_of": "2026-12-05",
+    "collected_at": "2026-12-05T21:05:01+00:00",
+    "session_date": "2026-12-05",
+    "baseline": {
+     "session_date": "2026-11-01",
+     "basis": "prior month",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_UNIT"
+   ],
+   "expect_proposed": []
+  },
+  {
+   "name": "thousand_jobs without a baseline",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "bls.change_in_payrolls",
+    "symbol": "PAYEMS",
+    "unit": "thousand_jobs",
+    "source": "bls-empsit",
+    "price_basis": "bls_release",
+    "status": "ok",
+    "reason": "",
+    "value": 64.0,
+    "last_value": null,
+    "as_of": "2026-12-05",
+    "collected_at": "2026-12-05T21:05:01+00:00",
+    "session_date": "2026-12-05",
+    "baseline": null,
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_UNIT"
+   ],
+   "expect_proposed": [
+    "E_BASELINE"
+   ]
+  },
+  {
+   "name": "thousand_jobs with a baseline on its own session date",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "bls.change_in_payrolls",
+    "symbol": "PAYEMS",
+    "unit": "thousand_jobs",
+    "source": "bls-empsit",
+    "price_basis": "bls_release",
+    "status": "ok",
+    "reason": "",
+    "value": 64.0,
+    "last_value": null,
+    "as_of": "2026-12-05",
+    "collected_at": "2026-12-05T21:05:01+00:00",
+    "session_date": "2026-12-05",
+    "baseline": {
+     "session_date": "2026-12-05",
+     "basis": "prior month",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_UNIT"
+   ],
+   "expect_proposed": [
+    "E_BASELINE"
+   ]
+  },
+  {
+   "name": "percent_level may carry a baseline",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "bls.unemployment_rate",
+    "symbol": "UNRATE",
+    "unit": "percent_level",
+    "source": "treasury",
+    "price_basis": "treasury_par_curve_daily",
+    "status": "ok",
+    "reason": "",
+    "value": 4.4,
+    "last_value": null,
+    "as_of": "2026-12-04",
+    "collected_at": "2026-12-05T21:05:01+00:00",
+    "session_date": "2026-12-04",
+    "baseline": {
+     "session_date": "2026-10-01",
+     "basis": "prior month",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_UNIT"
+   ],
+   "expect_proposed": []
+  },
+  {
+   "name": "bp_per_day with coverage above expected",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "m",
+    "symbol": "x",
+    "unit": "bp_per_day",
+    "source": "treasury",
+    "price_basis": "treasury_par_curve_daily",
+    "status": "ok",
+    "reason": "",
+    "value": 1.0,
+    "last_value": null,
+    "as_of": "2026-12-04",
+    "collected_at": "2026-12-05T21:05:01+00:00",
+    "session_date": "2026-12-04",
+    "baseline": null,
+    "coverage": {
+     "n": 300,
+     "expected": 252
+    },
+    "input_sha256": null
+   },
+   "expect": [
+    "E_UNIT"
+   ],
+   "expect_proposed": [
+    "E_COVERAGE"
+   ]
+  },
+  {
+   "name": "bp_per_day with its observation missing",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "x",
+    "symbol": "x",
+    "unit": "bp_per_day",
+    "source": "treasury",
+    "price_basis": "treasury_par_curve_daily",
+    "status": "missing",
+    "reason": "not published",
+    "value": null,
+    "last_value": null,
+    "as_of": "2026-12-04",
+    "collected_at": "2026-12-05T21:05:01+00:00",
+    "session_date": "2026-12-04",
+    "baseline": null,
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_UNIT"
+   ],
+   "expect_proposed": []
+  },
+  {
+   "name": "a near-miss unit name is still unknown",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "x",
+    "symbol": "x",
+    "unit": "bp_per_days",
+    "source": "treasury",
+    "price_basis": "treasury_par_curve_daily",
+    "status": "ok",
+    "reason": "",
+    "value": 6.1,
+    "last_value": null,
+    "as_of": "2026-12-04",
+    "collected_at": "2026-12-05T21:05:01+00:00",
+    "session_date": "2026-12-04",
+    "baseline": null,
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [
+    "E_UNIT"
+   ],
+   "expect_proposed": [
+    "E_UNIT"
+   ]
+  },
+  {
+   "name": "a unit of the closed set is unaffected",
+   "observation": {
+    "schema": "mi-observation/1",
+    "metric": "tape.change_pct",
+    "symbol": "x",
+    "unit": "pct_change",
+    "source": "treasury",
+    "price_basis": "treasury_par_curve_daily",
+    "status": "ok",
+    "reason": "",
+    "value": 1.0,
+    "last_value": null,
+    "as_of": "2026-12-04",
+    "collected_at": "2026-12-05T21:05:01+00:00",
+    "session_date": "2026-12-04",
+    "baseline": {
+     "session_date": "2026-12-03",
+     "basis": "prior close",
+     "value": null
+    },
+    "coverage": null,
+    "input_sha256": null
+   },
+   "expect": [],
+   "expect_proposed": []
+  }
+ ]
+}

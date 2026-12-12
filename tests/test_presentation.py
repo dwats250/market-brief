@@ -186,6 +186,20 @@ def test_basis_labels_sector_etfs_as_proxies_and_never_claims_comprehensive_brea
     assert "no sector ETF proxies; constituent breadth unavailable" in packet["coverage"]["basis"]
 
 
+def test_basis_explicitly_declares_unmeasured_credit_coverage():
+    packet = fixture_packet()
+    assert "credit spreads / HYG / LQD unmeasured" in packet["coverage"]["basis"]
+    _, page = render(packet, narrative())
+    assert "credit spreads / HYG / LQD unmeasured" in page.split("Technical details", 1)[1]
+    packet["observations"].append(dict(
+        id="OAS-1", topic="HY OAS", metric="credit spread", value=3.15, unit="pct",
+        baseline="prior close", observed_at=packet["run"]["target_time"],
+        source_id="credit-feed", status="AVAILABLE", reason="", frequency="daily",
+    ))
+    finalize_coverage(packet)
+    assert "credit spreads / HYG / LQD unmeasured" not in packet["coverage"]["basis"]
+
+
 def test_basis_describes_current_prints_without_premarket_wording():
     packet = packet_at(utc("2026-09-08T20:03:00+00:00"))
     _, page = render(packet, narrative())

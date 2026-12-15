@@ -113,7 +113,7 @@ def test_the_archived_rejection_publishes_observations_only_with_no_narrative(ch
     assert fallback["response_id"] == metadata["model"]["response_id"]
     assert fallback["prompt_hash"] == metadata["model"]["prompt_hash"]
     markdown, page = render(packet, data_only=fallback)
-    assert 'class="notice"' not in page and "<h1>" not in page
+    assert 'class="notice"' not in page and page.count("<h1") == page.count('<h1 class="dek">') == 1
     assert f"<summary>Session details</summary><p>{html.escape(DATA_ONLY_HEADING)}</p>" in page
     assert DATA_ONLY_HEADING in markdown
     assert "Wednesday, November 25, 2026" in page and f"({checkpoint})" in page
@@ -232,7 +232,7 @@ def test_a_rejected_premarket_with_no_analysis_publishes_observations_only(day):
     assert day.run(f"{TUE}T13:01:00+00:00", "PREMARKET", command="schedule", wire=True) == 0
     assert day.calls == ["PREMARKET"] and day.published == ["PREMARKET"]
     page = day.page("PREMARKET")
-    assert 'class="notice"' not in page and "<h1>" not in page
+    assert 'class="notice"' not in page and page.count("<h1") == page.count('<h1 class="dek">') == 1
     assert f"<summary>Session details</summary><p>{html.escape(DATA_ONLY_HEADING)}</p>" in page
     assert "Tuesday, September 8, 2026" in page
     assert_no_leak(page, LEAKS)
@@ -619,7 +619,7 @@ def test_the_archived_hourly_1200_refresh_publishes_observations_only(tmp_path):
     assert fallback["reason"] == metadata["error"] and fallback["evidence_hash"] == metadata["evidence_hash"]
     assert fallback["current_prints"] > 0
     markdown, page = render(packet, data_only=fallback)
-    assert 'class="notice"' not in page and "<h1>" not in page
+    assert 'class="notice"' not in page and page.count("<h1") == page.count('<h1 class="dek">') == 1
     assert f"<summary>Session details</summary><p>{html.escape(DATA_ONLY_HEADING)}</p>" in page
     assert DATA_ONLY_HEADING in markdown
     assert "Wednesday, November 25, 2026" in page and "(HOURLY_1200)" in page

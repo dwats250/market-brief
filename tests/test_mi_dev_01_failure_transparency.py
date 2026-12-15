@@ -122,4 +122,10 @@ def test_the_recovered_and_carried_pages_are_byte_identical(checkpoint):
     run, folder = retained(checkpoint)
     page = render(run["evidence"], run.get("narrative"), run.get("analyst_context"), glance=run["glance"]["view"],
                   interpretation=run["interpretation_record"])[1]
+    # MI-INTEGRITY-01 (DB-01) added these two phrases to the fund line; every other byte is as published.
+    for added in (" · price change, not adjusted for distributions",
+                  ". On the day a fund pays a distribution its price falls by about that amount, and the change shown "
+                  "includes that fall"):
+        assert page.count(added) == 1
+        page = page.replace(added, "")
     assert page == (folder / "brief.html").read_text()

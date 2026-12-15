@@ -1,0 +1,46 @@
+{
+ "note": "December 15, 2026. `close`: iShares product pages, closing price as of Dec 14, 2026 (issuer). `rate`: OKX contract-adjustment notice, Dec 14, 2026 (vendor; EWY also on Fidelity); the ex-date is confirmed by a second vendor's adjusted closes (139.47-16.0817=123.39, 80.57-7.4520=73.12). `printed_pct`: the moves run live-hourly_1100-160212-3e3da63e displayed. The corporate-actions envelope follows Alpaca's documented fields; it is not a recorded response.",
+ "funds": {
+  "EWY": {
+   "close": 139.47,
+   "printed_pct": -13.97
+  },
+  "EWJ": {
+   "close": 86.36,
+   "printed_pct": -1.05
+  },
+  "EWT": {
+   "close": 80.57,
+   "printed_pct": -11.47
+  },
+  "EWH": {
+   "close": 21.66,
+   "printed_pct": -1.62
+  },
+  "EWG": {
+   "close": 39.18,
+   "printed_pct": -0.31
+  }
+ },
+ "corporate_actions": {
+  "corporate_actions": {
+   "cash_dividends": [
+    {
+     "symbol": "EWY",
+     "ex_date": "2026-12-15",
+     "rate": 16.081677,
+     "special": false,
+     "foreign": false
+    },
+    {
+     "symbol": "EWT",
+     "ex_date": "2026-12-15",
+     "rate": 7.451998,
+     "special": false,
+     "foreign": false
+    }
+   ]
+  },
+  "next_page_token": null
+ }
+}

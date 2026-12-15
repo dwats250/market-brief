@@ -14,7 +14,8 @@ import os
 import time
 from datetime import datetime, timezone
 
-from .collect import _alpaca_intraday, _alpaca_request
+from . import experiments
+from .collect import _alpaca_intraday, _alpaca_request, _snapshot_prior_close, alpaca_distributions
 from .evidence import ET, ROOT, USABLE, normalize_observation, timestamp
 
 MARKETS = (("EWY", "Korea"), ("EWJ", "Japan"), ("EWT", "Taiwan"), ("EWH", "Hong Kong"), ("EWG", "Germany"))
@@ -35,6 +36,12 @@ def alpaca_snapshots(symbols):
                            time.monotonic() + 20, key_id, secret_key)
 
 
+def distributions_for(symbols, day):
+    """The funds' cash distributions going ex on `day` (`collect.alpaca_distributions`), on the same keys."""
+    return alpaca_distributions(symbols, day, time.monotonic() + 20, os.environ["APCA_API_KEY_ID"],
+                                os.environ["APCA_API_SECRET_KEY"])
+
+
 def utc_now():
     return datetime.now(timezone.utc)
 
@@ -50,9 +57,17 @@ def resolve(now, session, checkpoint, fetch=alpaca_snapshots, clock=utc_now):
         if payload is None:
             return None
         retrieved = max(now, clock())
-        missing = {}
+        missing, paid, checked = {}, {}, {}
+        if experiments.enabled("distribution_adjusted_proxies"):
+            # A lookup that fails leaves the prices standing as price changes, and the line says so (`view`).
+            try:
+                paid = distributions_for(CODES, now.astimezone(ET).date().isoformat())
+                checked = dict(distributions="checked")
+            except Exception as exc:  # noqa: BLE001 - optional data, as below
+                checked = dict(distributions=f"not checked: {type(exc).__name__}")
         rows = {row["topic"]: row for row in _alpaca_intraday(
-            payload, [{"symbol": code} for code in CODES], now, retrieved, "alpaca-iex", missing)}
+            payload, [{"symbol": code} for code in CODES], now, retrieved, "alpaca-iex", missing,
+            distributions=paid)}
         close = timestamp(session["close"])
         markets = {}
         for code in CODES:
@@ -64,9 +79,16 @@ def resolve(now, session, checkpoint, fetch=alpaca_snapshots, clock=utc_now):
             markets[code] = dict(change_pct=round(row["value"], 2) if usable else None,
                                  observed_at=row["observed_at"] if usable else None,
                                  reason="" if usable else row["reason"])
-        return dict(status="ok", markets=markets)
+            if usable and code in paid:
+                alone = 100 * ((1 + row["value"] / 100) * (1 - paid[code] / _prior_close(payload[code], now)) - 1)
+                markets[code].update(distribution=paid[code], price_change_pct=round(alone, 2))
+        return dict(status="ok", markets=markets, **checked)
     except Exception as exc:  # noqa: BLE001 - optional data: any failure is a quiet unavailable state
         return dict(status="unavailable", markets={}, reason=type(exc).__name__)
+
+
+def _prior_close(snapshot, now):
+    return _snapshot_prior_close(snapshot, now.astimezone(ET).date().isoformat())[1]
 
 
 def percentile(change_pct, history):
@@ -137,11 +159,16 @@ def view(record, baseline=None):
         share = percentile(row["change_pct"], history["abs_returns"]) if history else None
         rank = ("" if share is None else "largest in its baseline" if share >= 100
                 else f"larger than {share:g}% of its daily moves")
+        if row.get("distribution"):
+            rank = "; ".join(filter(None, [f"after a ${row['distribution']:.2f} distribution",
+                                           f"price alone {signed(row['price_change_pct'])}", rank]))
         items.append(dict(code=code, label=label, text=signed(row["change_pct"]), rank=rank,
                           unusual=share is not None and share >= THRESHOLD,
                           when=f"{observed:%-I:%M %p} ET"))
     day = max(days) if days else None
     window = (f"{min(h['start'] for h in baseline.values())} to {max(h['end'] for h in baseline.values())}"
               if baseline else "")
-    return dict(status=record["status"], markets=items, threshold=f"{THRESHOLD:g}", window=window,
+    return dict(status=record["status"], markets=items,
+                adjusted=record.get("distributions") == "checked",
+                threshold=f"{THRESHOLD:g}", window=window,
                 session=f"{WEEKDAYS[day.weekday()]}, {day:%b} {day.day}" if day else "")

@@ -102,7 +102,8 @@ def test_the_line_publishes_and_stays_out_of_evidence_and_context(day, monkeypat
         lambda codes: {c: snap(101.0, when=when) for c in codes}, lambda: when + timedelta(seconds=12)))
     assert day.run(f"{TUE}T14:01:00+00:00", "OPEN_30M") == 0
     page = day.page("OPEN_30M")
-    assert "Global equity proxies<br>EWY +1.00% · EWJ +1.00%" in page and "They are proxies" in page
+    assert ("Global equity proxies · price change, not adjusted for distributions<br>EWY +1.00% · "
+            "EWJ +1.00%") in page and "They are proxies" in page
     assert "EWG +1.00%</summary>" in page and "Prices from the Tue, Sep 8 US session." in page
     for name in ("evidence.json", "analyst_context.json"):
         text = (day.folder("OPEN_30M") / name).read_text()

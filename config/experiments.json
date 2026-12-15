@@ -13,13 +13,15 @@
     "macro_relationships": false,
     "participation_section": false,
     "analysis_depth": false,
-    "brief_composition": false
+    "brief_composition": false,
+    "distribution_adjusted_proxies": false
   },
   "analysis": {
     "context_projection": false,
     "usage_record": false,
     "session_basis_labels": false,
-    "depth_fields": false
+    "depth_fields": false,
+    "distribution_adjusted_prints": false
   },
   "session_timeline": {}
 }

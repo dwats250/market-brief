@@ -738,6 +738,14 @@ def table_notes(rows, change_label, packet, session):
         names = ", ".join(after_hours)
         notes.append(f"No print for {names}: the latest trade came after the {close} close, and after-hours trades "
                      "never stand for the session.")
+    shown = {row["symbol"] for row in rows if row["intraday"]["id"]}
+    paid = sorted((r["topic"], match[1]) for r in packet["observations"] if r.get("topic") in shown
+                  and r.get("frequency") == "intraday"
+                  and (match := re.search(r" less a \$([\d.]+) cash distribution$", r.get("baseline") or "")))
+    if paid:
+        notes.append(f"Change leaves out a cash distribution that went ex this session: "
+                     f"{', '.join(f'{name} ${float(amount):.2f}' for name, amount in paid)}. "
+                     "The 20-session and 50DMA columns are price alone.")
     lag = packet.get("history_lag")
     if lag and rows:
         notes.append(f"The 20-session and 50DMA columns use daily history through "

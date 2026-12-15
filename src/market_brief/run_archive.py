@@ -31,7 +31,8 @@ GLANCE_FILE = "glance.json"
 GLANCE_SCHEMA = "mb-glance/1"
 ACCEPTED = frozenset({"PASS", "DEGRADED"})
 GLANCE_MEASURE = "latest trade against the fund's previous US regular-session close"
-ADJUSTED_MEASURE = GLANCE_MEASURE + ", less any cash distribution going ex that session"
+ADJUSTED_MEASURE = GLANCE_MEASURE + ", " \
+    "less any cash distribution the price provider has on file as going ex that session"
 GLANCE_BASIS = "US-listed country ETF, last trade in US dollars (Alpaca IEX snapshot)"
 SHOWN_MARK = '<details class="proof glance">'
 

@@ -36,9 +36,9 @@ def alpaca_snapshots(symbols):
                            time.monotonic() + 20, key_id, secret_key)
 
 
-def distributions_for(symbols, day):
-    """The funds' cash distributions going ex on `day` (`collect.alpaca_distributions`), on the same keys."""
-    return alpaca_distributions(symbols, day, time.monotonic() + 20, os.environ["APCA_API_KEY_ID"],
+def distributions_for(day):
+    """The run's one distributions answer for `day` (`collect.alpaca_distributions`), on the same keys."""
+    return alpaca_distributions(day, time.monotonic() + 20, os.environ["APCA_API_KEY_ID"],
                                 os.environ["APCA_API_SECRET_KEY"])
 
 
@@ -57,12 +57,12 @@ def resolve(now, session, checkpoint, fetch=alpaca_snapshots, clock=utc_now):
         if payload is None:
             return None
         retrieved = max(now, clock())
-        missing, paid, checked = {}, {}, {}
+        missing, paid, undated, checked = {}, {}, (), {}
         if experiments.enabled("distribution_adjusted_proxies"):
             # A lookup that fails leaves the prices standing as price changes, and the line says so (`view`).
             try:
-                paid = distributions_for(CODES, now.astimezone(ET).date().isoformat())
-                checked = dict(distributions="checked")
+                paid, undated = distributions_for(now.astimezone(ET).date().isoformat())
+                checked = dict(distributions="checked", distributions_on_file=sorted(set(paid).intersection(CODES)))
             except Exception as exc:  # noqa: BLE001 - optional data, as below
                 checked = dict(distributions=f"not checked: {type(exc).__name__}")
         rows = {row["topic"]: row for row in _alpaca_intraday(
@@ -82,6 +82,8 @@ def resolve(now, session, checkpoint, fetch=alpaca_snapshots, clock=utc_now):
             if usable and code in paid:
                 alone = 100 * ((1 + row["value"] / 100) * (1 - paid[code] / _prior_close(payload[code], now)) - 1)
                 markets[code].update(distribution=paid[code], price_change_pct=round(alone, 2))
+            elif usable and code in undated:
+                markets[code]["undated_distribution"] = True
         return dict(status="ok", markets=markets, **checked)
     except Exception as exc:  # noqa: BLE001 - optional data: any failure is a quiet unavailable state
         return dict(status="unavailable", markets={}, reason=type(exc).__name__)
@@ -155,13 +157,16 @@ def view(record, baseline=None):
             continue
         observed = timestamp(row["observed_at"]).astimezone(ET)
         days.add(observed.date())
-        history = baseline.get(code)
+        # A baseline is made of price-only days, so a change less a distribution is not ranked against it.
+        history = None if row.get("distribution") else baseline.get(code)
         share = percentile(row["change_pct"], history["abs_returns"]) if history else None
         rank = ("" if share is None else "largest in its baseline" if share >= 100
                 else f"larger than {share:g}% of its daily moves")
         if row.get("distribution"):
-            rank = "; ".join(filter(None, [f"after a ${row['distribution']:.2f} distribution",
-                                           f"price alone {signed(row['price_change_pct'])}", rank]))
+            rank = (f"after a ${row['distribution']:.2f} distribution; "
+                    f"price alone {signed(row['price_change_pct'])}")
+        elif row.get("undated_distribution"):
+            rank = "a distribution is on file without its ex-date; price change alone"
         items.append(dict(code=code, label=label, text=signed(row["change_pct"]), rank=rank,
                           unusual=share is not None and share >= THRESHOLD,
                           when=f"{observed:%-I:%M %p} ET"))

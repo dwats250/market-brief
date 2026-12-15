@@ -75,7 +75,8 @@ def test_a_provider_failure_after_the_request_with_no_analysis_publishes_observa
     assert day.calls == ["PREMARKET"], "exactly one request, never repeated"
     assert day.published == ["PREMARKET"]
     page = day.page("PREMARKET")
-    assert f"<h1>{html.escape(DATA_ONLY_HEADING)}</h1>" in page
+    assert 'class="notice"' not in page and "<h1>" not in page
+    assert f"<summary>Session details</summary><p>{html.escape(DATA_ONLY_HEADING)}</p>" in page
     assert "could not be completed, so this page carries no analysis" in page
     assert_no_leak(page, LEAKS)
     metadata = day.metadata("PREMARKET")

@@ -31,6 +31,7 @@ GLANCE_FILE = "glance.json"
 GLANCE_SCHEMA = "mb-glance/1"
 ACCEPTED = frozenset({"PASS", "DEGRADED"})
 GLANCE_MEASURE = "latest trade against the fund's previous US regular-session close"
+ADJUSTED_MEASURE = GLANCE_MEASURE + ", less any cash distribution going ex that session"
 GLANCE_BASIS = "US-listed country ETF, last trade in US dollars (Alpaca IEX snapshot)"
 SHOWN_MARK = '<details class="proof glance">'
 
@@ -66,7 +67,8 @@ def glance_snapshot(record, view, shown, target_time=None):
     seen = [row["observed_at"] for row in observations if row["observed_at"]]
     as_of = max(seen, key=timestamp) if seen else None
     return dict(schema=GLANCE_SCHEMA, status=record.get("status"), shown=bool(shown), target_time=target_time,
-                unit="%", measure=GLANCE_MEASURE, price_basis=GLANCE_BASIS, as_of=as_of,
+                unit="%", measure=ADJUSTED_MEASURE if record.get("distributions") == "checked" else GLANCE_MEASURE,
+                price_basis=GLANCE_BASIS, as_of=as_of,
                 observations=observations, record=record, view=view)
 
 

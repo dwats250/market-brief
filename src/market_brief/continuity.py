@@ -8,6 +8,7 @@ factual record remains usable on its own.
 """
 
 import json
+import re
 import uuid
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -458,6 +459,50 @@ def _is_daily(ref, watch, prior):
     return any(row and row.get("frequency") == "daily" for row in rows)
 
 
+def _horizon_print(ref, watch, prior):
+    """The latest print of `ref` that stands for an expired watch's horizon, as `(instant, namespaced ref)`, or None
+    (the rule `horizon_refs` states). The horizon's own clocks must parse; the caller answers for that."""
+    horizon = watch.get("horizon") or {}
+    written, ends = timestamp(watch["first_observed_at"]), timestamp(horizon["expires_at"])
+    best = None
+    for anchor in ANCHORS:
+        row = (prior.get("snapshots", {}).get(anchor) or {}).get(ref)
+        if (not row or row.get("frequency") != "intraday" or row.get("status") not in USABLE
+                or row.get("value") is None or row.get("run_id") == watch.get("origin_run_id")
+                or "T" not in str(row.get("observed_at") or "")):
+            continue
+        try:
+            observed = timestamp(row["observed_at"])
+        except (TypeError, ValueError):
+            continue
+        if (written < observed <= ends and ends - observed <= HORIZON_WINDOW
+                and _observation_date(row) == horizon.get("expires_session")
+                and (best is None or observed > best[0])):
+            best = (observed, f"{anchor}:{ref}")
+    return best
+
+
+def named_prints(watch, rows):
+    """The intraday rows of `rows` (`{id: row}`) whose instrument the watch's own tests name by symbol but whose print
+    the watch does not cite (MI-INTEGRITY-01, DB-05): "NVDA matches or beats QQQ" citing NVDA alone names QQQ's."""
+    tests = " ".join(str(watch.get(key) or "") for key in ("confirmation", "contradiction"))
+    cited = set(watch.get("evidence_refs", []))
+    return {ident for ident, row in rows.items()
+            if row.get("frequency") == "intraday" and ident not in cited and row.get("topic")
+            and re.search(rf"(?<![\w.]){re.escape(row['topic'])}(?!\w)", tests)}
+
+
+def comparator_refs(watch, prior):
+    """Horizon prints of the instruments a decided watch is tested against but does not cite, as namespaced refs.
+
+    They meet the same horizon rule as the watch's own prints and only widen what its verdict may cite beside them:
+    they never make a watch assessable, never stand alone, and their absence never blocks one."""
+    if not horizon_refs(watch, prior):
+        return []
+    named = set().union(*(named_prints(watch, rows or {}) for rows in prior.get("snapshots", {}).values()))
+    return [found[1] for ref in sorted(named) if (found := _horizon_print(ref, watch, prior))]
+
+
 def horizon_refs(watch, prior):
     """The prints that decide an expired watch at its horizon, as namespaced prior refs (WP-MB-TRUTH-01).
 
@@ -471,9 +516,8 @@ def horizon_refs(watch, prior):
     """
     if watch.get("lifecycle") != "expired":
         return []
-    horizon = watch.get("horizon") or {}
     try:
-        written, ends = timestamp(watch["first_observed_at"]), timestamp(horizon["expires_at"])
+        timestamp(watch["first_observed_at"]), timestamp((watch.get("horizon") or {})["expires_at"])
     except (KeyError, TypeError, ValueError):
         return []
     refs, needed = [], 0
@@ -481,21 +525,7 @@ def horizon_refs(watch, prior):
         if _is_daily(ref, watch, prior):
             continue
         needed += 1
-        best = None
-        for anchor in ANCHORS:
-            row = (prior.get("snapshots", {}).get(anchor) or {}).get(ref)
-            if (not row or row.get("frequency") != "intraday" or row.get("status") not in USABLE
-                    or row.get("value") is None or row.get("run_id") == watch.get("origin_run_id")
-                    or "T" not in str(row.get("observed_at") or "")):
-                continue
-            try:
-                observed = timestamp(row["observed_at"])
-            except (TypeError, ValueError):
-                continue
-            if (written < observed <= ends and ends - observed <= HORIZON_WINDOW
-                    and _observation_date(row) == horizon.get("expires_session")
-                    and (best is None or observed > best[0])):
-                best = (observed, f"{anchor}:{ref}")
+        best = _horizon_print(ref, watch, prior)
         if best:
             refs.append(best[1])
     return refs if refs and len(refs) == needed else []
@@ -604,6 +634,7 @@ def _citable_idents(prior, comparisons):
     for record in [*prior["watches"], *prior["relationships"], *([prior["read"]] if prior.get("read") else [])]:
         idents |= set(record.get("evidence_refs", []))
     idents |= {c["prior_ref"].split(":", 1)[1] for c in comparisons if c["status"] == "changed"}
+    idents |= {ref.split(":", 1)[1] for watch in prior["watches"] for ref in comparator_refs(watch, prior)}
     return idents
 
 
@@ -624,7 +655,7 @@ def continuity_context(prior, comparisons, profile=None):
     changed_refs = {c["prior_ref"] for c in comparisons if c["status"] == "changed"}
     observed = set()
     watches = []
-    deciding = set()
+    deciding, relative = set(), False
     for watch in prior["watches"]:
         record = dict(id=watch["id"], lifecycle=watch["lifecycle"],
                       evaluability=evaluability(watch, prior, comparisons),
@@ -637,6 +668,12 @@ def continuity_context(prior, comparisons, profile=None):
             # Present only when the horizon's own prints decide the watch, so other contexts are unchanged.
             record["horizon_refs"] = decided_by
             deciding |= set(decided_by)
+            compared_with = comparator_refs(watch, prior)
+            if compared_with:
+                # Present only when the watch's tests name an instrument it does not cite.
+                record["comparator_refs"] = compared_with
+                deciding |= set(compared_with)
+                relative = True
         if watch.get("values"):
             # The numbers the criteria quote, as the author saw them, with the identity that labels them;
             # they are not current evidence.
@@ -682,6 +719,9 @@ def continuity_context(prior, comparisons, profile=None):
         prior_state["note"] += (
             " An expired watch with horizon_refs is judged on those snapshots, the last regular-session prints at "
             "its horizon, never on later prints from another session; a verdict cites only them.")
+    if relative:
+        prior_state["note"] += (" It may also cite its comparator_refs, the same prints for the instruments its test "
+                                "names, beside a horizon ref.")
     if prior.get("reason"):
         prior_state["limitation"] = prior["reason"]
     if not bounded:
@@ -741,10 +781,14 @@ def validate_state(narrative, context, shown, topics):
             cited = set(update["evidence_ids"])
             background = {ref for ref in cited if ":" in ref and "T" not in str(
                 (prior_values(context).get(ref) or {}).get("observed_at") or "T")}
-            if update["assessment"] != "unresolved" and (not cited & set(watch["horizon_refs"])
-                                                        or not cited <= set(watch["horizon_refs"]) | background):
+            required, beside = set(watch["horizon_refs"]), set(watch.get("comparator_refs", []))
+            foreign = cited - required - beside - background
+            if update["assessment"] != "unresolved" and (foreign or not cited & required):
+                found = [f"not allowed {', '.join(sorted(foreign))}"] if foreign else []
+                found.append(f"required one of {', '.join(watch['horizon_refs'])}")
+                found += [f"also allowed {', '.join(sorted(beside))}"] if beside else []
                 raise ValueError(f"a verdict on an expired watch must cite only its horizon prints at "
-                                 f"watch_updates[{index}]: {', '.join(watch['horizon_refs'])}")
+                                 f"watch_updates[{index}]: {'; '.join(found)}")
         elif not any(":" not in ref for ref in update["evidence_ids"]) and watch["evaluability"] == "assessable":
             raise ValueError("an assessed watch must cite current evidence")
     for index, relationship in enumerate(narrative["relationships"]):
@@ -754,7 +798,9 @@ def validate_state(narrative, context, shown, topics):
         if carried is not None and (carried not in carried_relationships or relationship["assessment"] == "new"):
             raise ValueError("relationship names an unknown carried record or restarts it as new")
         if not set(relationship["instruments"]) <= topics:
-            raise ValueError("relationship names an instrument outside the supplied evidence")
+            outside = sorted(set(relationship["instruments"]) - topics)
+            raise ValueError(f"relationship names an instrument outside the supplied evidence at "
+                             f"relationships[{index}]: {', '.join(outside)}")
         check_refs(relationship, carried is not None, f"relationships[{index}]")
     seen = set()
     for index, change in enumerate(narrative["changes"]):
@@ -905,6 +951,7 @@ def edition_state(packet, narrative, prior, comparisons, context_hash, narrative
     wanted = {ident for ident, row in catalog.items() if row["topic"] in ANCHOR_INSTRUMENTS}
     for watch in watches:
         wanted |= set(watch["evidence_refs"])
+        wanted |= named_prints(watch, catalog)
     for relationship in relationships:
         wanted |= set(relationship["evidence_refs"])
     wanted |= set(narrative["character"]["evidence_ids"])
@@ -1092,6 +1139,7 @@ def carried_state(packet, prior, comparisons, interpretation, app_version=""):
     wanted = {ident for ident, row in catalog.items() if row["topic"] in ANCHOR_INSTRUMENTS}
     for watch in watches:
         wanted |= set(watch["evidence_refs"])
+        wanted |= named_prints(watch, catalog)
     for relationship in relationships:
         wanted |= set(relationship["evidence_refs"])
     if character:

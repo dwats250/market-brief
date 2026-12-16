@@ -772,7 +772,7 @@ def validate_narrative(narrative, packet, context=None, schema=None, depth=None)
     attention = narrative["attention"]
     selected = [item["id"] for item in attention]
     if not set(selected) <= admitted:
-        raise ValueError("unknown attention trigger")
+        raise ValueError("unknown attention trigger: " + ", ".join(sorted(set(selected) - admitted)))
     if len(set(selected)) != len(selected):
         raise ValueError("repeated attention trigger")
     for item in attention:
@@ -789,7 +789,7 @@ def validate_narrative(narrative, packet, context=None, schema=None, depth=None)
                 raise ValueError("watch references unknown event horizon")
         records = [catalog[ident] for ident in watch["evidence_ids"] if ident in catalog]
         if records and all(row.get("magnitude") == "SMALL" for row in records):
-            raise ValueError("SMALL observations cannot anchor a watch")
+            raise ValueError("SMALL observations cannot anchor a watch: " + ", ".join(watch["evidence_ids"]))
     return narrative
 
 

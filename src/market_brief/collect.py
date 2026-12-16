@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 
 import exchange_calendars as xcals
 
+from . import experiments
 from .actuals import (
     FAMILIES,
     MONTHS,
@@ -868,6 +869,34 @@ def _alpaca_request(path, params, deadline, key_id, secret_key):
         raise SourceError("Alpaca network or response failure") from None
 
 
+def cash_distributions(payload, day):
+    """`{symbol: dollars a share}` going ex on `day` (ISO), from a corporate-actions answer (MI-INTEGRITY-01, DB-01).
+
+    Several records for one symbol (income, capital gains) add up. A record without a usable dollar amount gives None:
+    the fund is known to trade ex-distribution and by how much is not, so nothing is guessed. An answer that is not one
+    complete list raises: it never reads as "no distribution"."""
+    actions = payload.get("corporate_actions") if isinstance(payload, dict) else None
+    rows = actions.get("cash_dividends", []) if isinstance(actions, dict) else None
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows) or payload.get("next_page_token"):
+        raise SourceError("corporate-actions answer is not a complete list")
+    paid = {}
+    for row in rows:
+        symbol, rate = row.get("symbol"), row.get("rate")
+        if row.get("ex_date") != day or not isinstance(symbol, str):
+            continue
+        usable = finite_number(rate) and rate > 0 and (row.get("currency") or "USD") == "USD"
+        paid[symbol] = paid.get(symbol, 0) + rate if usable and paid.get(symbol, 0) is not None else None
+    return paid
+
+
+def alpaca_distributions(symbols, day, deadline, key_id, secret_key):
+    """One request: the cash distributions of `symbols` going ex on `day`. Alpaca does not promise when an announced
+    action appears, so an empty answer means none is on file, not that none exists."""
+    return cash_distributions(_alpaca_request("/v1/corporate-actions", {
+        "symbols": ",".join(symbols), "types": "cash_dividend", "start": day, "end": day, "limit": 1000,
+    }, deadline, key_id, secret_key), day)
+
+
 def _bar_date(value):
     return timestamp(value).date().isoformat()
 
@@ -925,7 +954,7 @@ def _snapshot_prior_close(snapshot, trade_date):
 
 
 def _alpaca_intraday(payload, histories, now, retrieved_at, source_id, missing=None, prior_session=None,
-                     recovered=()):
+                     recovered=(), distributions=None):
     """Current prints from one snapshot response. `missing`, when given, receives {symbol: reason} for every
     symbol the response reported but this function did not admit, so no drop is silent.
 
@@ -933,6 +962,8 @@ def _alpaca_intraday(payload, histories, now, retrieved_at, source_id, missing=N
     history carries that bar (the main collection), it is the authority: the snapshot's own bar for the same date
     must agree with it, and the date must be the exchange's prior session (`prior_session`) when one is supplied.
     Where no history is carried (the Glance proxies), the snapshot's latest bar dated before the trade stands.
+    `distributions` (`cash_distributions`) is what each symbol pays to holders before this session: the prior close
+    is compared less that amount, and a payment of unknown size drops the print.
     An unavailable or inconsistent prior close drops the print; an older close is never substituted.
     """
     observations = []
@@ -995,12 +1026,20 @@ def _alpaca_intraday(payload, histories, now, retrieved_at, source_id, missing=N
         if not finite_number(value):
             missing[symbol] = "no trade or prior close in the snapshot"
             continue
+        paid_note = ""
+        if symbol in (distributions or {}):
+            paid = distributions[symbol]
+            if paid is None or not 0 < paid < close:
+                missing[symbol] = "went ex-distribution this session; no usable amount"
+                continue
+            paid_note = f", less a ${paid:.4f} distribution; price alone {value:+.2f}%"
+            value = 100 * (price / (close - paid) - 1)
         observations.append(dict(id=f"{symbol}-intraday", topic=symbol, metric="premarket return",
             value=value, unit="%", baseline="Alpaca IEX latest trade versus previous regular close",
             frequency="intraday", observed_at=observed_at, retrieved_at=retrieved_at.isoformat(),
             source_id=source_id, status="AVAILABLE",
             reason=(f"feed=IEX; {RECOVERED_TRADE if symbol in recovered else 'latest trade timestamp'}; "
-                    f"prior close {close_date} regular session")))
+                    f"prior close {close_date} regular session{paid_note}")))
     return observations
 
 
@@ -1131,19 +1170,27 @@ def alpaca_collect(now, symbols=ALPACA_UNIVERSE, key_id=None, secret_key=None):
         snapped = datetime.now(timezone.utc)
         intraday["retrieved_at"] = snapped.isoformat()
         snapshots, recovered, lookups = _regular_session_trades(snapshots, snapped, deadline, key_id, secret_key)
-        missing = {}
+        missing, distributions, unchecked = {}, None, ""
+        if experiments.analysis_enabled("distribution_adjusted_prints"):
+            try:
+                distributions = alpaca_distributions(symbols, now.astimezone(EASTERN).date().isoformat(), deadline,
+                                                     key_id, secret_key)
+            except SourceError as exc:
+                unchecked = f"distributions not checked ({exc}); changes are price alone"
         observations = _alpaca_intraday(snapshots, histories, now, snapped, "alpaca-iex", missing,
-                                         prior_session=prior_session_date(now), recovered=recovered)
+                                         prior_session=prior_session_date(now), recovered=recovered,
+                                         distributions=distributions)
         missing.update({symbol: "not returned by the snapshot" for symbol in symbols if symbol not in snapshots})
         intraday["coverage_symbols"] = len(observations)
         if not observations:
             intraday.update(status="UNAVAILABLE", reason="no current IEX trade timestamps returned")
-        elif missing or lookups:
+        elif missing or lookups or unchecked:
             # A partial snapshot is not "Available": the Sources drawer, Coverage limitations and the analyst's
             # source list name every symbol without a current print and why, and every close lookup that failed.
             notes = [missing_prints(missing, symbols)] if missing else []
             notes += ["last regular-session trade not found for "
                       + "; ".join(f"{name} ({why})" for name, why in lookups.items())] if lookups else []
+            notes += [unchecked] if unchecked else []
             intraday.update(status="DEGRADED", reason="; ".join(notes))
     except SourceError as exc:
         intraday.update(status="UNAVAILABLE", reason=str(exc))

@@ -215,3 +215,65 @@ def test_a_daily_ref_known_only_from_the_watchs_values_is_background():
                                            observed_at="2026-11-18")})
     assert horizon_refs(mixed, premarket_prior(NOV19, [mixed])) == ["previous_close:XLK-intraday",
                                                                     "previous_close:SPY-intraday"]
+
+
+# --- MI-INTEGRITY-01 (DB-05): the comparator a relative watch names but does not cite ---------------------------
+# Nov 30 (XLE and XLB against SPY) and Dec 15, 2026 (NVDA against QQQ): the test named the comparator, the watch's
+# evidence did not, and a verdict citing both closing prints was rejected, the paid analysis with it.
+
+RELATIVE = dict(watch("watch-tech", ["XLK-intraday"]), confirmation="XLK matches or beats SPY into the close.",
+                contradiction="XLK lags SPY.")
+
+
+def test_a_relative_watch_admits_the_horizon_print_of_the_comparator_it_names():
+    prior = premarket_prior(NOV19, [RELATIVE])
+    context = continuity_context(prior, COMPARISONS)
+    record = context["prior_state"]["watches"][0]
+    assert record["horizon_refs"] == ["previous_close:XLK-intraday"]  # what the watch must be judged on is unchanged
+    assert record["comparator_refs"] == ["previous_close:SPY-intraday"]  # XLP and XLU are not named
+    assert "comparator_refs" in context["prior_state"]["note"]
+    shown = {"XLK-intraday", "SPY-intraday"}
+    for cited in (["previous_close:XLK-intraday"], ["previous_close:XLK-intraday", "previous_close:SPY-intraday"]):
+        validate_state(narrative(update("weakened", cited)), context, shown, set())
+
+
+def test_the_comparator_never_stands_alone_and_never_comes_from_another_session():
+    context = continuity_context(premarket_prior(NOV19, [RELATIVE]), COMPARISONS)
+    shown = {"XLK-intraday", "SPY-intraday"}
+    for cited in (["previous_close:SPY-intraday"],                                    # the comparator alone
+                  ["previous_close:XLK-intraday", "SPY-intraday"],                    # this morning's comparator
+                  ["previous_close:XLK-intraday", "previous_close:XLP-intraday"]):    # an instrument it never named
+        with pytest.raises(ValueError, match="horizon"):
+            validate_state(narrative(update("weakened", cited)), context, shown, set())
+
+
+@pytest.mark.parametrize("spoiled", [
+    dict(observed_at="2026-11-19T21:03:00Z"), dict(observed_at="2026-11-19T17:00:00Z"),
+    dict(observed_at="2026-11-20T14:00:00Z"), dict(run_id=ORIGIN), dict(status="STALE"), dict(value=None)])
+def test_a_comparator_print_meets_the_same_horizon_rule(spoiled):
+    prior = premarket_prior(dict(NOV19, **{"SPY-intraday": dict(NOV19["SPY-intraday"], **spoiled)}), [RELATIVE])
+    record = continuity_context(prior, COMPARISONS)["prior_state"]["watches"][0]
+    assert "comparator_refs" not in record and record["horizon_refs"] == ["previous_close:XLK-intraday"]
+
+
+def test_a_watch_not_decided_at_its_horizon_gains_no_comparator():
+    prior = premarket_prior({"SPY-intraday": NOV19["SPY-intraday"]}, [RELATIVE])  # its own print is missing
+    record = continuity_context(prior, COMPARISONS)["prior_state"]["watches"][0]
+    assert "comparator_refs" not in record and record["evaluability"] != "assessable"
+
+
+def test_a_bounded_context_supplies_the_comparator_print_it_names():
+    context = continuity_context(premarket_prior(NOV19, [RELATIVE]), COMPARISONS, dict(context="changed"))
+    assert {"previous_close:XLK-intraday", "previous_close:SPY-intraday"} <= {
+        s["ref"] for s in context["prior_state"]["snapshots"]}
+
+
+def test_the_rejection_names_the_offending_reference_and_the_allowed_ones():
+    context = continuity_context(premarket_prior(NOV19, [RELATIVE]), COMPARISONS)
+    with pytest.raises(ValueError) as caught:
+        validate_state(narrative(update("weakened", ["previous_close:XLK-intraday", "previous_close:XLP-intraday"])),
+                       context, set(), set())
+    assert str(caught.value) == (
+        "a verdict on an expired watch must cite only its horizon prints at watch_updates[0]: "
+        "not allowed previous_close:XLP-intraday; required one of previous_close:XLK-intraday; "
+        "also allowed previous_close:SPY-intraday")

@@ -19,7 +19,10 @@ FLAGS = ("source_health_gate", "session_handoff_line", "continuity_line", "sessi
          "macro_relationships", "participation_section", "analysis_depth",
          # MI-BRIEF-COMPOSITION-01, native reading surface only: recomposes the page (order, hierarchy, what is
          # shown open) from views the page already holds; it adds no measurement and changes no stored record.
-         "brief_composition")
+         "brief_composition",
+         # MI-INTEGRITY-01 (DB-01): the Global Equity Proxies line removes a cash distribution going ex this session.
+         # One more request per run to the existing price provider.
+         "distribution_adjusted_proxies")
 
 
 def section(name, path=None):
@@ -42,7 +45,9 @@ def load(path=None):
 # Analyst-request candidates (MI-CONVERGENCE-03 WP4), kept apart from the presentation flags above: they change the
 # synthesis request or its accounting, never the page. Same rules: read from the `analysis` section of the same file,
 # anything not exactly `true` is off.
-ANALYSIS_FLAGS = ("context_projection", "usage_record", "session_basis_labels", "depth_fields")
+ANALYSIS_FLAGS = ("context_projection", "usage_record", "session_basis_labels", "depth_fields",
+                  # MI-INTEGRITY-01 (DB-01): the same correction for the prints the analyst reads, switched apart.
+                  "distribution_adjusted_prints")
 
 
 def analysis_enabled(name, path=None):

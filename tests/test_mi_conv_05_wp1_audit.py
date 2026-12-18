@@ -15,8 +15,10 @@ lowest precedence at the merge. This matrix proves, offline, over the receipts t
 
 MI-FOUNDATION-02 DB-02 later added the session-completeness verdict on purpose: a `SESSION /` line, an
 `INCOMPLETE SESSION /` headline, the benchmark and delivery facts at the end of each checkpoint's line, and exit 7
-where the reference passed an incomplete session. `pre_db02` removes exactly those additions, so every other byte is
-still compared with the reference. The tests named "byte identical" below therefore prove identity only after that
+where the reference passed an incomplete session. MI-FOUNDATION-02-R1 added two more headlines that never change the
+exit code: `LEGACY SESSION /` (receipts written before the benchmark record, as every receipt here is) and `NOT
+AUDITED /` (no payload reader). `pre_db02` removes exactly those additions, so every other byte is still compared with
+the reference. The tests named "byte identical" below therefore prove identity only after that
 removal: the full report and exit code are not identical to the reference, and no switch restores them.
 """
 
@@ -83,7 +85,7 @@ def pre_db02(report):
     """The report without the DB-02 additions (see the module docstring), to compare with the reference."""
     code, lines = report
     kept = [line.split(" · benchmarks ", 1)[0] if line.startswith("  ") else line for line in lines
-            if not line.startswith(("SESSION / ", "INCOMPLETE SESSION / "))]
+            if not line.startswith(("SESSION / ", "INCOMPLETE SESSION / ", "LEGACY SESSION / ", "NOT AUDITED / "))]
     return (0 if code == audit.INCOMPLETE_SESSION else code), kept
 
 

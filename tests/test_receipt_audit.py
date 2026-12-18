@@ -123,7 +123,9 @@ def test_early_close_is_auditable_the_same_evening():
 
 def test_complete_day_passes():
     code, lines = audit.audit(EVENING, FakeGitHub(full_day(MON, ALL)), REPO)
-    assert code == 0 and "all 9 checkpoints" in lines[0]
+    # Without a payload reader only the wakes are audited, and the first line says so (MI-FOUNDATION-02 review B6).
+    assert code == 0 and lines[0].startswith(f"NOT AUDITED / {MON} / session completeness not audited")
+    assert "this exit 0 is not a pass" in lines[0] and "all 9 checkpoints" in lines[1]
 
 
 def test_missing_wake_fails_and_names_the_checkpoint():
@@ -176,12 +178,13 @@ def test_an_in_window_receipt_wins_over_an_outside_one():
 def test_early_close_day_does_not_expect_late_hourlies():
     artifacts = full_day(EARLY, ["PREMARKET", "OPEN_1M", "OPEN_30M", "HOURLY_1100", "HOURLY_1200", "CLOSE_1M"])
     code, lines = audit.audit(utc("2026-11-27T18:30:00-05:00"), FakeGitHub(artifacts), REPO)
-    assert code == 0 and "all 6 checkpoints" in lines[0]
+    assert code == 0 and lines[0].startswith("NOT AUDITED /") and "all 6 checkpoints" in lines[1]
 
 
 def test_holiday_run_reaudits_the_complete_day_before_without_alarm():
     code, lines = audit.audit(utc("2026-11-26T18:30:00-05:00"), FakeGitHub(full_day("2026-11-25", ALL)), REPO)
-    assert code == 0 and lines[0].startswith("AUDIT / 2026-11-25 / all 9")
+    assert code == 0 and lines[0].startswith("NOT AUDITED / 2026-11-25 /") and lines[1].startswith(
+        "AUDIT / 2026-11-25 / all 9")
 
 
 def test_explicit_holiday_date_passes_without_calling_github():
@@ -194,6 +197,7 @@ def test_too_early_audit_never_raises_a_false_alarm():
     github = FakeGitHub([])
     code, lines = audit.audit(utc("2026-11-23T16:30:00-05:00"), github, REPO, session_date=MON)
     assert code == 0 and "not auditable before" in lines[0] and github.requests == []
+    assert lines[0].startswith(f"NOT AUDITED / {MON} /") and "this exit 0 is not a pass" in lines[0]
 
 
 # --- what counts as a receipt ---------------------------------------------------------------------------------------

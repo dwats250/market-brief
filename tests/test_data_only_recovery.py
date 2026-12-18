@@ -521,8 +521,10 @@ def line(lines, checkpoint):
 def test_the_audit_reports_each_checkpoints_stage_health_from_its_payload():
     artifacts, archives = day_with_payloads()
     code, lines = audit.audit(EVENING, FakeGitHub(artifacts), REPO, gh_bytes=Payloads(archives))
-    assert code == 0 and "all 9 checkpoints" in lines[0] and "wakes only, not publication" in lines[0]
-    assert lines[1] == (f"PUBLICATION / {MON} / all 9 of 9 published by a successful run "
+    # These receipts predate the benchmark record: the session is legacy, exit 0, never called complete.
+    assert code == 0 and lines[0].startswith(f"LEGACY SESSION / {MON} / completeness not established")
+    assert "all 9 checkpoints" in lines[1] and "wakes only, not publication" in lines[1]
+    assert lines[2] == (f"PUBLICATION / {MON} / all 9 of 9 published by a successful run "
                         "(0 data only, no analysis)")
     premarket = line(lines, "PREMARKET")
     assert "wake observed" in premarket and "run concluded success" in premarket
@@ -543,7 +545,7 @@ def test_a_data_only_page_is_published_and_never_an_accepted_analysis():
     assert "synthesis rejected" in premarket and "synthesis accepted" not in premarket
     assert "page published (data only: current observations, no analysis)" in premarket
     assert "continuity preserved" in premarket and "continuity unchanged" in line(lines, "OPEN_1M")
-    assert lines[2] == f"PUBLICATION / {MON} / all 9 of 9 published by a successful run (2 data only, no analysis)"
+    assert lines[3] == f"PUBLICATION / {MON} / all 9 of 9 published by a successful run (2 data only, no analysis)"
 
 
 @pytest.mark.parametrize("conclusion", ["failure", "cancelled"])
@@ -554,12 +556,14 @@ def test_a_red_run_never_counts_as_a_published_page_whatever_its_receipt_claims(
     premarket = line(lines, "PREMARKET")
     assert code == audit.INCOMPLETE_SESSION  # the wake happened; the page did not (DB-02)
     assert f"page not published (run concluded {conclusion}" in premarket and "page published" not in premarket
-    # These receipts carry no benchmark record, so no checkpoint is counted complete (review B1).
-    assert lines[0].startswith(f"INCOMPLETE SESSION / {MON} / 0 of 9 checkpoints complete; 8 more with no shortfall "
-                               "found but benchmarks not checked: PREMARKET: page not")
+    # These receipts carry no benchmark record (legacy), so no checkpoint is counted complete (review B1).
+    assert lines[0].startswith(f"INCOMPLETE SESSION / {MON} / 0 of 9 checkpoints complete; completeness not "
+                               "established for 8 more (no other shortfall, benchmark fact UNKNOWN: legacy receipts): "
+                               "PREMARKET: page not")
+    assert lines[1].startswith(f"LEGACY SESSION / {MON} /")
     # A green wake verdict never reads as a green publication verdict.
-    assert "all wakes observed" in lines[1] and "wakes only, not publication" in lines[1]
-    assert lines[2] == (f"PUBLICATION / {MON} / FAILED OR UNVERIFIED for 1 of 9 checkpoints: PREMARKET; "
+    assert "all wakes observed" in lines[2] and "wakes only, not publication" in lines[2]
+    assert lines[3] == (f"PUBLICATION / {MON} / FAILED OR UNVERIFIED for 1 of 9 checkpoints: PREMARKET; "
                         "8 of 9 published by a successful run (0 data only, no analysis)")
 
 
@@ -574,14 +578,16 @@ def test_a_receipt_artifact_alone_is_not_publication_health():
     assert lines[0].startswith(f"PUBLICATION FAILURE / {MON} /")
     for checkpoint in ALL[:4]:
         assert "receipt payload unreadable; stage health unknown" in line(lines, checkpoint)
-    assert lines[1].startswith(f"INCOMPLETE SESSION / {MON} / 0 of 9 checkpoints complete; 5 more with no shortfall "
-                               "found but benchmarks not checked")
-    assert lines[3] == (f"PUBLICATION / {MON} / FAILED OR UNVERIFIED for 4 of 9 checkpoints: "
+    assert lines[1].startswith(f"INCOMPLETE SESSION / {MON} / 0 of 9 checkpoints complete; completeness not "
+                               "established for 5 more")
+    assert lines[2].startswith(f"LEGACY SESSION / {MON} /")
+    assert lines[4] == (f"PUBLICATION / {MON} / FAILED OR UNVERIFIED for 4 of 9 checkpoints: "
                         f"{', '.join(ALL[:4])}; 5 of 9 published by a successful run (0 data only, no analysis)")
     # Without a payload reader nothing is claimed either.
     code, unread = audit.audit(EVENING, FakeGitHub(artifacts), REPO)
     assert code == 0 and "receipt payload not read; stage health unknown" in line(unread, "PREMARKET")
-    assert unread[1] == f"PUBLICATION / {MON} / UNVERIFIED: receipt payloads not read"
+    assert unread[0].startswith(f"NOT AUDITED / {MON} /")
+    assert unread[2] == f"PUBLICATION / {MON} / UNVERIFIED: receipt payloads not read"
 
 
 def test_a_missing_hourly_1100_is_still_detected_with_payloads_read():

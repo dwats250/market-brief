@@ -267,7 +267,9 @@ def test_a_failed_push_turns_the_daily_audit_red_with_its_own_exit_code_and_head
     verdict = next(text for text in lines if text.startswith("ARCHIVE / "))
     assert "FAILED: HOURLY_1300 (failed), CLOSE_1M (sweep incomplete)" in verdict
     assert "reconcile the private archive from the 30-day artifacts" in verdict
-    assert lines[1].startswith(f"AUDIT / {MON} / all 9 checkpoints left a receipt")  # the wake verdict is untouched
+    # Receipts from before the benchmark record add a LEGACY SESSION line (MI-FOUNDATION-02-R1), never a failure.
+    assert lines[1].startswith(f"LEGACY SESSION / {MON} /")
+    assert lines[2].startswith(f"AUDIT / {MON} / all 9 checkpoints left a receipt")  # the wake verdict is untouched
 
 
 def test_a_missed_wake_and_a_failing_source_keep_their_own_exit_codes_over_an_archive_failure():

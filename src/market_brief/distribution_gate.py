@@ -8,7 +8,11 @@ been removed as if it were the whole payment. Here a distribution is removed onl
 - an issuer record admitted before the run (`config/issuer_distributions.json`) states the ex-date, the payment date,
   every component (income, return of capital, short- and long-term capital gains) and the total, with its source;
 - the provider lists a distribution going ex that day, with usable dollar amounts, for the same payment date;
-- income and capital gains each agree within `TOLERANCE`, and no share split takes effect that day.
+- every component the provider states agrees with the issuer's matching component within `TOLERANCE`, and so do the
+  totals. The provider files one cash amount (so income and return of capital are compared as their sum) and may
+  file capital gains unsplit (then compared as one sum); where that is coarser than the issuer's record the basis
+  says so (`TOGETHER`);
+- no share split takes effect that day.
 
 Anything else withholds the adjusted figure: the price change stands, labelled as the price change alone, with the
 reason in reader language. Pure functions only: nothing here reads the network.
@@ -35,6 +39,10 @@ PROVIDER_ABSENT = "the price provider does not list it as going ex this session"
 PROVIDER_UNDATED = "the price provider lists it without its ex-date"
 UNUSABLE = "the price provider lists it without a usable dollar amount"
 AMBIGUOUS = "two issuer records of it disagree"
+# Where the provider states one amount for parts the issuer splits, the two are compared at that coarser level.
+TOGETHER = dict(cash="income and return of capital checked together, as the price provider does not split them",
+                capital_gain="short-term and long-term capital gains checked together, as the price provider does not "
+                             "split them")
 # How a print that still holds a gated-out distribution says so in its reason; the equity table reads it back.
 WITHHELD_NOTE = "includes a distribution that went ex this session, not removed"
 
@@ -166,23 +174,39 @@ def describe(parts, digits=2):
 
 
 def _disagreement(got, record):
+    """`(problem or None, notes)`. Every component the provider states is compared with the issuer's matching component,
+    and the totals are compared too, each within `TOLERANCE`. Where the provider does not split what the issuer does,
+    the two are compared at the finest level both state, and `notes` says so (review B4)."""
     issuer = record["components"]
-    pairs = [("income", got["income"], issuer["income"] + issuer["return_of_capital"])]
+    notes = []
+    pairs = [(got["income"], issuer["income"] + issuer["return_of_capital"])]
+    if issuer["income"] and issuer["return_of_capital"]:
+        notes.append(TOGETHER["cash"])
     if "capital_gain_short" in got:
-        pairs += [(k, got[k], issuer[k]) for k in ("capital_gain_short", "capital_gain_long")]
+        pairs += [(got[k], issuer[k]) for k in ("capital_gain_short", "capital_gain_long")]
     else:
-        pairs += [("capital_gain", got["capital_gain"], issuer["capital_gain_short"] + issuer["capital_gain_long"])]
-    if all(abs(a - b) <= TOLERANCE for _, a, b in pairs):
-        return None
+        pairs.append((got["capital_gain"], issuer["capital_gain_short"] + issuer["capital_gain_long"]))
+        if issuer["capital_gain_short"] and issuer["capital_gain_long"]:
+            notes.append(TOGETHER["capital_gain"])
     total = got["income"] + got["capital_gain"]
-    return (f"the price provider lists ${total:.2f} ({describe(got)}) and the issuer's record "
-            f"${record['total']:.2f} ({describe(issuer)})")
+    pairs.append((total, record["total"]))
+    if all(abs(a - b) <= TOLERANCE for a, b in pairs):
+        return None, notes
+
+    def said(digits):
+        return (f"${total:.{digits}f} ({describe(got, digits)})", f"${record['total']:.{digits}f} "
+                                                                  f"({describe(issuer, digits)})")
+    provider, stated = said(2)
+    if provider == stated:  # the difference is below a cent: show it
+        provider, stated = said(4)
+    return f"the price provider lists {provider} and the issuer's record {stated}", notes
 
 
 def verify(rows, day, records, as_of):
     """Gate one session's distributions. `rows` are the provider's validated records (`collect.distribution_rows`).
 
-    Returns `paid` {symbol: dollars a share, verified}, `components` {symbol: the issuer's stated parts},
+    Returns `paid` {symbol: dollars a share, verified}, `components` {symbol: the issuer's stated parts}, `compared`
+    {symbol: notes naming the parts compared together because the provider does not split them},
     `withheld` {symbol: why its change stays price-only}, `undated` (provider records without an ex-date) and
     `on_file` (symbols the provider lists as going ex `day`, verified or not)."""
     on_day, undated = {}, set()
@@ -192,7 +216,7 @@ def verify(rows, day, records, as_of):
         elif row["ex_date"] == day:
             on_day.setdefault(row["symbol"], []).append(row)
     named = {r["symbol"] for r in records if r.get("ex_date") == day}
-    paid, components, withheld = {}, {}, {}
+    paid, components, compared, withheld = {}, {}, {}, {}
     for symbol in sorted(set(on_day) | named):
         record, problem = issuer_record(records, symbol, day, as_of)
         if problem or record is None:
@@ -217,13 +241,16 @@ def verify(rows, day, records, as_of):
             withheld[symbol] = (f"the price provider files it for payment on {' and '.join(filed)}, "
                                 f"the issuer on {record['payable_date']}")
             continue
-        problem = _disagreement(got, record)
+        problem, notes = _disagreement(got, record)
         if problem:
             withheld[symbol] = problem
             continue
         paid[symbol] = record["total"]
         components[symbol] = {k: v for k, v in record["components"].items() if v}
-    return dict(paid=paid, components=components, withheld=withheld, undated=undated, on_file=sorted(on_day))
+        if notes:
+            compared[symbol] = notes
+    return dict(paid=paid, components=components, compared=compared, withheld=withheld, undated=undated,
+                on_file=sorted(on_day))
 
 
 def main(argv=None):
@@ -254,7 +281,8 @@ def main(argv=None):
     records = load_records(args.records, args.allow_synthetic)
     verdict = verify(rows, args.day, records, timestamp(args.as_of) if args.as_of else None)
     for symbol, amount in sorted(verdict["paid"].items()):
-        print(f"REMOVED  {symbol} ${amount:.4f} ({describe(verdict['components'][symbol], 4)})")
+        notes = "".join(f"; {note}" for note in verdict["compared"].get(symbol, ()))
+        print(f"REMOVED  {symbol} ${amount:.4f} ({describe(verdict['components'][symbol], 4)}{notes})")
     for symbol, why in sorted(verdict["withheld"].items()):
         print(f"WITHHELD {symbol}: {why}")
     for symbol in sorted(verdict["undated"]):

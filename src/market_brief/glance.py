@@ -59,13 +59,14 @@ def resolve(now, session, checkpoint, fetch=alpaca_snapshots, clock=utc_now):
         if payload is None:
             return None
         retrieved = max(now, clock())
-        missing, paid, undated, withheld, parts, checked = {}, {}, (), {}, {}, {}
+        missing, paid, undated, withheld, parts, together, checked = {}, {}, (), {}, {}, {}, {}
         if experiments.enabled("distribution_adjusted_proxies"):
             # A lookup that fails leaves the prices standing as price changes, and the line says so (`view`). Only a
             # distribution the issuer's own record confirms is removed (`distribution_gate`); any other stays in.
             try:
                 verdict = distributions_for(now.astimezone(ET).date().isoformat(), now)
-                paid, undated, withheld, parts = (verdict[k] for k in ("paid", "undated", "withheld", "components"))
+                paid, undated, withheld, parts, together = (
+                    verdict[k] for k in ("paid", "undated", "withheld", "components", "compared"))
                 checked = dict(distributions="checked",
                                distributions_on_file=sorted(set(verdict["on_file"]).intersection(CODES)),
                                distributions_removed=sorted(set(paid).intersection(CODES)))
@@ -89,6 +90,8 @@ def resolve(now, session, checkpoint, fetch=alpaca_snapshots, clock=utc_now):
                 alone = 100 * ((1 + row["value"] / 100) * (1 - paid[code] / _prior_close(payload[code], now)) - 1)
                 markets[code].update(distribution=paid[code], price_change_pct=round(alone, 2),
                                      distribution_parts=parts.get(code) or {})
+                if together.get(code):  # only when the gate compared parts together, so other records are unchanged
+                    markets[code]["distribution_compared"] = list(together[code])
             elif usable and code in withheld:
                 markets[code]["distribution_withheld"] = withheld[code]
             elif usable and code in undated:
@@ -175,7 +178,8 @@ def view(record, baseline=None):
         if row.get("distribution"):
             parts = row.get("distribution_parts")
             rank = (f"after a ${row['distribution']:.2f} distribution"
-                    + (f" ({describe(parts)}, checked against the issuer)" if parts else "")
+                    + (f" ({describe(parts)}, checked against the issuer"
+                       + "".join(f"; {note}" for note in row.get("distribution_compared") or ()) + ")" if parts else "")
                     + f"; price alone {signed(row['price_change_pct'])}")
         elif row.get("distribution_withheld"):
             # On the ex-date the fund trades without the distribution; it is paid later, so never say "paid" here.

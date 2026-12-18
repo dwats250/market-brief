@@ -158,6 +158,74 @@ def test_amounts_must_agree_within_the_stated_tolerance(delta, removed):
         assert verdict["withheld"]["EWY"].startswith("the price provider lists $16.")
 
 
+def test_every_leg_within_tolerance_but_the_total_outside_it_is_withheld():
+    """Review B4: +$0.0004 on each EWT capital-gains leg is $0.0008 on the total, over the $0.0005 tolerance."""
+    answer = copy.deepcopy(COMPLETE)
+    ewt = answer["corporate_actions"]["capital_gains_distributions"][0]
+    ewt["short_term_rate"] += 0.0004
+    ewt["long_term_rate"] += 0.0004
+    verdict = gate(answer)
+    assert "EWT" not in verdict["paid"] and "EWY" in verdict["paid"]
+    assert verdict["withheld"]["EWT"] == ("the price provider lists $7.4528 ($1.6702 income, $2.3195 short-term "
+                                          "capital gains, $3.4631 long-term capital gains) and the issuer's record "
+                                          "$7.4520 ($1.6702 income, $2.3191 short-term capital gains, $3.4627 "
+                                          "long-term capital gains)")
+
+
+def test_each_component_the_provider_splits_is_compared_on_its_own():
+    """Short- and long-term gains that trade places with the same sum are two disagreements, not one agreement."""
+    answer = copy.deepcopy(COMPLETE)
+    ewt = answer["corporate_actions"]["capital_gains_distributions"][0]
+    ewt["short_term_rate"] += 0.3
+    ewt["long_term_rate"] -= 0.3
+    assert gate(answer)["withheld"]["EWT"].startswith("the price provider lists $7.45 (")
+
+
+def unsplit(answer):
+    """The provider's EWT capital gains as one unsplit rate."""
+    ewt = answer["corporate_actions"]["capital_gains_distributions"][0]
+    ewt["rate"] = ewt.pop("short_term_rate") + ewt.pop("long_term_rate")
+    return answer
+
+
+def test_an_unsplit_provider_amount_is_compared_where_both_state_it_and_the_basis_says_so(monkeypatch):
+    verdict = gate(unsplit(copy.deepcopy(COMPLETE)))
+    assert verdict["paid"]["EWT"] == 7.451998
+    assert verdict["compared"] == {"EWT": [distribution_gate.TOGETHER["capital_gain"]]}
+    assert distribution_gate.TOGETHER["capital_gain"] == ("short-term and long-term capital gains checked together, "
+                                                          "as the price provider does not split them")
+    _, result = analyst(monkeypatch, unsplit(copy.deepcopy(COMPLETE)))
+    ewt = next(o for o in result["observations"] if o["topic"] == "EWT")
+    assert ewt["baseline"] == (PRICE_ONLY + " less a $7.4520 cash distribution ($1.6702 income, $2.3191 short-term "
+                               "capital gains, $3.4627 long-term capital gains, as the issuer states; short-term and "
+                               "long-term capital gains checked together, as the price provider does not split them)")
+
+
+def test_income_and_return_of_capital_are_compared_together_and_said_so(shown):  # noqa: F811
+    """The provider files one cash amount; an issuer that splits it into income and return of capital is compared
+    on the sum, which is the finest level both state, and the reader is told."""
+    ewy = record(components=dict(income=1.981802, return_of_capital=4.0, capital_gain_short=10.099875,
+                                 capital_gain_long=0))
+    records = [ewy, next(r for r in RECORDS if r["symbol"] == "EWT")]
+    verdict = gate(COMPLETE, records)
+    assert verdict["paid"]["EWY"] == 16.081677
+    assert verdict["compared"] == {"EWY": [distribution_gate.TOGETHER["cash"]]}
+    assert distribution_gate.TOGETHER["cash"] == ("income and return of capital checked together, as the price "
+                                                  "provider does not split them")
+    shown(COMPLETE, records=records)
+    assert shown.view["markets"][0]["rank"] == (
+        "after a $16.08 distribution ($1.98 income, $4.00 return of capital, $10.10 short-term capital gains, checked "
+        "against the issuer; income and return of capital checked together, as the price provider does not split "
+        "them); price alone −13.97%")
+
+
+def test_a_fully_split_agreement_says_nothing_extra(shown):  # noqa: F811
+    assert gate(COMPLETE)["compared"] == {}
+    shown(COMPLETE)
+    assert "checked together" not in shown.view["markets"][0]["rank"]
+    assert "distribution_compared" not in shown.record["markets"]["EWY"]
+
+
 def test_a_payment_filed_for_a_different_processing_date_is_withheld():
     answer = copy.deepcopy(COMPLETE)
     for group in answer["corporate_actions"].values():

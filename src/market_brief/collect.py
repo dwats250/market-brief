@@ -993,7 +993,8 @@ def _snapshot_prior_close(snapshot, trade_date):
 
 
 def _alpaca_intraday(payload, histories, now, retrieved_at, source_id, missing=None, prior_session=None,
-                     recovered=(), distributions=None, withheld=None, distributions_parts=None):
+                     recovered=(), distributions=None, withheld=None, distributions_parts=None,
+                     distributions_compared=None):
     """Current prints from one snapshot response. `missing`, when given, receives {symbol: reason} for every
     symbol the response reported but this function did not admit, so no drop is silent.
 
@@ -1002,7 +1003,8 @@ def _alpaca_intraday(payload, histories, now, retrieved_at, source_id, missing=N
     must agree with it, and the date must be the exchange's prior session (`prior_session`) when one is supplied.
     Where no history is carried (the Glance proxies), the snapshot's latest bar dated before the trade stands.
     `distributions` (the gate's verified `paid`) is what each symbol pays to holders before this session: the prior
-    close is compared less that amount, under a baseline that names it and, from `distributions_parts`, its parts.
+    close is compared less that amount, under a baseline that names it and, from `distributions_parts`, its parts, and
+    from `distributions_compared`, any parts the gate could only check together.
     `withheld` names a distribution the gate did not verify: that print stays the price change and says why.
     An unavailable or inconsistent prior close drops the print; an older close is never substituted.
     """
@@ -1077,7 +1079,9 @@ def _alpaca_intraday(payload, histories, now, retrieved_at, source_id, missing=N
             # one, the analyst is told which rows differ, and the evidence ledger prints it.
             basis = f"{PRICE_ONLY} less a ${paid:.4f} cash distribution"
             if (distributions_parts or {}).get(symbol):
-                basis += " (" + distribution_gate.describe(distributions_parts[symbol], 4) + ", as the issuer states)"
+                together = "".join(f"; {note}" for note in (distributions_compared or {}).get(symbol, ()))
+                basis += (" (" + distribution_gate.describe(distributions_parts[symbol], 4) + ", as the issuer states"
+                          + together + ")")
             value = 100 * (price / (close - paid) - 1)
         elif symbol in (withheld or {}):
             # Gated out (`distribution_gate`): the price change stands, a price-only measurement, and says why.
@@ -1219,13 +1223,13 @@ def alpaca_collect(now, symbols=ALPACA_UNIVERSE, key_id=None, secret_key=None):
         snapped = datetime.now(timezone.utc)
         intraday["retrieved_at"] = snapped.isoformat()
         snapshots, recovered, lookups = _regular_session_trades(snapshots, snapped, deadline, key_id, secret_key)
-        missing, distributions, unchecked, withheld, parts = {}, None, [], None, None
+        missing, distributions, unchecked, withheld, parts, together = {}, None, [], None, None, None
         if experiments.analysis_enabled("distribution_adjusted_prints"):
             try:
                 day = now.astimezone(EASTERN).date().isoformat()
                 verdict = alpaca_distributions(day, deadline, key_id, secret_key, now)
                 distributions = {s: v for s, v in verdict["paid"].items() if s in symbols}
-                parts = verdict["components"]
+                parts, together = verdict["components"], verdict["compared"]
                 withheld = {s: why for s, why in verdict["withheld"].items() if s in symbols}
                 undated = sorted(verdict["undated"].intersection(symbols))
                 removed = ", ".join(f"{name} ${paid:.4f}" for name, paid in sorted(distributions.items()))
@@ -1240,7 +1244,8 @@ def alpaca_collect(now, symbols=ALPACA_UNIVERSE, key_id=None, secret_key=None):
                 unchecked = [f"distributions not checked ({exc}); changes are price alone"]
         observations = _alpaca_intraday(snapshots, histories, now, snapped, "alpaca-iex", missing,
                                          prior_session=prior_session_date(now), recovered=recovered,
-                                         distributions=distributions, withheld=withheld, distributions_parts=parts)
+                                         distributions=distributions, withheld=withheld, distributions_parts=parts,
+                                         distributions_compared=together)
         missing.update({symbol: "not returned by the snapshot" for symbol in symbols if symbol not in snapshots})
         intraday["coverage_symbols"] = len(observations)
         if not observations:

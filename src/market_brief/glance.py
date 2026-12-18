@@ -37,6 +37,10 @@ def alpaca_snapshots(symbols):
                            time.monotonic() + 20, key_id, secret_key)
 
 
+ISSUER_CHECKED = "issuer-checked"  # the record's distributions went through `distribution_gate` (MI-FOUNDATION-02)
+LEGACY_CHECKED = "checked"  # the provider-only code (17e32f1 and before): never shown as confirmed by the issuer
+
+
 def distributions_for(day, as_of=None):
     """The run's one distributions answer for `day`, gated against the issuer records (`collect.alpaca_distributions`),
     on the same keys."""
@@ -59,22 +63,26 @@ def resolve(now, session, checkpoint, fetch=alpaca_snapshots, clock=utc_now):
         if payload is None:
             return None
         retrieved = max(now, clock())
-        missing, paid, undated, withheld, parts, together, checked = {}, {}, (), {}, {}, {}, {}
+        missing, paid, undated, withheld, parts, together, checked, adjustments = {}, {}, (), {}, {}, {}, {}, {}
         if experiments.enabled("distribution_adjusted_proxies"):
             # A lookup that fails leaves the prices standing as price changes, and the line says so (`view`). Only a
             # distribution the issuer's own record confirms is removed (`distribution_gate`); any other stays in.
             try:
                 verdict = distributions_for(now.astimezone(ET).date().isoformat(), now)
-                paid, undated, withheld, parts, together = (
-                    verdict[k] for k in ("paid", "undated", "withheld", "components", "compared"))
-                checked = dict(distributions="checked",
+                paid, undated, withheld, parts, together, adjustments = (
+                    verdict[k] for k in ("paid", "undated", "withheld", "components", "compared", "adjustments"))
+                # `ISSUER_CHECKED`, not the provider-only code's "checked" (17e32f1 and before): a replayed older
+                # record never takes the issuer-confirmation wording (review B8). The gate's versioned decision
+                # records ride with the record, for the funds on this line.
+                checked = dict(distributions=ISSUER_CHECKED,
                                distributions_on_file=sorted(set(verdict["on_file"]).intersection(CODES)),
-                               distributions_removed=sorted(set(paid).intersection(CODES)))
+                               distributions_removed=sorted(set(paid).intersection(CODES)),
+                               distribution_checks={c: v for c, v in verdict["checks"].items() if c in CODES})
             except Exception as exc:  # noqa: BLE001 - optional data, as below
                 checked = dict(distributions=f"not checked: {type(exc).__name__}")
         rows = {row["topic"]: row for row in _alpaca_intraday(
             payload, [{"symbol": code} for code in CODES], now, retrieved, "alpaca-iex", missing,
-            distributions=paid)}
+            adjustments={c: a for c, a in adjustments.items() if c in paid})}
         close = timestamp(session["close"])
         markets = {}
         for code in CODES:
@@ -161,6 +169,7 @@ def view(record, baseline=None):
         return None
     baseline = load_baseline() if baseline is None else baseline
     items, days = [], set()
+    legacy = record.get("distributions") == LEGACY_CHECKED
     for code, label in MARKETS:
         row = record["markets"].get(code) or {}
         if row.get("change_pct") is None:
@@ -175,7 +184,10 @@ def view(record, baseline=None):
         share = percentile(row["change_pct"], history["abs_returns"]) if history else None
         rank = ("" if share is None else "largest in its baseline" if share >= 100
                 else f"larger than {share:g}% of its daily moves")
-        if row.get("distribution"):
+        if row.get("distribution") and legacy:
+            rank = (f"after a ${row['distribution']:.2f} distribution as the price provider listed it, not checked "
+                    f"against the issuer; price alone {signed(row['price_change_pct'])}")
+        elif row.get("distribution"):
             parts = row.get("distribution_parts")
             rank = (f"after a ${row['distribution']:.2f} distribution"
                     + (f" ({describe(parts)}, checked against the issuer"
@@ -197,8 +209,12 @@ def view(record, baseline=None):
             and (record["markets"].get(code) or {}).get("change_pct") is not None]
     window = (f"{min(h['start'] for h in baseline.values())} to {max(h['end'] for h in baseline.values())}"
               if baseline else "")
+    # `legacy`: removed by the provider-only code, so said that way. `ex_wording`: the switch was on, so the unadjusted
+    # fine print dates the fall to the ex-date (on main it says the day a fund pays). Each key exists only when true,
+    # so a view with the switch off is unchanged.
+    extra = dict(kept=kept, legacy=legacy, ex_wording=bool(record.get("distributions")))
     return dict(status=record["status"], markets=items,
-                adjusted=record.get("distributions") == "checked",
+                adjusted=record.get("distributions") == ISSUER_CHECKED,
                 threshold=f"{THRESHOLD:g}", window=window,
                 session=f"{WEEKDAYS[day.weekday()]}, {day:%b} {day.day}" if day else "",
-                **({"kept": kept} if kept else {}))
+                **{k: v for k, v in extra.items() if v})

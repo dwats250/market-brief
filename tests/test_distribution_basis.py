@@ -287,12 +287,14 @@ def test_the_lookup_spans_processing_dates_and_both_lines_share_one_answer(monke
 
 
 def test_the_equity_table_names_an_adjusted_change_and_its_price_only_columns():
-    def notes(baseline):
-        row = dict(topic="XLU", frequency="intraday", baseline=baseline)
+    def notes(baseline, **structure):
+        row = dict(topic="XLU", frequency="intraday", baseline=baseline, **structure)
         cell = dict(id="XLU-intraday", observed_at="2026-12-15T16:01:50Z", status="AVAILABLE")
         return table_notes([dict(symbol="XLU", intraday=cell)], "Intraday vs prior close", dict(observations=[row]),
                            SESSION)
     assert notes(PRICE_ONLY) == []
-    assert notes(PRICE_ONLY + " less a $0.3000 cash distribution") == [
+    # The note reads the row's structure (MI-FOUNDATION-02-R1); prose alone is the provider-only code's row (B8).
+    assert notes(PRICE_ONLY + " less a $0.3000 cash distribution", adjustment="split_dividend",
+                 distribution=dict(removed=0.3, components={}, verified=True, record={})) == [
         "Change leaves out a cash distribution that went ex this session: XLU $0.30. "
         "The 20-session and 50DMA columns are price alone."]

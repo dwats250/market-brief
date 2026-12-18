@@ -18,35 +18,59 @@ it to `main`.
   - the GitHub cron moves from `30 23 * * MON-FRI` to a backstop at `30 2 * * TUE-SAT` (21:30 or 22:30 ET the same
     evening);
   - the punctual run and the backstop run `receipt-audit --once`;
-  - a punctual run without a date is an error (exit 2).
+  - a punctual run without a date is an error (exit 2);
+  - the audit step gets `id: audit`, and a new step, `Audit verdict reached`, runs after it only when
+    `!cancelled() && steps.audit.outputs.verdict != ''`.
+- `receipt-audit` writes `verdict=<exit code>` to `$GITHUB_OUTPUT` only when the audit reached a verdict: a pass
+  (0), a missed wake (1) or any other shortfall (3 to 7), or "not a trading session". It writes nothing on an audit
+  error (exit 2), on `NOT AUDITED /` or `AUDIT / nothing to audit` (nothing was checked), or when `--once` stopped it.
 - `receipt-audit --once` (`audit.already_audited`, `audit.earlier_punctual`): before auditing, it lists this
-  workflow's dispatched runs created from the session date onwards. If an earlier punctual run of the same session
-  completed (any conclusion except cancelled or skipped) or is still queued or running, the run prints
-  `AUDIT ONCE / <date> / already audited by punctual run <id>` and exits 0 without auditing. If the listing cannot be
-  read, it audits anyway: a second read-only audit is harmless, and a session left unaudited is not.
+  workflow's dispatched runs created from the session date onwards and keeps the earlier punctual runs of the same
+  session (same `display_title`, same `path`, lower `id`). For each, oldest first, it reads
+  `GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs`.
+
+### What suppresses a run, exactly
+
+Only this: a job of an earlier punctual run of the same session has a step whose `name` is `Audit verdict reached`,
+`status` is `completed` and `conclusion` is `success`. Then the run prints
+`AUDIT ONCE / <date> / already audited by punctual run <id>` and exits 0 without auditing.
+
+A run's own `status` and `conclusion` are never used: `failure` is both a genuine shortfall and an install failure.
+So these do not suppress, and the session is audited again: a queued or running run; a cancelled or timed-out run; a
+run that failed in checkout, Python setup or install before the audit command; an audit that exited 2 (could not
+verify); a run older than this change (it has no verdict step); a jobs answer that cannot be read or is malformed;
+and a run listing that cannot be read. A completed audit that reported a shortfall (exit 1, 3 to 7) failed its run
+but did reach a verdict, so its verdict step succeeded and it suppresses. The audit is read-only: a second audit is
+the safe direction, and a session left unaudited is not.
 
 Reader delivery is untouched. It stays with its existing owner.
 
 ## One audit per session
 
 - **Double-fired Cloudflare tick:** two dispatches with the same date. The `receipt-audit` concurrency group runs them
-  one after the other. The second finds the first and does nothing.
+  one after the other. The second does nothing if the first reached a verdict, and audits again if it did not.
 - **Old GitHub cron:** it stays, as an independent backstop, so an audit still happens if the Cloudflare clock is
   dead. It runs at 02:30 UTC, after the 23:30 dispatch, and GitHub never starts a schedule early. It derives the
-  session the way it always did (`audit_target`), finds the punctual run of that session and does nothing. If none
-  ran, it audits, late as before. A backstop delayed by up to a day still targets the same session (tested).
+  session the way it always did (`audit_target`), does nothing if a punctual run of that session reached a
+  verdict, and otherwise audits, late as before. A backstop delayed by up to a day still targets the same session
+  (tested).
 - **Holidays:** the cron fires Monday to Friday. On a holiday the audit answers "not a trading session" with exit 0.
 - **Manual dispatches:** always audit. They are named `(manual)` and never count as a punctual audit.
 
 ## Activation (owner)
 
-1. Merge `mi-foundation-02/audit-schedule-prepared` into `main`. Its first commit is the audit correction
-   (`mi-foundation-02/audit-r1`). Astra's release decision is to release the receipt and the audit together at a
-   known session boundary: merge after one session's audit and before the next session's first checkpoint.
-2. The merge changes `cloudflare/**`, so `Deploy Cloudflare Scheduler` (`cloudflare-scheduler.yml`) runs on `main` and
-   deploys the Worker with the secrets already configured. No secret changes. The workflow file and the Worker
-   change in the same commit, so the new `trigger` input exists when the first punctual dispatch arrives.
-3. Check that the deploy run succeeded, and that the Worker lists three crons in the Cloudflare dashboard.
+1. Release the Brief base first: `mi-foundation-02/integration` (6422406, the receipt, response-clock and audit
+   correction) at a safe session boundary, after one session's audit and before the next session's first
+   checkpoint. This branch already contains that base; its delta over 6422406 is the trigger alone.
+2. Then merge `mi-foundation-02/audit-schedule-prepared` into `main` (a merge commit). The merge changes
+   `cloudflare/**`, so `Deploy Cloudflare Scheduler` (`cloudflare-scheduler.yml`) runs on the push to `main` and
+   deploys the Worker with `wrangler deploy --config cloudflare/wrangler.toml`, using the repository secrets already
+   configured (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `GH_DISPATCH_TOKEN`). No secret or variable changes.
+   If that run does not start or fails, dispatch the same workflow manually on `main`. The workflow file and the
+   Worker land in the same commit, so the `trigger` input exists before the first punctual dispatch arrives. Until
+   the Worker is deployed, nothing dispatches at 23:30 and the 02:30 backstop audits as before.
+3. Check that the deploy run succeeded, that its `wrangler deploy` output lists the three schedules, and that the
+   Worker shows the same three crons under Settings, Triggers in the Cloudflare dashboard.
 
 ## Verify five punctual starts
 
@@ -65,11 +89,12 @@ acceptance test. Count it, do not explain it away.
 
 ## Rollback
 
-Revert the merge commit on `main`. The revert changes `cloudflare/**` again, so the deploy workflow redeploys the
-Worker without the audit cron, and the workflow returns to `30 23 * * MON-FRI` with no `--once`. Without a redeploy,
-an old Worker that keeps the cron would dispatch a `trigger` input the reverted workflow does not declare, and GitHub
-refuses it with 422. That fails only the tick. To revert only the trigger while keeping the audit correction, revert
-just this branch's top commit.
+Revert the trigger's merge commit on `main` (`git revert -m 1 <merge>`); the Brief base stays released. The revert
+changes `cloudflare/**` again, so the deploy workflow redeploys the Worker without the audit cron (if it does not run,
+dispatch it manually on `main`), and the workflow returns to `30 23 * * MON-FRI` with no `--once` and no verdict
+step. Without a redeploy, an old Worker that keeps the cron would dispatch a `trigger` input the reverted workflow
+does not declare, and GitHub refuses it with 422. That fails only the tick; the restored GitHub schedule still
+audits.
 
 ## What was not tested offline
 
@@ -77,4 +102,5 @@ just this branch's top commit.
   and logs. Whether Cloudflare actually fires `30 23` on time, and its real `controller.cron` string, are not tested.
 - The workflow's `run-name` expression and the shell step have not been run by GitHub. The YAML parses, and tests pin
   the text.
-- The run listing's `created=>=` filter and `display_title` field against the live API have not been tested.
+- The run listing's `created=>=` filter and `display_title` field, and the jobs endpoint's step `name`, `status` and
+  `conclusion` for a real verdict, setup failure and timeout, have not been read from the live API.

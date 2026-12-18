@@ -53,6 +53,7 @@ jobs:
       - name: Install Market Brief
         run: python -m pip install -e .
       - name: Audit today's checkpoint receipts
+        id: audit
         env:
           GH_TOKEN: ${{ github.token }}
           AUDIT_DATE: ${{ inputs.date }}
@@ -71,3 +72,12 @@ jobs:
           else
             python -m market_brief receipt-audit $once
           fi
+      # The evidence `--once` reads (docs/receipt-audit-punctual-trigger.md). The audit command writes a `verdict`
+      # output only when it reached one (pass or shortfall), so this step succeeds only then: never after a setup
+      # failure, an audit error, a timeout, a cancellation or a run `--once` stopped. Renaming it breaks `--once`
+      # safely (every later run audits again); keep it equal to `audit.VERDICT_STEP`.
+      - name: Audit verdict reached
+        if: ${{ !cancelled() && steps.audit.outputs.verdict != '' }}
+        env:
+          VERDICT: ${{ steps.audit.outputs.verdict }}
+        run: echo "AUDIT VERDICT / the audit ran and exited $VERDICT"

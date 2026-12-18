@@ -963,7 +963,22 @@ def audit_receipts(args, runner=subprocess.run):
         print(f"AUDIT ERROR / receipts could not be verified ({type(exc).__name__})")
         return 2
     print("\n".join(lines))
+    record_verdict(code, lines)
     return code
+
+
+def record_verdict(code, lines):
+    """In GitHub Actions, write `verdict=<exit code>` to the step's outputs when the audit reached a verdict, so the
+    workflow's verdict step runs and a later `--once` run can read that this run audited. An error, a run that
+    checked nothing and a run `--once` stopped write nothing. A failed write costs at most a second audit."""
+    output = os.environ.get("GITHUB_OUTPUT")
+    if not output or not receipt_audit.reached_verdict(lines):
+        return
+    try:
+        with open(output, "a", encoding="utf-8") as handle:
+            handle.write(f"verdict={code}\n")
+    except OSError:
+        print("AUDIT VERDICT / could not be recorded; a later run may audit this session again")
 
 
 def restore_continuity(args, runner=subprocess.run):
@@ -1145,7 +1160,7 @@ def main(argv=None):
     parser.add_argument("--branch", default="main", help="continuity-restore: expected artifact branch")
     parser.add_argument("--date", help="receipt-audit: the session to audit (default: the session that just closed)")
     parser.add_argument("--once", action="store_true",
-                        help="receipt-audit: do nothing when a punctual audit of the same session already ran")
+                        help="receipt-audit: do nothing when a punctual audit of the same session reached a verdict")
     args = parser.parse_args(argv)
     try:
         if args.command == "alpaca-probe":

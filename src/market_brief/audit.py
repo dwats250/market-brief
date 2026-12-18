@@ -910,35 +910,62 @@ def previous_opportunities(artifacts, lookup, gh_bytes, repository, session_date
 
 # The punctual trigger (docs/receipt-audit-punctual-trigger.md): the Cloudflare scheduler dispatches this workflow at
 # 23:30 UTC with the exchange date and `trigger: punctual`, and the run is named for that date. The GitHub schedule
-# stays as a later backstop. Both run with `--once`: a run that finds an earlier punctual run of the same session that
-# ran or is running does not audit it again, so a double-fired tick or the backstop never gives a session a second
-# audit.
+# stays as a later backstop. Both run with `--once`: a run does not audit a session again only when an earlier
+# punctual run of it shows positive evidence that the audit command ran and reached a verdict. That evidence is the
+# workflow's VERDICT_STEP, which runs only when the audit step wrote a `verdict` output (`record_verdict`), read back
+# from the run's jobs as a step that completed with success. A queued, running, cancelled or timed-out run, a setup
+# failure before the audit, an audit error (exit 2) or an unreadable answer is not evidence: the audit is read-only,
+# so a second audit is the safe direction; a session left unaudited is not.
 AUDIT_WORKFLOW_PATH = ".github/workflows/receipt-audit.yml"
 PUNCTUAL_TITLE = "Receipt audit {} (punctual)"
-# Runs that did not audit: cancelled before or during the audit, or never started a job.
-NOT_AUDITED_CONCLUSIONS = ("cancelled", "skipped")
+VERDICT_STEP = "Audit verdict reached"
+# `audit` answers that are not a verdict: nothing was checked.
+NOT_A_VERDICT = ("NOT AUDITED /", "AUDIT / nothing to audit")
 
 
-def earlier_punctual(runs, session_date, own_run_id):
+def reached_verdict(lines):
+    """Whether an `audit` report is a verdict (pass, shortfall or not a trading session), not a run that checked
+    nothing."""
+    return bool(lines) and isinstance(lines[0], str) and not lines[0].startswith(NOT_A_VERDICT)
+
+
+def verdict_evidence(listing):
+    """Whether a `GET .../actions/runs/{run_id}/jobs` answer shows VERDICT_STEP completed with conclusion success.
+    Anything else, malformed included, is no evidence."""
+    jobs = listing.get("jobs") if isinstance(listing, dict) else None
+    for job in jobs if isinstance(jobs, list) else []:
+        steps = job.get("steps") if isinstance(job, dict) else None
+        for item in steps if isinstance(steps, list) else []:
+            if (isinstance(item, dict) and item.get("name") == VERDICT_STEP and item.get("status") == "completed"
+                    and item.get("conclusion") == "success"):
+                return True
+    return False
+
+
+def earlier_punctual(runs, session_date, own_run_id, jobs_of):
     """The id of the earliest punctual audit run of `session_date` created before this run (`own_run_id`, GitHub's
-    increasing run id) that completed without being cancelled or skipped, or is still queued or running; else None.
-    Anything malformed is not such a run."""
+    increasing run id) whose jobs (`jobs_of(run_id)`) show it reached a verdict; else None. A run's status and
+    conclusion are never evidence: `failure` is both a genuine shortfall and a setup failure. A jobs answer that
+    cannot be read is no evidence."""
     title = PUNCTUAL_TITLE.format(session_date)
     try:
         own = int(own_run_id)
     except (TypeError, ValueError):
         own = None
-    found = []
+    candidates = []
     for run in runs if isinstance(runs, list) else []:
         if not isinstance(run, dict) or run.get("display_title") != title or run.get("path") != AUDIT_WORKFLOW_PATH:
             continue
         run_id = run.get("id")
-        if type(run_id) is not int or (own is not None and run_id >= own):
+        if type(run_id) is int and (own is None or run_id < own):
+            candidates.append(run_id)
+    for run_id in sorted(candidates):
+        try:
+            if verdict_evidence(jobs_of(run_id)):
+                return run_id
+        except (ValueError, OSError):
             continue
-        if run.get("status") == "completed" and run.get("conclusion") in NOT_AUDITED_CONCLUSIONS:
-            continue
-        found.append(run_id)
-    return min(found) if found else None
+    return None
 
 
 def already_audited(gh_json, repository, session_date, own_run_id):
@@ -949,7 +976,8 @@ def already_audited(gh_json, repository, session_date, own_run_id):
                        f"&per_page=100&created=%3E%3D{session_date}"])
     if not isinstance(listing, dict) or not isinstance(listing.get("workflow_runs"), list):
         raise ValueError("audit run listing malformed")
-    return earlier_punctual(listing["workflow_runs"], session_date, own_run_id)
+    return earlier_punctual(listing["workflow_runs"], session_date, own_run_id,
+                            lambda run_id: gh_json([f"repos/{repository}/actions/runs/{run_id}/jobs"]))
 
 
 def utc_now():

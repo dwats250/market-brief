@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .continuity import bundle_path
-from .evidence import USABLE
+from .evidence import finite
 from .schedule import checkpoint_kind, checkpoint_session
 
 RECEIPT_SCHEMA = "market-brief.receipt.v2"
@@ -45,11 +45,17 @@ ARCHIVE_RECORD_VERSION = 1
 PUSH_RESULT_FILE = "archive-push-result.json"
 PUSH_RESULT_SCHEMA = "mb-archive-push-result/1"
 SWEEP_NAMES = 10
-# MI-FOUNDATION-02 DB-02: the benchmarks whose current print the receipt records, so the receipt audit can say whether a
-# regular-hours page carried them. An optional key of `market-brief.receipt.v2` with its own `version`, like the
-# archive records: older receipts lack it and every reader tolerates that.
+# MI-FOUNDATION-02 DB-02: the benchmarks whose print the receipt records, so the receipt audit can judge whether a
+# regular-hours checkpoint collected a valid current one. An optional key of `market-brief.receipt.v2` with its own
+# `version`, like the archive records. Version 2 (MI-FOUNDATION-02-R1) records the facts the audit checks itself
+# (status, value, source time, receipt time) instead of a `current` flag the writer decided; version 1 was never
+# released.
 BENCHMARKS = ("SPY", "QQQ")
-BENCHMARK_RECORD_VERSION = 1
+BENCHMARK_RECORD_VERSION = 2
+# Every receipt from this version on declares the benchmark record version it was written under, whether or not the run
+# left a record (a run that wrote no folder has none). The audit requires the record prospectively from the first
+# declaring receipt, and only a session with no declaring receipt is legacy: its benchmark fact is unknown.
+BENCHMARK_DECLARATION = "benchmark_record_version"
 
 
 def run_folder(root, session_date, checkpoint):
@@ -73,12 +79,13 @@ def run_metadata(root, session_date, checkpoint):
 
 
 def benchmark_prints(folder):
-    """Whether this run's evidence holds a current print of each benchmark, or None when the run wrote no folder.
+    """The benchmark record for this run's evidence, or None when the run wrote no folder.
 
-    Read from the run's own `evidence.json`: the benchmark's `<SYMBOL>-intraday` observation counts as current when its
-    status is one the evidence admits (`evidence.USABLE`, the same test as the packet's own `current_premarket`); a
-    STALE row or none at all does not. Accounting only: the page, its validation and the outcome class are unchanged.
-    An unreadable evidence file is recorded as such, never as a print."""
+    Read from the run's own `evidence.json`: for each benchmark its `<SYMBOL>-intraday` row's status, value, source time
+    (`observed_at`) and receipt time (`retrieved_at`, recorded as `received_at`), each None when the row lacks it or it
+    is not a usable type. The record states facts and decides nothing: the receipt audit judges the print. A missing
+    row is recorded as all None. An unreadable evidence file is recorded as such, never as a print. Accounting only:
+    the page, its validation and the outcome class are unchanged."""
     if folder is None:
         return None
     try:
@@ -88,10 +95,13 @@ def benchmark_prints(folder):
         return dict(version=BENCHMARK_RECORD_VERSION, error="evidence unreadable")
     record = dict(version=BENCHMARK_RECORD_VERSION)
     for symbol in BENCHMARKS:
-        row = rows.get(f"{symbol}-intraday") or {}
-        status = row.get("status") if isinstance(row.get("status"), str) else None
-        record[symbol] = dict(current=row.get("frequency") == "intraday" and status in USABLE, status=status,
-                              observed_at=row.get("observed_at") if isinstance(row.get("observed_at"), str) else None)
+        row = rows.get(f"{symbol}-intraday")
+        row = row if isinstance(row, dict) and row.get("frequency") == "intraday" else {}
+
+        def text(key):
+            return row.get(key) if isinstance(row.get(key), str) else None
+        record[symbol] = dict(status=text("status"), value=row.get("value") if finite(row.get("value")) else None,
+                              observed_at=text("observed_at"), received_at=text("retrieved_at"))
     return record
 
 
@@ -286,6 +296,7 @@ def build_receipt(environment, root, now):
         **({} if written is None else {"archive_write": written}),
         **({} if benchmarks is None else {"benchmarks": benchmarks}),
         **stage_health(outcomes, metadata, outcome, bundle_present(root)),
+        **{BENCHMARK_DECLARATION: BENCHMARK_RECORD_VERSION},
         schema_version=RECEIPT_SCHEMA, session_date=info["session_date"], checkpoint=checkpoint, kind=kind,
         run_id=environment.get("GITHUB_RUN_ID"), run_attempt=environment.get("GITHUB_RUN_ATTEMPT"),
         scheduled_at=scheduled_at, started_at=started, receipt_at=now.isoformat(), steps=outcomes,

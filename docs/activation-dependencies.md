@@ -92,8 +92,8 @@ These need no activation and have no flag; the sheet lists them so the owner doe
 | Run archive v2 write (B1) | `run_archive.complete`, called from the run path | Every run's folder gains `glance.json` (and, for an accepted run, `interpretation_record.json`) and `metadata.archive_schema`. Uploaded inside the existing 30-day `market-brief-run-*` artifact; no reader-facing change. A failure falls back to v1 and never fails the run | Revert the archive-v2 commit. Receipts written meanwhile keep their extra keys, which older code ignores |
 | `archive_write` receipt record (WP1) | `receipts.archive_write` | Present in a receipt only when a v2 write failed; plus an `ALARM / archive-write /` log line and a report-only `ARCHIVE WRITE /` audit line. Receipt schema stays `market-brief.receipt.v2` | Revert the WP1 commit; older readers ignore the key |
 | Audit exit code 6 | `audit.py` | Reachable only when a receipt carries an `archive_push` record, so only after `MB_ARCHIVE_PUSH` is on. The five older verdicts keep their codes | Delete `MB_ARCHIVE_PUSH` |
-| Receipt `benchmarks` record (MI-FOUNDATION-02 DB-02) | `receipts.benchmark_prints`, `receipts.build_receipt` | **Unswitched.** Every receipt from a run that wrote a folder gains a versioned `benchmarks` object (SPY and QQQ current or not, from the run's own evidence), or `{"version": 1, "error": "evidence unreadable"}`. The receipt's bytes and key order change; the schema name stays `market-brief.receipt.v2`. Neither distribution switch affects it | Revert the DB-02 commit; older readers ignore the key |
-| Session-completeness verdict and audit exit code 7 (DB-02) | `audit.py` | **Unswitched.** Every audit with readable receipts adds a `SESSION /` line and benchmark and delivery details on each checkpoint line, and, for any shortfall (a page not published by a successful run, an analysis not accepted, a run not retained, a regular-hours page without a current SPY or QQQ print or with an unreadable or partial benchmark record, a recorded delivery failure), an `INCOMPLETE SESSION /` headline and exit 7 where `origin/main` exited 0. A receipt with no benchmark record is named not checked and its checkpoint is not counted complete. Neither distribution switch affects it | Revert the DB-02 commit |
+| Receipt `benchmarks` record (MI-FOUNDATION-02 DB-02) | `receipts.benchmark_prints`, `receipts.build_receipt` | **Unswitched.** Every receipt declares `benchmark_record_version: 2`, and every receipt from a run that wrote a folder gains a `benchmarks` record of version 2 stating, for SPY and QQQ, the run's own evidence row's status, value, source time (`observed_at`) and receipt time (`received_at`), or `{"version": 2, "error": "evidence unreadable"}`. The record decides nothing; the audit judges it (MI-FOUNDATION-02-R1; version 1 was never released). The receipt's bytes and key order change; the schema name stays `market-brief.receipt.v2`. Neither distribution switch affects it | Revert the receipt and audit change together; older readers ignore both keys |
+| Session-completeness verdict and audit exit code 7 (DB-02) | `audit.py` | **Unswitched.** Every audit with readable receipts adds a `SESSION /` line and benchmark and delivery details on each checkpoint line, and, for any shortfall (a page not published by a successful run, an analysis not accepted, a run not retained, a regular-hours checkpoint without a valid SPY or QQQ print collected (usable status AVAILABLE, DELAYED or PROVISIONAL, finite value, source and receipt time in order, on the session date, inside the regular session), or, once any receipt of the session or of the previous session's analyst checkpoints declares the record, with a missing, null, unreadable or other-version record; a recorded delivery failure), an `INCOMPLETE SESSION /` headline and exit 7 where `origin/main` exited 0. A session with no declaring receipt is legacy: a `LEGACY SESSION /` headline says completeness is not established and the benchmark fact unknown, its other three facts are still judged, and the unknown alone keeps exit 0 (a red run for every pre-record session would read as failed). The benchmark fact is evidence collected at the checkpoint, not proof the page displayed it. Neither distribution switch affects it | Revert the receipt and audit change together |
 
 ## Recorded residuals (MI-FOUNDATION-02 review, not fixed)
 
@@ -105,13 +105,15 @@ Recorded from the independent review of the integration candidate; no code chang
   the file, and it treats an omitted `split` as `split: null`. This is acceptable only because admitting a record is a
   human trust boundary: whoever adds a record to `config/issuer_distributions.json` vouches for it. The file ships
   empty.
-- **B6, exit 0 without verified completeness.** When `audit.audit` is called without `gh_bytes` (a library path; the
-  CLI supplies it) the session is `UNVERIFIED` and exits 0, and an explicit trading-session date audited before its
-  close plus grace answers "not auditable before …" with exit 0. Neither is a certification of completeness; anything
-  that reads exit 0 as one must also read the `SESSION /` line.
-- **B7, a benchmark counts as current on any usable status.** `receipts.benchmark_prints` records `current: true` for
-  any status in `USABLE` (including `BACKGROUND`), without checking the observation time or that it belongs to this
-  session; the audit trusts that boolean. Not shown to occur with the normal collector.
+- **B6, exit 0 without verified completeness (wording fixed in MI-FOUNDATION-02-R1, code unchanged).** When
+  `audit.audit` is called without `gh_bytes` (a library path; the CLI supplies it), or an explicit trading-session
+  date is audited before its close plus grace, the first line is now `NOT AUDITED / …` and says "this exit 0 is not
+  a pass". The exit code stays 0 because tests pin it (`test_receipt_audit`); anything that reads exit 0 as a pass
+  must also read the first line.
+- **B7, a benchmark counted as current on any usable status (fixed in MI-FOUNDATION-02-R1).** The record no longer
+  carries a writer's `current` flag; the audit judges status (never BACKGROUND or STALE), value, clocks, session date
+  and regular-session phase itself. Not checked: how old a valid print is relative to its checkpoint beyond what the
+  evidence status already says (STALE after twenty minutes).
 - **B8, replayed records get the new wording without the new gate.** A glance or observation record marked
   `distributions: "checked"` by the older provider-only code (`17e32f1` and before), if replayed, is shown with the new
   issuer-confirmation language (`glance.view`, `render` table notes, `run_archive` measure, `brief.html.j2`) although it

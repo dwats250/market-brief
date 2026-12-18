@@ -3,6 +3,10 @@
 December 15, 2026. The fixture holds the issuer's December 14 closes, the amounts reported for EWY and EWT, and the
 five moves the 11:02 AM ET Brief printed; trades are those moves applied to those closes. EWJ and EWH also went ex that
 day by amounts no source read states, so the fixture records none for them and their price change stands.
+
+MI-FOUNDATION-02: a distribution is removed only when the provider and an admitted issuer record agree on every
+component (`distribution_gate`). `GATE` holds a complete provider answer and synthetic issuer records that agree with
+it; `tests/test_distribution_gate.py` covers each way the gate withholds.
 """
 
 import json
@@ -12,14 +16,16 @@ from pathlib import Path
 import pytest
 from test_pipeline import fixture_packet, narrative
 
-from market_brief import collect, glance, run_archive
+from market_brief import collect, distribution_gate, glance, run_archive
 from market_brief.evidence import metric_identity
 from market_brief.render import render, table_notes
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures/distributions_20261215.json").read_text())
 NOW = datetime(2026, 12, 15, 16, 2, 12, tzinfo=timezone.utc)
 SESSION = dict(open="2026-12-15T14:30:00+00:00", close="2026-12-15T21:00:00+00:00")
-ACTIONS = FIXTURE["corporate_actions"]
+GATE = json.loads((Path(__file__).parent / "fixtures/distributions_20261215_gate.json").read_text())
+ACTIONS = GATE["complete_answer"]  # income and capital gains both on file, as the synthetic issuer records state
+RECORDS = GATE["issuer_records"]  # synthetic stand-ins, each marked so; the production loader refuses them
 NONE = {"corporate_actions": {}, "next_page_token": None}
 
 
@@ -41,16 +47,17 @@ def snapshots(**prices):
 
 @pytest.fixture
 def shown(monkeypatch, experiment_flags):
-    """The five funds as the page would show them; `actions` None leaves the candidate off."""
-    def run(actions=None, **prices):
+    """The five funds as the page would show them; `actions` None leaves the candidate off. `records` are the issuer
+    records the gate admits (default: the synthetic ones that agree with `ACTIONS`)."""
+    def run(actions=None, records=RECORDS, **prices):
         asked = []
         experiment_flags(distribution_adjusted_proxies=actions is not None)
 
-        def lookup(day, *args):
+        def lookup(day, as_of):
             asked.append(day)
             if isinstance(actions, Exception):
                 raise actions
-            return collect.cash_distributions(actions, day)
+            return distribution_gate.verify(collect.distribution_rows(actions), day, records, as_of)
         monkeypatch.setattr(glance, "distributions_for", lookup)
         record = glance.resolve(NOW, SESSION, "HOURLY_1100", lambda codes: snapshots(**prices), lambda: NOW)
         view = glance.view(record, {})
@@ -70,29 +77,36 @@ def test_on_the_distribution_is_removed_and_stated(shown):
     assert shown(ACTIONS) == {"EWY": "−2.76%", "EWJ": "−1.05%", "EWT": "−2.45%", "EWH": "−1.62%", "EWG": "−0.31%"}
     assert shown.asked == ["2026-12-15"]
     ewy = shown.view["markets"][0]
-    assert ewy["rank"] == "after a $16.08 distribution; price alone −13.97%"
+    assert ewy["rank"] == ("after a $16.08 distribution ($5.98 income, $10.10 short-term capital gains, checked "
+                           "against the issuer); price alone −13.97%")
     page = render(fixture_packet(), narrative(), glance=shown.view)[1]
-    assert "Global equity proxies · price change, less distributions on file<br>EWY −2.76%" in page
+    assert "Global equity proxies · price change, less distributions the issuer confirms<br>EWY −2.76%" in page
     assert "not adjusted for distributions" not in page
     archived = run_archive.glance_snapshot(shown.record, shown.view, True)
     assert archived["record"]["distributions_on_file"] == ["EWT", "EWY"]
+    assert archived["record"]["distributions_removed"] == ["EWT", "EWY"]
     assert "distribution" in archived["measure"] and archived["observations"][0]["change_pct"] == -2.76
 
 
 def test_an_empty_answer_changes_no_number_and_never_reads_as_no_distribution(shown):
     assert shown(NONE) == shown()
     shown(NONE)
-    assert shown.record["distributions_on_file"] == []
+    assert shown.record["distributions_on_file"] == [] == shown.record["distributions_removed"]
+    # The issuer says EWY went ex; the provider does not list it, so its change stands and says why.
+    assert shown.view["markets"][0]["rank"] == ("price change alone, still holding a distribution paid out today: "
+                                                "the price provider does not list it as going ex this session")
     page = render(fixture_packet(), narrative(), glance=shown.view)[1]
-    assert "price change, less distributions on file" in page
-    assert "one it has not listed yet is still in the change shown" in page
+    assert "price change, less distributions the issuer confirms" in page
+    assert "any other is still in the change shown" in page
 
 
 def test_an_undated_record_is_named_and_never_applied_or_dropped(shown):
     rows = [{k: v for k, v in row.items() if k != "ex_date"} for row in ACTIONS["corporate_actions"]["cash_dividends"]]
-    texts = shown({"corporate_actions": {"cash_dividends": rows}, "next_page_token": None})
+    texts = shown({"corporate_actions": {"cash_dividends": rows}, "next_page_token": None}, records=[])
     assert texts["EWY"] == "−13.97%"
     assert shown.view["markets"][0]["rank"] == "a distribution is on file without its ex-date; price change alone"
+    shown({"corporate_actions": {"cash_dividends": rows}, "next_page_token": None})
+    assert shown.view["markets"][0]["rank"].endswith("the price provider lists it without its ex-date")
 
 
 def test_a_distribution_day_is_never_ranked_against_price_only_days(shown):
@@ -135,12 +149,16 @@ def test_a_capital_gain_without_a_usable_amount_is_known_and_unknown_in_size(leg
 
 @pytest.mark.parametrize("change", [dict(rate=None), dict(rate="16.08"), dict(rate=0), dict(rate=-1),
                                     dict(rate=200.0), dict(currency="KRW")])
-def test_a_distribution_without_a_usable_amount_withholds_that_fund_only(shown, change):
+def test_a_distribution_without_a_usable_amount_keeps_that_funds_price_change_and_says_so(shown, change):
+    """MI-FOUNDATION-02: the price change is still carried, labelled as price alone; it was dropped in 17e32f1."""
     rows = [dict(row, **change) if row["symbol"] == "EWY" else row
             for row in ACTIONS["corporate_actions"]["cash_dividends"]]
-    texts = shown({"corporate_actions": {"cash_dividends": rows}, "next_page_token": None})
-    assert texts["EWY"] == "—" and texts["EWT"] == "−2.45%" and texts["EWG"] == "−0.31%"
-    assert shown.view["markets"][0]["rank"] == "went ex-distribution this session; no usable amount"
+    texts = shown({"corporate_actions": dict(ACTIONS["corporate_actions"], cash_dividends=rows),
+                   "next_page_token": None})
+    assert texts["EWY"] == "−13.97%" and texts["EWT"] == "−2.45%" and texts["EWG"] == "−0.31%"
+    why = shown.view["markets"][0]["rank"]
+    assert why.startswith("price change alone, still holding a distribution paid out today: the price provider ")
+    assert not shown.view["markets"][0]["unusual"]
 
 
 @pytest.mark.parametrize("failure", [collect.SourceError("Alpaca HTTP 403"), OSError("down"), KeyError("x")])
@@ -185,8 +203,19 @@ def universe(monkeypatch, actions):
 
 
 PRICE_ONLY = "Alpaca IEX latest trade versus previous regular close"
-XLU = {"corporate_actions": {"cash_dividends": [dict(symbol="XLU", ex_date="2026-12-15", rate=0.30)]},
+XLU = {"corporate_actions": {"cash_dividends": [dict(symbol="XLU", ex_date="2026-12-15", payable_date="2026-12-17",
+                                                     rate=0.30)]},
        "next_page_token": None}
+XLU_RECORD = dict(GATE["issuer_records"][0], symbol="XLU", payable_date="2026-12-17", total=0.30,
+                  components=dict(income=0.30, return_of_capital=0, capital_gain_short=0, capital_gain_long=0))
+
+
+@pytest.fixture
+def issuer(monkeypatch):
+    """The gate's issuer records for the analyst's prints: the synthetic XLU record unless a test replaces it."""
+    held = [XLU_RECORD]
+    monkeypatch.setattr(distribution_gate, "load_records", lambda *a, **k: list(held))
+    return held
 
 
 def test_the_analysts_prints_are_unchanged_while_the_switch_is_off(monkeypatch):
@@ -194,16 +223,17 @@ def test_the_analysts_prints_are_unchanged_while_the_switch_is_off(monkeypatch):
     assert values == {"SPY": 0.0, "XLU": -0.71} and "/v1/corporate-actions" not in paths
 
 
-def test_the_analysts_prints_remove_the_distribution_when_on(monkeypatch):
+def test_the_analysts_prints_remove_the_distribution_when_on(monkeypatch, issuer):
     monkeypatch.setattr(collect.experiments, "analysis_enabled", lambda name: name == "distribution_adjusted_prints")
     values, result, _ = universe(monkeypatch, XLU)
     assert values == {"SPY": 0.0, "XLU": 0.0}
     assert "price alone -0.71%" in result["observations"][1]["reason"]
     assert [o["baseline"] for o in result["observations"]] == [
-        PRICE_ONLY, PRICE_ONLY + " less a $0.3000 cash distribution"]
+        PRICE_ONLY, PRICE_ONLY + " less a $0.3000 cash distribution ($0.3000 income, as the issuer states)"]
     iex = result["sources"][1]
     assert iex["status"] == "AVAILABLE" and iex["reason"] == (
-        "distributions on file for 2026-12-15: XLU $0.3000; no record is not proof of none")
+        "distributions removed for 2026-12-15: XLU $0.3000 (only one the price provider and an issuer record agree "
+        "on); no record is not proof of none")
     collect.DISTRIBUTION_ANSWER.clear()
     values, result, _ = universe(monkeypatch, collect.SourceError("Alpaca HTTP 403"))
     assert values == {"SPY": 0.0, "XLU": -0.71}  # observations stay; the source says the check did not happen
@@ -211,12 +241,14 @@ def test_the_analysts_prints_remove_the_distribution_when_on(monkeypatch):
     assert source["status"] == "DEGRADED" and "distributions not checked" in source["reason"]
 
 
-def test_an_empty_or_undated_answer_leaves_the_prints_price_only_and_says_so(monkeypatch):
+def test_an_empty_or_undated_answer_leaves_the_prints_price_only_and_says_so(monkeypatch, issuer):
     monkeypatch.setattr(collect.experiments, "analysis_enabled", lambda name: name == "distribution_adjusted_prints")
+    issuer.clear()
     values, result, _ = universe(monkeypatch, NONE)
     assert values == {"SPY": 0.0, "XLU": -0.71} and {o["baseline"] for o in result["observations"]} == {PRICE_ONLY}
     assert result["sources"][1]["reason"] == (
-        "distributions on file for 2026-12-15: none; no record is not proof of none")
+        "distributions removed for 2026-12-15: none (only one the price provider and an issuer record agree on); "
+        "no record is not proof of none")
     collect.DISTRIBUTION_ANSWER.clear()
     rows = [dict(id="a", symbol="XLU", rate=0.30)]
     values, result, _ = universe(monkeypatch, {"corporate_actions": {"cash_dividends": rows}, "next_page_token": None})
@@ -225,7 +257,7 @@ def test_an_empty_or_undated_answer_leaves_the_prints_price_only_and_says_so(mon
     assert "a distribution is on file without its ex-date for XLU" in source["reason"]
 
 
-def test_an_adjusted_print_is_never_compared_with_a_price_only_one(monkeypatch):
+def test_an_adjusted_print_is_never_compared_with_a_price_only_one(monkeypatch, issuer):
     """The baseline is part of a measurement's identity, so the two bases are two measurements."""
     monkeypatch.setattr(collect.experiments, "analysis_enabled", lambda name: name == "distribution_adjusted_prints")
     _, before, _ = universe(monkeypatch, NONE)
@@ -235,14 +267,16 @@ def test_an_adjusted_print_is_never_compared_with_a_price_only_one(monkeypatch):
     assert keys[0][0] == keys[1][0] and keys[0][1] != keys[1][1]
 
 
-def test_the_lookup_spans_processing_dates_and_both_lines_share_one_answer(monkeypatch, experiment_flags):
+def test_the_lookup_spans_processing_dates_and_both_lines_share_one_answer(monkeypatch, experiment_flags, issuer):
     """The provider's interval is its processing date: SPY goes ex Dec 18 and is paid Jan 29."""
     seen = []
     monkeypatch.setenv("APCA_API_KEY_ID", "k")
     monkeypatch.setenv("APCA_API_SECRET_KEY", "s")
     monkeypatch.setattr(collect, "_alpaca_request", lambda path, params, *a: seen.append((path, params)) or ACTIONS)
-    found = collect.alpaca_distributions("2026-12-15", collect.time.monotonic() + 20, "k", "s")
-    assert found == ({"EWY": 16.081677, "EWT": 7.451998}, set()) == glance.distributions_for("2026-12-15")
+    issuer[:] = GATE["issuer_records"]
+    found = collect.alpaca_distributions("2026-12-15", collect.time.monotonic() + 20, "k", "s", NOW)
+    assert found == glance.distributions_for("2026-12-15", NOW)
+    assert found["paid"] == {"EWY": 16.081677, "EWT": 7.451998} and found["withheld"] == {}
     (path, params), = seen
     assert path == "/v1/corporate-actions" and params["data_quality"] == "all"
     assert params["types"] == "cash_dividend,capital_gains_distribution"

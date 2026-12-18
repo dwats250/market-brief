@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 
 import exchange_calendars as xcals
 
-from . import experiments
+from . import distribution_gate, experiments
 from .actuals import (
     FAMILIES,
     MONTHS,
@@ -873,30 +873,38 @@ DISTRIBUTION_TYPES = "cash_dividend,capital_gains_distribution"
 # The provider selects by its own processing date (in practice the payment date), not the ex-date: SPY goes ex on
 # 2026-12-18 and is paid on 2027-01-29. An ex-date can also follow its payment (due bills), hence the days before.
 DISTRIBUTION_WINDOW = (timedelta(days=-7), timedelta(days=60))
-DISTRIBUTION_ANSWER = {}  # {day: answer}: one run is one process, and both lines read the one answer
+DISTRIBUTION_ANSWER = {}  # {day: records}: one run is one process, and both lines read the one answer
+DISTRIBUTION_GROUPS = ("cash_dividends", "capital_gains_distributions")
 
 
-def cash_distributions(payload, day):
-    """`(paid, undated)` from a corporate-actions answer (MI-INTEGRITY-01-R1, DB-01): `{symbol: dollars a share}` going
-    ex on `day` (ISO), and the symbols with a distribution on file that has no ex-date yet.
-
-    Income and capital gains are separate record types and add up. A record without a usable dollar amount gives None:
-    the fund is known to trade ex-distribution and by how much is not, so nothing is guessed. An answer that is not one
-    complete, readable list raises: it never reads as "no distribution"."""
+def distribution_rows(payload):
+    """The provider's distribution records from a corporate-actions answer, each tagged with its `record_type`, the
+    same record listed twice kept once. An answer that is not one complete, readable list raises: it never reads as
+    "no distribution" (MI-INTEGRITY-01-R1, DB-01)."""
     actions = payload.get("corporate_actions") if isinstance(payload, dict) else None
-    groups = [actions.get(name, []) for name in ("cash_dividends", "capital_gains_distributions")] \
-        if isinstance(actions, dict) else [None]
+    groups = [actions.get(name, []) for name in DISTRIBUTION_GROUPS] if isinstance(actions, dict) else [None]
     if payload.get("next_page_token", "absent") if isinstance(payload, dict) else True:
         raise SourceError("corporate-actions answer is not a complete list")
     if not all(isinstance(rows, list) and all(isinstance(row, dict) and isinstance(row.get("symbol"), str)
                                               for row in rows) for rows in groups):
         raise SourceError("corporate-actions answer is not a readable list")
-    paid, undated, seen = {}, set(), set()
-    for row in (row for rows in groups for row in rows):
+    found, seen = [], set()
+    for name, rows in zip(DISTRIBUTION_GROUPS, groups):
+        for row in rows:
+            if row.get("id") and row["id"] in seen:
+                continue
+            seen.add(row.get("id"))
+            found.append(dict(row, record_type=name))
+    return found
+
+
+def cash_distributions(payload, day):
+    """`(paid, undated)` as the provider alone states them: `{symbol: dollars a share}` going ex on `day` (ISO), and
+    the symbols with a distribution on file that has no ex-date yet. A record without a usable dollar amount gives
+    None. Never applied as it stands: the provider's total can be a part of the payment (`distribution_gate`)."""
+    paid, undated = {}, set()
+    for row in distribution_rows(payload):
         symbol = row["symbol"]
-        if row.get("id") and row["id"] in seen:
-            continue
-        seen.add(row.get("id"))
         if not row.get("ex_date"):
             undated.add(symbol)
         if row.get("ex_date") != day:
@@ -908,22 +916,24 @@ def cash_distributions(payload, day):
     return paid, undated
 
 
-def alpaca_distributions(day, deadline, key_id, secret_key):
-    """The session's cash distributions for every fund and share the run prices, in one request shared by the analyst's
-    prints and the country-fund line. The provider does not promise when an announced action appears, and leaves
-    incomplete records out unless asked (`data_quality`), so an empty answer means none is on file, never that none
-    exists. A failed request is not kept."""
+def alpaca_distributions(day, deadline, key_id, secret_key, as_of=None):
+    """The session's distributions for every fund and share the run prices, from one request shared by the analyst's
+    prints and the country-fund line, passed through the issuer-record gate (`distribution_gate.verify`): only a
+    distribution the provider and an admitted issuer record agree on is in `paid`. The provider does not promise when
+    an announced action appears, and leaves incomplete records out unless asked (`data_quality`), so an empty answer
+    means none is on file, never that none exists. A failed request is not kept. `as_of` is the run's own time: an
+    issuer record admitted later is not used."""
     if day not in DISTRIBUTION_ANSWER:
         from .glance import CODES  # glance imports this module
         on = date.fromisoformat(day)
-        answer = cash_distributions(_alpaca_request("/v1/corporate-actions", {
+        rows = distribution_rows(_alpaca_request("/v1/corporate-actions", {
             "symbols": ",".join((*ALPACA_UNIVERSE, *CODES)), "types": DISTRIBUTION_TYPES, "data_quality": "all",
             "start": (on + DISTRIBUTION_WINDOW[0]).isoformat(), "end": (on + DISTRIBUTION_WINDOW[1]).isoformat(),
             "limit": 1000,
-        }, deadline, key_id, secret_key), day)
+        }, deadline, key_id, secret_key))
         DISTRIBUTION_ANSWER.clear()
-        DISTRIBUTION_ANSWER[day] = answer
-    return DISTRIBUTION_ANSWER[day]
+        DISTRIBUTION_ANSWER[day] = rows
+    return distribution_gate.verify(DISTRIBUTION_ANSWER[day], day, distribution_gate.load_records(), as_of)
 
 
 def _bar_date(value):
@@ -983,7 +993,7 @@ def _snapshot_prior_close(snapshot, trade_date):
 
 
 def _alpaca_intraday(payload, histories, now, retrieved_at, source_id, missing=None, prior_session=None,
-                     recovered=(), distributions=None):
+                     recovered=(), distributions=None, withheld=None, distributions_parts=None):
     """Current prints from one snapshot response. `missing`, when given, receives {symbol: reason} for every
     symbol the response reported but this function did not admit, so no drop is silent.
 
@@ -991,8 +1001,9 @@ def _alpaca_intraday(payload, histories, now, retrieved_at, source_id, missing=N
     history carries that bar (the main collection), it is the authority: the snapshot's own bar for the same date
     must agree with it, and the date must be the exchange's prior session (`prior_session`) when one is supplied.
     Where no history is carried (the Glance proxies), the snapshot's latest bar dated before the trade stands.
-    `distributions` (`cash_distributions`) is what each symbol pays to holders before this session: the prior close
-    is compared less that amount, and a payment of unknown size drops the print.
+    `distributions` (the gate's verified `paid`) is what each symbol pays to holders before this session: the prior
+    close is compared less that amount, under a baseline that names it and, from `distributions_parts`, its parts.
+    `withheld` names a distribution the gate did not verify: that print stays the price change and says why.
     An unavailable or inconsistent prior close drops the print; an older close is never substituted.
     """
     observations = []
@@ -1065,7 +1076,12 @@ def _alpaca_intraday(payload, histories, now, retrieved_at, source_id, missing=N
             # The baseline is part of a measurement's identity: an adjusted change is never compared with a price-only
             # one, the analyst is told which rows differ, and the evidence ledger prints it.
             basis = f"{PRICE_ONLY} less a ${paid:.4f} cash distribution"
+            if (distributions_parts or {}).get(symbol):
+                basis += " (" + distribution_gate.describe(distributions_parts[symbol], 4) + ", as the issuer states)"
             value = 100 * (price / (close - paid) - 1)
+        elif symbol in (withheld or {}):
+            # Gated out (`distribution_gate`): the price change stands, a price-only measurement, and says why.
+            paid_note = f"; {distribution_gate.WITHHELD_NOTE}: {withheld[symbol]}"
         observations.append(dict(id=f"{symbol}-intraday", topic=symbol, metric="premarket return",
             value=value, unit="%", baseline=basis,
             frequency="intraday", observed_at=observed_at, retrieved_at=retrieved_at.isoformat(),
@@ -1203,24 +1219,28 @@ def alpaca_collect(now, symbols=ALPACA_UNIVERSE, key_id=None, secret_key=None):
         snapped = datetime.now(timezone.utc)
         intraday["retrieved_at"] = snapped.isoformat()
         snapshots, recovered, lookups = _regular_session_trades(snapshots, snapped, deadline, key_id, secret_key)
-        missing, distributions, unchecked, undated = {}, None, "", ()
+        missing, distributions, unchecked, withheld, parts = {}, None, [], None, None
         if experiments.analysis_enabled("distribution_adjusted_prints"):
             try:
                 day = now.astimezone(EASTERN).date().isoformat()
-                distributions, undated = alpaca_distributions(day, deadline, key_id, secret_key)
-                undated = sorted(undated.intersection(symbols))
-                on_file = ", ".join(f"{name} ${paid:.4f}" if paid else f"{name} (no usable amount)"
-                                    for name, paid in sorted(distributions.items()) if name in symbols)
-                intraday["reason"] = (f"distributions on file for {day}: {on_file or 'none'}; "
-                                      "no record is not proof of none")
+                verdict = alpaca_distributions(day, deadline, key_id, secret_key, now)
+                distributions = {s: v for s, v in verdict["paid"].items() if s in symbols}
+                parts = verdict["components"]
+                withheld = {s: why for s, why in verdict["withheld"].items() if s in symbols}
+                undated = sorted(verdict["undated"].intersection(symbols))
+                removed = ", ".join(f"{name} ${paid:.4f}" for name, paid in sorted(distributions.items()))
+                intraday["reason"] = (f"distributions removed for {day}: {removed or 'none'} (only one the price "
+                                      "provider and an issuer record agree on); no record is not proof of none")
+                unchecked += [f"distribution not removed for {name}: {why}; its change is price alone"
+                              for name, why in sorted(withheld.items())]
+                if undated:
+                    unchecked.append(f"a distribution is on file without its ex-date for {', '.join(undated)}; "
+                                     "changes are price alone")
             except SourceError as exc:
-                unchecked = f"distributions not checked ({exc}); changes are price alone"
-            if undated:
-                unchecked = (f"a distribution is on file without its ex-date for {', '.join(undated)}; "
-                             "changes are price alone")
+                unchecked = [f"distributions not checked ({exc}); changes are price alone"]
         observations = _alpaca_intraday(snapshots, histories, now, snapped, "alpaca-iex", missing,
                                          prior_session=prior_session_date(now), recovered=recovered,
-                                         distributions=distributions)
+                                         distributions=distributions, withheld=withheld, distributions_parts=parts)
         missing.update({symbol: "not returned by the snapshot" for symbol in symbols if symbol not in snapshots})
         intraday["coverage_symbols"] = len(observations)
         if not observations:
@@ -1231,7 +1251,7 @@ def alpaca_collect(now, symbols=ALPACA_UNIVERSE, key_id=None, secret_key=None):
             notes = [missing_prints(missing, symbols)] if missing else []
             notes += ["last regular-session trade not found for "
                       + "; ".join(f"{name} ({why})" for name, why in lookups.items())] if lookups else []
-            notes += [unchecked] if unchecked else []
+            notes += unchecked
             notes += [intraday["reason"]] if intraday["reason"] else []
             intraday.update(status="DEGRADED", reason="; ".join(notes))
     except SourceError as exc:

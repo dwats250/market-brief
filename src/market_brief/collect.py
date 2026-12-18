@@ -994,7 +994,7 @@ def _snapshot_prior_close(snapshot, trade_date):
 
 def _alpaca_intraday(payload, histories, now, retrieved_at, source_id, missing=None, prior_session=None,
                      recovered=(), distributions=None, withheld=None, distributions_parts=None,
-                     distributions_compared=None):
+                     distributions_compared=None, received=None):
     """Current prints from one snapshot response. `missing`, when given, receives {symbol: reason} for every
     symbol the response reported but this function did not admit, so no drop is silent.
 
@@ -1006,6 +1006,8 @@ def _alpaca_intraday(payload, histories, now, retrieved_at, source_id, missing=N
     close is compared less that amount, under a baseline that names it and, from `distributions_parts`, its parts, and
     from `distributions_compared`, any parts the gate could only check together.
     `withheld` names a distribution the gate did not verify: that print stays the price change and says why.
+    `received` {symbol: when the response carrying its trade arrived} stamps a trade looked up after the snapshot by
+    its own lookup, never by the earlier snapshot time (`retrieved_at`).
     An unavailable or inconsistent prior close drops the print; an older close is never substituted.
     """
     observations = []
@@ -1022,6 +1024,7 @@ def _alpaca_intraday(payload, histories, now, retrieved_at, source_id, missing=N
             missing[symbol] = "no trade or prior close in the snapshot"
             continue
         when = timestamp(observed_at)
+        stamped = (received or {}).get(symbol, retrieved_at)
         # Bounded by the response that reported the trade, not the run's start: the snapshot is requested seconds
         # after the run begins, and the busiest tickers trade in that gap most often (W41: SPY absent on 20 of 35
         # in-session pages; at 4:01 PM after-hours trading is thin). A trade later than its own response is a
@@ -1029,7 +1032,7 @@ def _alpaca_intraday(payload, histories, now, retrieved_at, source_id, missing=N
         if when.date() != now.date():
             missing[symbol] = "no IEX trade yet this session"
             continue
-        if when > retrieved_at:
+        if when > stamped:
             missing[symbol] = "trade stamped after the snapshot response"
             continue
         # The trade belongs to the New York session of its Eastern date: an 8:30 PM ET after-hours trade is stamped
@@ -1088,7 +1091,7 @@ def _alpaca_intraday(payload, histories, now, retrieved_at, source_id, missing=N
             paid_note = f"; {distribution_gate.WITHHELD_NOTE}: {withheld[symbol]}"
         observations.append(dict(id=f"{symbol}-intraday", topic=symbol, metric="premarket return",
             value=value, unit="%", baseline=basis,
-            frequency="intraday", observed_at=observed_at, retrieved_at=retrieved_at.isoformat(),
+            frequency="intraday", observed_at=observed_at, retrieved_at=stamped.isoformat(),
             source_id=source_id, status="AVAILABLE",
             reason=(f"feed=IEX; {RECOVERED_TRADE if symbol in recovered else 'latest trade timestamp'}; "
                     f"prior close {close_date} regular session{paid_note}")))
@@ -1103,19 +1106,20 @@ def _regular_session_trades(snapshots, now, deadline, key_id, secret_key):
     """After the close, each snapshot whose latest trade came after it (after-hours, which admission refuses) gets
     that symbol's last IEX trade at or before the regular-session close instead (WP-MB-TRUTH-01).
 
-    Returns `(snapshots, recovered, failures)`: a copy with those trades in place of the after-hours ones, the symbols
-    replaced, and `{symbol: reason}` for every lookup that found nothing usable. A trade outside the session, or an
+    Returns `(snapshots, recovered, failures)`: a copy with those trades in place of the after-hours ones, `recovered`
+    {symbol replaced: when its lookup's response arrived}, and `{symbol: reason}` for every lookup that found nothing
+    usable. A trade outside the session, or an
     answer that is not one, is never used: the after-hours trade then stays, and admission refuses it as before.
     """
     session = xcals.get_calendar("XNYS")
     day = now.astimezone(EASTERN).date().isoformat()
     if not session.is_session(day):
-        return snapshots, set(), {}
+        return snapshots, {}, {}
     opening = session.session_open(day).to_pydatetime()
     closing = session.session_close(day).to_pydatetime()
     if now < closing:
-        return snapshots, set(), {}
-    replaced, recovered, failures = dict(snapshots), set(), {}
+        return snapshots, {}, {}
+    replaced, recovered, failures = dict(snapshots), {}, {}
     for symbol, snapshot in snapshots.items():
         trade = (snapshot or {}).get("latestTrade") or {}
         try:
@@ -1130,6 +1134,7 @@ def _regular_session_trades(snapshots, now, deadline, key_id, secret_key):
                 "end": closing.isoformat().replace("+00:00", "Z"),
                 "limit": 1, "feed": "iex", "sort": "desc",
             }, deadline, key_id, secret_key)
+            answered = datetime.now(timezone.utc)  # this lookup's own response time, never the snapshot's
         except SourceError as exc:
             failures[symbol] = str(exc)
             continue
@@ -1144,7 +1149,7 @@ def _regular_session_trades(snapshots, now, deadline, key_id, secret_key):
             failures[symbol] = "no regular-session trade returned"
             continue
         replaced[symbol] = dict(snapshot, latestTrade=dict(last))
-        recovered.add(symbol)
+        recovered[symbol] = answered
     return replaced, recovered, failures
 
 
@@ -1154,17 +1159,17 @@ def alpaca_probe(now, symbols=("SPY", "QQQ"), key_id=None, secret_key=None, fetc
     if not key_id or not secret_key:
         raise SourceError("Alpaca credentials are not configured")
     deadline = time.monotonic() + 45
-    retrieved = datetime.now(timezone.utc)
     symbols = tuple(dict.fromkeys(symbols))
     snapshots = fetcher("/v2/stocks/snapshots", {"symbols": ",".join(symbols), "feed": "iex"},
                         deadline, key_id, secret_key)
+    retrieved = datetime.now(timezone.utc)  # stamped when the response arrives (MI-FOUNDATION-02-R1)
     bars = fetcher("/v2/stocks/bars", {
         "symbols": ",".join(symbols), "timeframe": "1Day", "start": (now - timedelta(days=120)).date().isoformat(),
         "end": now.date().isoformat(), "limit": 10000 if len(symbols) > 2 else 200,
         "adjustment": "split", "feed": "iex", "sort": "asc",
     }, deadline, key_id, secret_key)
     snapped = datetime.now(timezone.utc)
-    histories = _alpaca_history(bars, now, retrieved, "alpaca-daily")
+    histories = _alpaca_history(bars, now, snapped, "alpaca-daily")
     return dict(authenticated=True, provider="Alpaca Trading API", plan="Basic", feed="IEX",
                 snapshot_symbols=sorted(snapshots), historical_symbols=sorted(h["symbol"] for h in histories),
                 historical_sessions={h["symbol"]: len(h["dates"]) for h in histories},
@@ -1194,8 +1199,10 @@ def alpaca_collect(now, symbols=ALPACA_UNIVERSE, key_id=None, secret_key=None):
             "UNAVAILABLE", "credentials are not configured", expected_freshness="LIVE")],
             observations=[], history=[])
     deadline = time.monotonic() + 90
-    retrieved = datetime.now(timezone.utc)
     symbols = tuple(dict.fromkeys(symbols))
+    # Every response is stamped when it arrives, and a source by the last input it needed (MI-FOUNDATION-02-R1,
+    # Astra "Clocks"): the history was stamped before the bars were asked for, and a trade recovered after the close
+    # carried the earlier snapshot time. The run's start (`now`) stays on a source that was never asked.
     daily = source("alpaca-daily", "Alpaca historical daily bars · IEX feed", "price", ALPACA_DATA,
                    now, expected_freshness="PRIOR_CLOSE", provider="Alpaca Trading API", feed="IEX",
                    plan="Basic", data_delay="historical daily; feed entitlement returned by account")
@@ -1208,11 +1215,13 @@ def alpaca_collect(now, symbols=ALPACA_UNIVERSE, key_id=None, secret_key=None):
             "start": (now - timedelta(days=120)).date().isoformat(), "end": now.date().isoformat(),
             "limit": 10000, "adjustment": "split", "feed": "iex", "sort": "asc",
         }, deadline, key_id, secret_key)
+        retrieved = datetime.now(timezone.utc)
+        daily["retrieved_at"] = retrieved.isoformat()
         histories = _alpaca_history(bars, now, retrieved, "alpaca-daily")
         daily["coverage_date"] = max((h["dates"][-1] for h in histories), default=None)
         daily["coverage_symbols"] = len(histories)
     except SourceError as exc:
-        daily.update(status="UNAVAILABLE", reason=str(exc))
+        daily.update(status="UNAVAILABLE", reason=str(exc), retrieved_at=datetime.now(timezone.utc).isoformat())
         histories = []
     try:
         snapshots = _alpaca_request("/v2/stocks/snapshots", {
@@ -1221,8 +1230,8 @@ def alpaca_collect(now, symbols=ALPACA_UNIVERSE, key_id=None, secret_key=None):
         # The snapshot's own observation window closes when its response arrives: that moment bounds every trade
         # it reports and is when this source was checked.
         snapped = datetime.now(timezone.utc)
-        intraday["retrieved_at"] = snapped.isoformat()
         snapshots, recovered, lookups = _regular_session_trades(snapshots, snapped, deadline, key_id, secret_key)
+        intraday["retrieved_at"] = max([snapped, *recovered.values()]).isoformat()
         missing, distributions, unchecked, withheld, parts, together = {}, None, [], None, None, None
         if experiments.analysis_enabled("distribution_adjusted_prints"):
             try:
@@ -1243,9 +1252,9 @@ def alpaca_collect(now, symbols=ALPACA_UNIVERSE, key_id=None, secret_key=None):
             except SourceError as exc:
                 unchecked = [f"distributions not checked ({exc}); changes are price alone"]
         observations = _alpaca_intraday(snapshots, histories, now, snapped, "alpaca-iex", missing,
-                                         prior_session=prior_session_date(now), recovered=recovered,
+                                         prior_session=prior_session_date(now), recovered=set(recovered),
                                          distributions=distributions, withheld=withheld, distributions_parts=parts,
-                                         distributions_compared=together)
+                                         distributions_compared=together, received=recovered)
         missing.update({symbol: "not returned by the snapshot" for symbol in symbols if symbol not in snapshots})
         intraday["coverage_symbols"] = len(observations)
         if not observations:

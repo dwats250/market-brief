@@ -58,14 +58,18 @@ def test_a_complete_session_passes_and_says_nine_of_nine_without_claiming_delive
     assert "delivery not checked (receipt: pending)" in next(t for t in lines if t.startswith("  OPEN_30M:"))
 
 
-def test_receipts_without_a_benchmark_record_are_not_checked_never_counted_as_present():
+def test_receipts_without_a_benchmark_record_are_not_checked_never_counted_as_present_or_complete():
     world = World()
     world.day()  # receipts written before the record existed
     code, lines = world.audit()
-    assert code == 0, "an unrecorded benchmark is unknown, not a shortfall"
+    assert code == 0, "a receipt with no benchmark record at all is not checked, not a shortfall"
     line = session_line(lines)
-    assert "current SPY and QQQ not checked; not recorded by 8 receipts" in line
-    assert "9 of 9 checkpoints complete" in line
+    assert line.startswith(f"SESSION / {DAY} / 1 of 9 checkpoints complete; 8 more with no shortfall found but "
+                           "benchmarks not checked")
+    assert ("current SPY and QQQ at 0 of 8 regular-hours pages; not checked at 8 (receipts written before the "
+            "benchmark record existed)") in line
+    assert "9 of 9 checkpoints complete" not in line
+    assert "benchmarks not checked (no record in this receipt)" in next(t for t in lines if t.startswith("  OPEN_1M:"))
 
 
 # --- case 1: one page missing --------------------------------------------------------------------------------------
@@ -165,12 +169,53 @@ def test_open_1m_without_both_benchmarks_names_both():
     assert code == 7 and shortfalls(lines) == "OPEN_1M: no current SPY or QQQ print on a regular-hours page"
 
 
-def test_unreadable_evidence_at_receipt_time_is_unknown_not_present():
+def test_an_unreadable_benchmark_record_is_a_shortfall_and_stays_in_the_denominator():
+    """Review B1: the receipt carries a record, but it says the evidence could not be read. That is a shortfall."""
     world = World()
     world.day(recorded(dict(HOURLY_1200=dict(benchmarks=dict(version=1, error="evidence unreadable")))))
     code, lines = world.audit()
-    assert code == 0 and "not recorded by 1 receipt" in session_line(lines)
-    assert "benchmarks evidence unreadable" in next(t for t in lines if t.startswith("  HOURLY_1200:"))
+    assert code == 7
+    line = session_line(lines)
+    assert "8 of 9 checkpoints complete" in line and "current SPY and QQQ at 7 of 8 regular-hours pages" in line
+    assert "not checked" not in line.split("benchmarks: ", 1)[1].split(" (premarket exempt)")[0]
+    assert shortfalls(lines) == "HOURLY_1200: benchmark record unreadable (evidence unreadable)"
+    assert "benchmarks unreadable (evidence unreadable)" in next(t for t in lines if t.startswith("  HOURLY_1200:"))
+
+
+@pytest.mark.parametrize("record", ["garbage", ["SPY"], dict(version=1, error="boom", SPY=CURRENT, QQQ=CURRENT)])
+def test_any_benchmark_record_that_cannot_be_read_is_a_shortfall(record):
+    world = World()
+    world.day(recorded(dict(HOURLY_1200=dict(benchmarks=record))))
+    code, lines = world.audit()
+    assert code == 7 and shortfalls(lines).startswith("HOURLY_1200: benchmark record unreadable")
+    assert "current SPY and QQQ at 7 of 8 regular-hours pages" in session_line(lines)
+
+
+def test_an_unreadable_record_before_the_open_stays_exempt():
+    world = World()
+    world.day(recorded(dict(PREMARKET=dict(benchmarks=dict(version=1, error="evidence unreadable")))))
+    code, lines = world.audit()
+    assert code == 0 and "9 of 9 checkpoints complete" in session_line(lines)
+
+
+def test_a_partial_record_never_hides_a_recorded_absence():
+    """Review B2: SPY recorded not current, QQQ missing. Each symbol is judged; neither makes the record unknown."""
+    world = World()
+    world.day(recorded(dict(HOURLY_1200=dict(benchmarks=dict(SPY=dict(current=False))))))
+    code, lines = world.audit()
+    assert code == 7
+    assert shortfalls(lines) == ("HOURLY_1200: no current SPY print on a regular-hours page, "
+                                 "no QQQ result in the receipt's benchmark record")
+    line = session_line(lines)
+    assert "8 of 9 checkpoints complete" in line and "current SPY and QQQ at 7 of 8 regular-hours pages" in line
+    assert "SPY no current print, QQQ not recorded" in next(t for t in lines if t.startswith("  HOURLY_1200:"))
+
+
+def test_a_required_symbol_missing_from_a_present_record_is_a_shortfall():
+    world = World()
+    world.day(recorded(dict(HOURLY_1500=dict(benchmarks=dict(version=1, SPY=CURRENT)))))
+    code, lines = world.audit()
+    assert code == 7 and shortfalls(lines) == "HOURLY_1500: no QQQ result in the receipt's benchmark record"
 
 
 # --- case 4: delivery ------------------------------------------------------------------------------------------------

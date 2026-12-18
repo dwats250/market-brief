@@ -23,7 +23,10 @@ A last verdict (MI-FOUNDATION-02 DB-02) counts the session as N of M checkpoints
 page not published by a successful run (including one committed but superseded before deployment, and a close
 recorded without a page), a PREMARKET or OPEN_30M analysis not accepted (a data-only or degraded page is a page, not an
 analysis), a run whose evidence was not retained, a regular-hours page without a current SPY or QQQ print (PREMARKET
-is exempt: the feed has no trade before the open), and a delivery the receipt records as failed. Any shortfall fails
+is exempt: the feed has no trade before the open; a benchmark record that cannot be read, or that lacks SPY or QQQ, is
+a shortfall too), and a delivery the receipt records as failed. A receipt with no benchmark record at all (written
+before the record existed) is named not checked: its checkpoint is never counted complete, and it stays in the
+benchmark denominator without counting as present. Any shortfall fails
 the audit with exit code 7, below every other code, and the `SESSION /` line is reported in every case. Delivery to a
 reader is not checked here: a receipt records the Pages deployment only.
 
@@ -253,22 +256,35 @@ def receipt_health(receipt, details):
 
 
 def benchmark_fact(checkpoint, receipt, state):
-    """`(fact, text, absent)` for the receipt's current benchmark prints: `ok`, `short` (with the absent symbols),
-    `unknown` (not recorded: a receipt written before the record existed, or unreadable evidence) or `exempt`
-    (PREMARKET, or no page to judge)."""
-    record = receipt.get("benchmarks")
+    """`(fact, text, reasons)` for the receipt's current benchmark prints: `ok`, `short` (with a plain reason for each
+    shortfall), `unknown` (no benchmark record at all: a receipt written before the record existed; never present,
+    never complete) or `exempt` (PREMARKET, or no page to judge).
+
+    A record that is present is judged: one that cannot be read or carries an error is a shortfall of its own, each
+    required symbol is judged separately, a symbol recorded not current is absent, and a required symbol missing from
+    the record is a shortfall (review B1, B2)."""
     exempt = checkpoint in BENCHMARK_EXEMPT or state is None
-    if not isinstance(record, dict) or record.get("error") or not all(
-            isinstance(record.get(symbol), dict) for symbol in BENCHMARKS):
-        reason = str(record.get("error"))[:40] if isinstance(record, dict) and record.get("error") else "not recorded"
-        return ("exempt" if exempt else "unknown"), f"benchmarks {reason}", []
-    absent = [symbol for symbol in BENCHMARKS if record[symbol].get("current") is not True]
-    shown = ", ".join(f"{symbol} {'no current print' if symbol in absent else 'current'}"
-                      + (f" ({str(record[symbol]['status'])[:20]})" if record[symbol].get("status") else "")
-                      for symbol in BENCHMARKS)
+    if "benchmarks" not in receipt or receipt.get("benchmarks") is None:
+        return ("exempt" if exempt else "unknown"), "benchmarks not checked (no record in this receipt)", []
+    record = receipt.get("benchmarks")
+    if not isinstance(record, dict) or record.get("error"):
+        cause = (str(record.get("error"))[:40] if isinstance(record, dict)
+                 else f"a {type(record).__name__}, not a record")
+        if exempt:
+            return "exempt", f"benchmarks unreadable ({cause})", []
+        return "short", f"benchmarks unreadable ({cause})", [f"benchmark record unreadable ({cause})"]
+    missing = [symbol for symbol in BENCHMARKS if not isinstance(record.get(symbol), dict)]
+    absent = [symbol for symbol in BENCHMARKS if symbol not in missing and record[symbol].get("current") is not True]
+    shown = ", ".join(
+        f"{symbol} not recorded" if symbol in missing else
+        f"{symbol} {'no current print' if symbol in absent else 'current'}"
+        + (f" ({str(record[symbol]['status'])[:20]})" if record[symbol].get("status") else "")
+        for symbol in BENCHMARKS)
     if exempt:
         return "exempt", f"benchmarks {shown}", []
-    return ("short" if absent else "ok"), f"benchmarks {shown}", absent
+    reasons = ([f"no current {' or '.join(absent)} print on a regular-hours page"] if absent else []) + (
+        [f"no {' or '.join(missing)} result in the receipt's benchmark record"] if missing else [])
+    return ("short" if reasons else "ok"), f"benchmarks {shown}", reasons
 
 
 def checkpoint_facts(checkpoint, receipt, details, state):
@@ -306,9 +322,8 @@ def checkpoint_facts(checkpoint, receipt, details, state):
     facts["run"] = "ok" if evidence == "preserved" else "short"
     if facts["run"] == "short":
         short.append(f"run not retained (evidence {evidence.replace('_', ' ')})")
-    facts["benchmarks"], benchmark_text, absent = benchmark_fact(checkpoint, receipt, state)
-    if absent:
-        short.append(f"no current {' or '.join(absent)} print on a regular-hours page")
+    facts["benchmarks"], benchmark_text, benchmark_reasons = benchmark_fact(checkpoint, receipt, state)
+    short.extend(benchmark_reasons)
     delivery = str(receipt.get("delivery") or "none")
     if deploy_failed or delivery in DELIVERY_FAILED:
         facts["delivery"] = "short"
@@ -328,27 +343,34 @@ def session_verdict(session_date, expected, found, outside, facts, shortfalls):
     `facts` maps each read checkpoint to its `checkpoint_facts`; `shortfalls` maps every checkpoint with any to its
     plain reasons (a missing or unreadable receipt included). Counts keep the four outcomes apart: pages published by a
     successful run, analyses accepted (PREMARKET and OPEN_30M only), runs whose evidence was retained, and delivery,
-    which this audit does not check. A benchmark never recorded is named as unchecked, never as present."""
+    which this audit does not check. A benchmark never recorded is named as not checked, never as present, and its
+    checkpoint is never counted complete."""
     total = len(expected)
     for checkpoint in expected:
         if checkpoint not in found:
             shortfalls.setdefault(checkpoint, []).insert(0, (
                 "receipt only from a run outside its wake window" if checkpoint in outside else
                 "no receipt from its wake") + " (page, analysis, run and delivery unknown)")
-    complete = [checkpoint for checkpoint in expected if checkpoint in facts and not shortfalls.get(checkpoint)]
+    clear = [checkpoint for checkpoint in expected if checkpoint in facts and not shortfalls.get(checkpoint)]
+    # A checkpoint whose receipt has no benchmark record has no shortfall found, but it is not complete either.
+    unchecked = [checkpoint for checkpoint in clear if facts[checkpoint].get("benchmarks") == "unknown"]
+    complete = [checkpoint for checkpoint in clear if checkpoint not in unchecked]
+    complete_text = f"{len(complete)} of {total} checkpoints complete" + (
+        f"; {len(unchecked)} more with no shortfall found but benchmarks not checked" if unchecked else "")
 
     def count(fact):
         return sum(1 for checkpoint in expected if (facts.get(checkpoint) or {}).get(fact) == "ok")
     analyses = [checkpoint for checkpoint in expected if checkpoint in SYNTHESIS_CHECKPOINTS]
-    judged = [c for c in expected if (facts.get(c) or {}).get("benchmarks") in ("ok", "short")]
+    # Every regular-hours page stays in the denominator; only a current print recorded in the receipt counts.
+    pages = [c for c in expected if (facts.get(c) or {}).get("benchmarks") in ("ok", "short", "unknown")]
     unknown = [c for c in expected if (facts.get(c) or {}).get("benchmarks") == "unknown"]
-    benchmarks = (f"current SPY and QQQ at {count('benchmarks')} of {len(judged)} regular-hours pages" if judged
-                  else "current SPY and QQQ not checked")
+    benchmarks = (f"current SPY and QQQ at {count('benchmarks')} of {len(pages)} regular-hours pages" if pages
+                  else "current SPY and QQQ: no regular-hours page to check")
     if unknown:
-        benchmarks += (f"; not recorded by {len(unknown)} receipt{'s' if len(unknown) != 1 else ''} with a "
-                       "regular-hours page, so not checked there")
+        benchmarks += (f"; not checked at {len(unknown)} (receipt{'s' if len(unknown) != 1 else ''} written before "
+                       "the benchmark record existed)")
     failed_delivery = sum(1 for checkpoint in expected if (facts.get(checkpoint) or {}).get("delivery") == "short")
-    parts = [f"{len(complete)} of {total} checkpoints complete",
+    parts = [complete_text,
              f"pages: {count('page')} of {total} published by a successful run",
              f"analyses: {count('analysis')} of {len(analyses)} accepted",
              f"runs: {count('run')} of {total} retained",
@@ -359,7 +381,7 @@ def session_verdict(session_date, expected, found, outside, facts, shortfalls):
                        if shortfalls.get(checkpoint))
     if listed:
         parts.append("SHORTFALLS: " + listed)
-    headline = (f"INCOMPLETE SESSION / {session_date} / {len(complete)} of {total} checkpoints complete: {listed}"
+    headline = (f"INCOMPLETE SESSION / {session_date} / {complete_text}: {listed}"
                 if listed else None)
     return headline, f"SESSION / {session_date} / " + " · ".join(parts)
 

@@ -554,7 +554,9 @@ def test_a_red_run_never_counts_as_a_published_page_whatever_its_receipt_claims(
     premarket = line(lines, "PREMARKET")
     assert code == audit.INCOMPLETE_SESSION  # the wake happened; the page did not (DB-02)
     assert f"page not published (run concluded {conclusion}" in premarket and "page published" not in premarket
-    assert lines[0].startswith(f"INCOMPLETE SESSION / {MON} / 8 of 9 checkpoints complete: PREMARKET: page not")
+    # These receipts carry no benchmark record, so no checkpoint is counted complete (review B1).
+    assert lines[0].startswith(f"INCOMPLETE SESSION / {MON} / 0 of 9 checkpoints complete; 8 more with no shortfall "
+                               "found but benchmarks not checked: PREMARKET: page not")
     # A green wake verdict never reads as a green publication verdict.
     assert "all wakes observed" in lines[1] and "wakes only, not publication" in lines[1]
     assert lines[2] == (f"PUBLICATION / {MON} / FAILED OR UNVERIFIED for 1 of 9 checkpoints: PREMARKET; "
@@ -572,7 +574,8 @@ def test_a_receipt_artifact_alone_is_not_publication_health():
     assert lines[0].startswith(f"PUBLICATION FAILURE / {MON} /")
     for checkpoint in ALL[:4]:
         assert "receipt payload unreadable; stage health unknown" in line(lines, checkpoint)
-    assert lines[1].startswith(f"INCOMPLETE SESSION / {MON} / 5 of 9 checkpoints complete")
+    assert lines[1].startswith(f"INCOMPLETE SESSION / {MON} / 0 of 9 checkpoints complete; 5 more with no shortfall "
+                               "found but benchmarks not checked")
     assert lines[3] == (f"PUBLICATION / {MON} / FAILED OR UNVERIFIED for 4 of 9 checkpoints: "
                         f"{', '.join(ALL[:4])}; 5 of 9 published by a successful run (0 data only, no analysis)")
     # Without a payload reader nothing is claimed either.

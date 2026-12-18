@@ -374,3 +374,291 @@ def test_the_offline_check_reads_a_saved_answer_and_sends_nothing(tmp_path, caps
     assert f"WITHHELD SPY: {NO_ISSUER}" in capsys.readouterr().out
     (tmp_path / "a.json").write_text(json.dumps(dict(answer, next_page_token="more")))
     assert distribution_gate.main(args) == 2
+
+
+# --- MI-FOUNDATION-02-R1: Astra's DB-01 probes (mailbox d3bbfe7, CHECKS.md) ---------------------------------------
+
+def ewy_gains(*rows):
+    """COMPLETE with EWY's capital-gains record replaced by `rows`."""
+    answer = copy.deepcopy(COMPLETE)
+    gains = answer["corporate_actions"]["capital_gains_distributions"]
+    gains[:] = [g for g in gains if g["symbol"] != "EWY"] + [
+        dict(id=f"cg-ewy-{i}", symbol="EWY", ex_date="2026-12-15", process_date="2026-12-18",
+             payable_date="2026-12-18", **row) for i, row in enumerate(rows)]
+    return answer
+
+
+def test_astra_probe_a_long_gain_against_a_zero_issuer_long_component_is_a_conflict():
+    """$1 long plus $9.099875 unsplit sums to the issuer's $10.099875 short; the issuer states long as zero."""
+    verdict = gate(ewy_gains(dict(long_term_rate=1.0), dict(rate=9.099875)))
+    assert "EWY" not in verdict["paid"] and "EWT" in verdict["paid"]
+    assert verdict["withheld"]["EWY"] == ("the price provider assigns $1.0000 to long-term capital gains, which the "
+                                          "issuer's record states as zero")
+    # Fully split the same way: still the zero component, not a sum that happens to agree.
+    split = gate(ewy_gains(dict(long_term_rate=1.0, short_term_rate=9.099875)))
+    assert split["withheld"]["EWY"] == verdict["withheld"]["EWY"]
+
+
+def test_capital_gains_both_split_and_unsplit_cannot_be_reconciled():
+    """The provider does split (one record), so the unsplit remainder is not a coarser level it genuinely uses."""
+    answer = copy.deepcopy(COMPLETE)
+    gains = answer["corporate_actions"]["capital_gains_distributions"]
+    ewt = gains[0]
+    long_ = ewt.pop("long_term_rate")
+    gains.append({**{k: v for k, v in ewt.items() if k != "short_term_rate"}, "id": "cg-ewt-2", "rate": long_})
+    assert gate(answer)["withheld"]["EWT"] == ("the price provider states capital gains both split into short and "
+                                               "long term and unsplit, which cannot be matched to the issuer's parts")
+
+
+def test_an_unsplit_gain_against_zero_issuer_gains_is_a_conflict():
+    answer = copy.deepcopy(COMPLETE)
+    answer["corporate_actions"]["cash_dividends"][1]["rate"] = 15.081677  # EWY cash
+    answer = ewy_gains(dict(rate=1.0))
+    answer["corporate_actions"]["cash_dividends"][1]["rate"] = 15.081677
+    only_income = record(components=dict(income=16.081677, return_of_capital=0, capital_gain_short=0,
+                                         capital_gain_long=0))
+    assert gate(answer, [only_income])["withheld"]["EWY"] == (
+        "the price provider assigns $1.0000 to capital gains, which the issuer's record states as zero")
+
+
+@pytest.mark.parametrize("first", [True, False])
+def test_conflicting_duplicate_provider_ids_are_refused_whatever_their_order(first):
+    answer = copy.deepcopy(COMPLETE)
+    cash = answer["corporate_actions"]["cash_dividends"]
+    other = dict(cash[1], rate=1.0)  # the same id, a different amount
+    cash.insert(0 if first else len(cash), other)
+    with pytest.raises(collect.SourceError, match="lists record cd-ewy twice with different contents"):
+        gate(answer)
+    same = copy.deepcopy(COMPLETE)
+    same["corporate_actions"]["cash_dividends"].append(dict(same["corporate_actions"]["cash_dividends"][1]))
+    assert gate(same)["paid"] == gate(COMPLETE)["paid"]  # an identical repeat is one record
+
+
+def test_a_source_retrieved_after_its_admission_is_refused():
+    late = record(source=dict(record()["source"], retrieved_at="2026-12-15T13:00:00Z"))
+    assert record_problem(late, allow_synthetic=True) == "its source was retrieved after its admission"
+
+
+def test_a_revision_chain_must_be_complete_and_in_admission_order(tmp_path):
+    second = record(revision=2, supersedes=1, admitted_at="2026-12-15T13:00:00Z")
+    path = tmp_path / "records.json"
+
+    def loaded(*rows):
+        path.write_text(json.dumps(dict(schema=distribution_gate.SCHEMA, records=list(rows))))
+        return load_records(path, allow_synthetic=True)
+    orphan = loaded(second)
+    assert orphan[0]["refused"] == "the issuer record is not usable: revision 1 of it is not on file"
+    early = loaded(record(admitted_at="2026-12-15T14:00:00Z",
+                          source=dict(record()["source"], retrieved_at="2026-12-15T14:00:00Z")), second)
+    assert early[1]["refused"] == ("the issuer record is not usable: it was admitted before revision 1, which it "
+                                   "corrects")
+    good = loaded(record(), second)
+    assert not any(r.get("refused") for r in good)
+    # Later corrections are new revisions: the run before revision 2's admission still uses revision 1.
+    before = gate(COMPLETE, good + [RECORDS[1]], as_of=datetime(2026, 12, 15, 12, 30, tzinfo=timezone.utc))
+    assert before["checks"]["EWY"]["issuer"]["revision"] == 1
+
+
+@pytest.mark.parametrize("change, problem", [
+    (dict(source=dict(issuer="x", document="y", retrieved_at="2026-12-15T12:00:00Z", sha256="0" * 64)),
+     "its ex-date and amounts are not stated as taken from the issuer's own per-share record"),
+])
+def test_admission_needs_the_issuers_own_per_share_record(change, problem):
+    assert record_problem(record(**change), allow_synthetic=True) == problem
+
+
+def test_an_omitted_split_is_not_the_same_as_no_split():
+    row = record()
+    del row["split"]
+    assert record_problem(row, allow_synthetic=True) == "its split state is not stated"
+    assert record_problem(record(split=None), allow_synthetic=True) is None
+
+
+def test_provider_payment_and_processing_dates_are_matched_separately():
+    answer = copy.deepcopy(COMPLETE)
+    for group in answer["corporate_actions"].values():
+        for row in group:
+            if row["symbol"] == "EWY":
+                row["process_date"] = "2026-12-22"  # payment date still agrees
+    assert gate(answer)["withheld"]["EWY"] == ("the price provider processes it on 2026-12-22, the issuer pays on "
+                                               "2026-12-18")
+    for group in answer["corporate_actions"].values():
+        for row in group:
+            if row["symbol"] == "EWY":
+                row.update(process_date="2026-12-18", payable_date=None)
+    # A processing date never stands in for a missing payment date.
+    assert gate(answer)["withheld"]["EWY"] == "the price provider does not state its payment date"
+
+
+def test_the_decision_record_is_versioned_and_names_what_was_compared():
+    verdict = gate(unsplit(copy.deepcopy(COMPLETE)))
+    check = verdict["checks"]["EWT"]
+    assert check["schema"] == distribution_gate.CHECK_SCHEMA == "mb-distribution-check/1"
+    assert check["decision"] == "removed" and check["reason"] is None
+    assert check["issuer"] == dict(schema=distribution_gate.SCHEMA, symbol="EWT", ex_date="2026-12-15", revision=1,
+                                   sha256="0" * 64, admitted_at="2026-12-15T12:00:00Z")
+    assert check["provider"] == dict(ids=["cd-ewt", "cg-ewt"], payable_dates=["2026-12-18"],
+                                     process_dates=["2026-12-18"])
+    assert [(c["part"], c["level"]) for c in check["compared"]] == [
+        ("income", "together"), ("capital_gain", "together"), ("total", "total")]
+    assert check["compared"][0]["parts"] == ["income", "return_of_capital"]
+    assert check["tolerance"] == distribution_gate.TOLERANCE
+    withheld = gate(PARTIAL)["checks"]["EWY"]
+    assert withheld["decision"] == "withheld" and withheld["reason"] == EWY_MISMATCH
+
+
+# --- structured adjustment end to end (Astra: "less a" prose searched; +1.02% labelled split only) ----------------
+
+def test_an_adjusted_print_carries_its_adjustment_as_structure(monkeypatch):
+    _, result = analyst(monkeypatch, COMPLETE)
+    ewy = next(o for o in result["observations"] if o["topic"] == "EWY")
+    assert ewy["adjustment"] == "split_dividend"
+    dist = ewy["distribution"]
+    assert set(dist) == {"removed", "components", "verified", "record"}
+    assert dist["removed"] == 16.081677 and dist["verified"] is True
+    assert dist["components"] == dict(income=5.981802, return_of_capital=0, capital_gain_short=10.099875,
+                                      capital_gain_long=0)
+    assert dist["record"]["schema"] == distribution_gate.CHECK_SCHEMA and dist["record"]["issuer"]["revision"] == 1
+    # The prose is generated from the structure, for readers.
+    assert ewy["baseline"] == distribution_gate.baseline_text(PRICE_ONLY, dist)
+    spy = next(o for o in result["observations"] if o["topic"] == "SPY")
+    assert "adjustment" not in spy and "distribution" not in spy
+    collect.DISTRIBUTION_ANSWER.clear()
+    ewy_withheld = next(o for o in analyst(monkeypatch, PARTIAL)[1]["observations"] if o["topic"] == "EWY")
+    assert "adjustment" not in ewy_withheld
+    assert ewy_withheld["distribution"]["removed"] == 0 and ewy_withheld["distribution"]["verified"] is False
+    assert ewy_withheld["distribution"]["record"]["reason"] == EWY_MISMATCH
+
+
+def test_astra_probe_100_prior_99_trade_2_distribution_is_never_labelled_split_only(monkeypatch):
+    from test_distribution_basis import GATE as G
+
+    from market_brief.evidence import normalize_observation
+    from market_brief.observation_contract import to_observation
+    answer = {"corporate_actions": {"cash_dividends": [dict(id="cd-x", symbol="XLU", ex_date="2026-12-15",
+                                                            process_date="2026-12-17", payable_date="2026-12-17",
+                                                            rate=2.0)]}, "next_page_token": None}
+    rec = dict(G["issuer_records"][0], symbol="XLU", payable_date="2026-12-17", total=2.0,
+               components=dict(income=2.0, return_of_capital=0, capital_gain_short=0, capital_gain_long=0))
+    bars = {"XLU": [{"t": f"2026-12-{d:02d}T05:00:00Z", "c": 100.0} for d in (10, 11, 14)]}
+    snaps = {"XLU": {"latestTrade": {"t": "2026-12-15T16:01:50Z", "p": 99.0}, "prevDailyBar": bars["XLU"][-1]}}
+    monkeypatch.setattr(collect, "_alpaca_request", lambda path, *a: answer if "corporate" in path else
+                        {"bars": bars} if path.endswith("bars") else snaps)
+    monkeypatch.setattr(distribution_gate, "load_records", lambda *a, **k: [dict(rec)])
+    monkeypatch.setattr(collect.experiments, "analysis_enabled", lambda name: name == "distribution_adjusted_prints")
+    (row,) = collect.alpaca_collect(NOW, ("XLU",), "k", "s")["observations"]
+    assert round(row["value"], 2) == 1.02
+    assert row["adjustment"] == "split_dividend" and row["distribution"]["removed"] == 2.0
+    admitted = normalize_observation(row, NOW)
+    assert admitted["adjustment"] == "split_dividend" and admitted["distribution"] == row["distribution"]
+    contract = to_observation(admitted, dict(observations=[admitted], derived=[]))
+    assert contract["baseline"]["adjustment"] == "split_dividend"
+    assert contract["baseline"]["distribution"]["removed"] == 2.0
+    assert contract["price_basis"].endswith("_less_distribution")
+    plain = to_observation(dict(admitted, value=-1.0, baseline=PRICE_ONLY, adjustment=None, distribution=None),
+                           dict(observations=[], derived=[]))
+    assert "adjustment" not in plain["baseline"] and plain["price_basis"] != contract["price_basis"]
+
+
+@pytest.mark.parametrize("change", [
+    dict(distribution=None),                                       # prose with no structure
+    dict(adjustment=None),                                         # structure with no label
+    dict(adjustment="split"),                                      # labelled split only
+    dict(distribution=dict(removed=2.0, components=None, verified=False, record={})),
+])
+def test_an_adjustment_without_consistent_structure_is_refused_at_admission(change):
+    from market_brief.evidence import normalize_observation
+    dist = dict(removed=2.0, components=dict(income=2.0, return_of_capital=0, capital_gain_short=0,
+                                             capital_gain_long=0), verified=True,
+                record=dict(schema=distribution_gate.CHECK_SCHEMA))
+    row = dict(id="XLU-intraday", topic="XLU", metric="premarket return", value=1.02, unit="%",
+               baseline=PRICE_ONLY + " less a $2.0000 cash distribution ($2.0000 income, as the issuer states)",
+               frequency="intraday", observed_at="2026-12-15T16:01:50Z", retrieved_at="2026-12-15T16:02:00Z",
+               source_id="alpaca-iex", status="AVAILABLE", reason="", adjustment="split_dividend", distribution=dist)
+    assert normalize_observation(row, NOW)["status"] == "AVAILABLE"
+    refused = normalize_observation({k: v for k, v in dict(row, **change).items() if v is not None}, NOW)
+    assert refused["status"] == "INVALID" and refused["value"] is None
+
+
+def test_the_equity_table_reads_the_structure_and_keeps_legacy_prose_distinct():
+    session = dict(open="2026-12-15T14:30:00+00:00", close="2026-12-15T21:00:00+00:00")
+    dist = dict(removed=0.3, components={}, verified=True, record={})
+
+    def notes(**row):
+        row = dict(topic="XLU", frequency="intraday", **row)
+        cell = dict(id="XLU-intraday", observed_at="2026-12-15T16:01:50Z", status="AVAILABLE")
+        return table_notes([dict(symbol="XLU", intraday=cell)], "Intraday vs prior close", dict(observations=[row]),
+                           session)
+    assert notes(baseline=PRICE_ONLY + " less a $0.3000 cash distribution", adjustment="split_dividend",
+                 distribution=dist) == ["Change leaves out a cash distribution that went ex this session: XLU $0.30. "
+                                        "The 20-session and 50DMA columns are price alone."]
+    # B8: a row written by the provider-only code (17e32f1 and before) never gets the issuer wording.
+    assert notes(baseline=PRICE_ONLY + " less a $0.3000 cash distribution") == [
+        "Change leaves out a cash distribution that went ex this session as the price provider listed it, not checked "
+        "against the issuer: XLU $0.30. The 20-session and 50DMA columns are price alone."]
+
+
+# --- B8 and the ex-date sentence on the proxy line ----------------------------------------------------------------
+
+def test_a_record_checked_by_the_provider_only_code_never_gets_the_issuer_wording():
+    from market_brief import glance, run_archive
+    legacy = dict(status="ok", distributions="checked", markets={
+        "EWY": dict(change_pct=-7.25, observed_at="2026-12-15T16:01:50Z", reason="", distribution=10.10,
+                    price_change_pct=-13.97)})
+    view = glance.view(legacy, {})
+    assert view["adjusted"] is False and view["legacy"] is True
+    assert view["markets"][0]["rank"] == ("after a $10.10 distribution as the price provider listed it, not checked "
+                                          "against the issuer; price alone −13.97%")
+    page = render(fixture_packet(), narrative(), glance=view)[1]
+    assert "the issuer confirms" not in page and "issuer's own record agree" not in page
+    assert "price change, less distributions as the price provider listed them, not checked against the issuer" in page
+    archived = run_archive.glance_snapshot(legacy, view, True)
+    assert archived["measure"] == run_archive.LEGACY_MEASURE != run_archive.ADJUSTED_MEASURE
+
+
+def test_the_ex_date_sentence_is_corrected_only_behind_the_switch(shown):  # noqa: F811
+    shown()  # switch off: the page as on main, word for word
+    off = render(fixture_packet(), narrative(), glance=shown.view)[1]
+    assert "On the day a fund pays a distribution its price falls by about that amount" in off
+    assert "ex_wording" not in shown.view
+    shown(collect.SourceError("refused"))  # switch on, lookup failed: not adjusted, so the sentence shows
+    on = render(fixture_packet(), narrative(), glance=shown.view)[1]
+    assert "On the day a fund pays" not in on
+    assert ("On the day a fund goes ex-distribution its price falls by about the amount distributed, and the change "
+            "shown includes that fall") in on
+
+
+def test_the_proxy_record_keeps_the_gates_decision_records(shown):  # noqa: F811
+    shown(COMPLETE)
+    assert shown.record["distributions"] == "issuer-checked"
+    checks = shown.record["distribution_checks"]
+    assert sorted(checks) == ["EWT", "EWY"] and checks["EWY"]["decision"] == "removed"
+
+
+def test_the_offline_check_validates_a_candidate_record_file_and_its_retained_bytes(tmp_path, capsys, monkeypatch):
+    """Prepared for SPY (ex Dec 18) and the sector funds (ex Dec 21): a candidate file is checked before admission."""
+    monkeypatch.setattr(collect, "_alpaca_request", lambda *a: pytest.fail("the offline check must not send"))
+    original = tmp_path / "issuer-document.bin"
+    original.write_bytes(b"SYNTHETIC stand-in bytes, not an issuer document")
+    digest = __import__("hashlib").sha256(original.read_bytes()).hexdigest()
+    answer, records = dated(("SPY",), "2026-12-18", "2027-01-29", income=1.0)
+    records[0]["source"] = dict(records[0]["source"], sha256=digest, retrieved_at="2026-12-18T11:00:00Z")
+    (tmp_path / "a.json").write_text(json.dumps(answer))
+    candidate = tmp_path / "candidate.json"
+    candidate.write_text(json.dumps(dict(schema=distribution_gate.SCHEMA, records=records)))
+    args = [str(tmp_path / "a.json"), "--day", "2026-12-18", "--as-of", "2026-12-18T13:00:00Z", "--records",
+            str(candidate), "--allow-synthetic"]
+    assert distribution_gate.main([*args, "--original", str(original)]) == 0
+    out = capsys.readouterr().out
+    assert "ADMISSIBLE SPY 2026-12-18 revision 1" in out and "sha256 matches issuer-document.bin" in out
+    assert "REMOVED  SPY $1.0000" in out
+    other = tmp_path / "other.bin"
+    other.write_bytes(b"different bytes")
+    assert distribution_gate.main([*args, "--original", str(other)]) == 3
+    assert "no retained original has its sha256" in capsys.readouterr().out
+    del records[0]["split"]
+    candidate.write_text(json.dumps(dict(schema=distribution_gate.SCHEMA, records=records)))
+    assert distribution_gate.main(args) == 3
+    out = capsys.readouterr().out
+    assert "NOT ADMISSIBLE SPY 2026-12-18 revision 1: its split state is not stated" in out
+    assert "WITHHELD SPY: the issuer record is not usable: its split state is not stated" in out

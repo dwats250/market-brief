@@ -141,6 +141,40 @@ def dated_release(raw, now):
             and bool(REFERENCE_PERIOD.fullmatch(str(raw.get("reference_period", "")))))
 
 
+DISTRIBUTION_PROSE = re.compile(r" less a \$[\d.]+ cash distribution")
+
+
+def distribution_problem(raw):
+    """Why a row's distribution adjustment is not carried as consistent structure, or None (MI-FOUNDATION-02-R1).
+
+    A removed distribution travels as `distribution` {removed, components, verified, record} with the label
+    `adjustment` = `split_dividend`, set from that structure (`distribution_gate.adjustment_label`); the baseline's
+    "less a ..." words are generated from it for readers. So prose without the structure, a label without it, a label
+    that disagrees with it, or a removal that is not verified or whose components do not add up, is refused: an adjusted
+    row can never be read as split only, nor a price-only row as adjusted."""
+    from .distribution_gate import ADJUSTED, CHECK_SCHEMA, COMPONENTS, TOLERANCE, adjustment_label
+
+    dist, label = raw.get("distribution"), raw.get("adjustment")
+    prose = bool(DISTRIBUTION_PROSE.search(str(raw.get("baseline") or "")))
+    if dist is None:
+        return "distribution adjustment without its structure" if prose or label is not None else None
+    if not (isinstance(dist, dict) and set(dist) == {"removed", "components", "verified", "record"}
+            and isinstance(dist["record"], dict) and dist["record"].get("schema") == CHECK_SCHEMA):
+        return "distribution structure malformed"
+    expected = adjustment_label(dist)
+    if label != expected or prose != (expected == ADJUSTED):
+        return "distribution adjustment label disagrees with its structure"
+    if expected:
+        parts = dist["components"]
+        if not (isinstance(parts, dict) and set(parts) == set(COMPONENTS)
+                and all(finite(parts[k]) and parts[k] >= 0 for k in COMPONENTS)
+                and abs(sum(parts.values()) - dist["removed"]) <= TOLERANCE):
+            return "distribution components do not add up to the amount removed"
+    elif dist["removed"] != 0 or dist["verified"] is not False:
+        return "distribution removed without verification"
+    return None
+
+
 def normalize_observation(raw, now, near_close=None, session_close=None):
     """`near_close` is the exchange close for a post-close checkpoint; otherwise None. `session_close` is this
     run's regular-session close: an intraday trade stamped after it is after-hours, not session evidence."""
@@ -160,6 +194,12 @@ def normalize_observation(raw, now, near_close=None, session_close=None):
     if not all(isinstance(row[k], str) and row[k] for k in
                ("id", "topic", "metric", "unit", "baseline", "source_id")):
         return reject("INVALID", "missing identity, unit, or baseline")
+    problem = distribution_problem(raw)
+    if problem:
+        return reject("INVALID", problem)
+    for key in ("adjustment", "distribution"):  # only on a row the distribution gate examined (switch on)
+        if raw.get(key) is not None:
+            row[key] = raw[key]
     if row["value"] is None:
         reject("UNAVAILABLE", row["reason"] or "no observation supplied")
         if row["frequency"] == "release" and row["source_id"] == "bls-cpi" and dated_release(raw, now):

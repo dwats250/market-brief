@@ -8,8 +8,16 @@ distribution switches as committed (asserted off), these outputs are byte-identi
 - per accepted run: the legacy page, its Markdown and the Amon Hen page, rendered from the archive's own evidence and
   interpretation (a carried interpretation is resolved from the set, as `amon_replay.build` does), with the archive's
   own glance record passed through `glance.view`, and the archived glance block rebuilt by `glance_snapshot`;
-- a collection drive (`alpaca_collect`, `glance.resolve`) on Dec 15 prices with a stubbed provider; the wall-clock
-  retrieval time, the only field that differs between two runs of one tree, is removed.
+- collection drives (`alpaca_collect`, `glance.resolve`) on Dec 15 prices with a stubbed provider: one in session
+  (11:02 AM ET) and one after the close (4:01 PM ET) in which an after-hours trade is replaced by the last
+  regular-session trade from a historical lookup. Every value, status, reason, baseline and source field is compared;
+  every `retrieved_at` is removed before hashing.
+
+What is NOT identical, and is excluded on purpose: `retrieved_at` in evidence. Between two runs of one tree it is wall
+clock; and since MI-FOUNDATION-02-R1 (Astra "Clocks", no switch) a new run stamps each response when it arrives: the
+daily history and the daily source by the bars response (the base stamped them before the request, or at the run's
+start), a recovered close trade by its own lookup (the base reused the earlier snapshot time), and the intraday source
+by the last input it needed. Retained artifacts are never rewritten; only new runs carry the new stamps.
 
 What it does NOT compare: a live collection, the synthesis request (`wire_identity.py` does), or runs the reader
 refuses (listed by name). It cannot reach the network: socket connections raise.
@@ -25,7 +33,7 @@ import json
 import socket
 import sys
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 root = Path(sys.argv[1])
@@ -119,9 +127,13 @@ def main():
                  "dailyBar": {"t": "2026-12-15T05:00:00Z", "c": c * (1 + m / 100)}, "prevDailyBar": bars[s][-1]}
              for s, (c, m) in funds.items()}
     asked = []
+    closing = datetime(2026, 12, 15, 21, 0, tzinfo=timezone.utc)
 
     def request(path, params, *args):
         asked.append(path)
+        if path.endswith("/trades"):  # the last regular-session trade, two seconds before the bell
+            symbol = path.split("/")[3]
+            return {"symbol": symbol, "trades": [{"t": "2026-12-15T20:59:58Z", "p": snaps[symbol]["latestTrade"]["p"]}]}
         return {"bars": bars} if path.endswith("bars") else snaps
     collect._alpaca_request = request
     out = strip(collect.alpaca_collect(NOW, tuple(funds), "k", "s"))
@@ -129,6 +141,19 @@ def main():
     record = glance.resolve(NOW, dict(open="2026-12-15T14:30:00+00:00", close="2026-12-15T21:00:00+00:00"),
                             "HOURLY_1100", lambda codes: {c: snaps.get(c, snaps["EWY"]) for c in codes}, lambda: NOW)
     lines.append(f"glance_drive record {digest(record)} view {digest(glance.view(record))}")
+    asked.clear()
+    snaps["EWY"] = dict(snaps["EWY"], latestTrade=dict(snaps["EWY"]["latestTrade"], t="2026-12-15T21:00:30Z"))
+    for symbol in ("SPY", "EWT"):
+        snaps[symbol] = dict(snaps[symbol], latestTrade=dict(snaps[symbol]["latestTrade"], t="2026-12-15T20:59:59Z"))
+
+    class Clock(datetime):  # the collector's clock for this drive: 4:01:06 PM ET, so the close lookup runs
+        @classmethod
+        def now(cls, tz=None):
+            return closing + timedelta(seconds=66)
+    collect.datetime = Clock
+    out = strip(collect.alpaca_collect(closing + timedelta(seconds=65), tuple(funds), "k", "s"))
+    lines.append(f"collect_drive_close {digest(out)} requests {sorted(set(asked))} "
+                 f"recovered {sorted(o['topic'] for o in out['observations'] if 'historical' in o['reason'])}")
     Path(sys.argv[2]).write_text("\n".join(lines) + "\n")
     print(counts, "lines", len(lines))
 

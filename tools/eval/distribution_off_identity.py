@@ -13,6 +13,11 @@ distribution switches as committed (asserted off), these outputs are byte-identi
 
 What it does NOT compare: a live collection, the synthesis request (`wire_identity.py` does), or runs the reader
 refuses (listed by name). It cannot reach the network: socket connections raise.
+
+It proves identity for those outputs only, not for the whole tree. Receipts and the receipt audit change with no
+switch (MI-FOUNDATION-02 DB-02: a `benchmarks` object in every receipt, a `SESSION /` line, and exit 7 for an
+incomplete session), so with both distribution switches off this tree still differs from the base there
+(`docs/activation-dependencies.md`).
 """
 import hashlib
 import io

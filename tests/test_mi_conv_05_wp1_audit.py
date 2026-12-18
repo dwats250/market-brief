@@ -16,7 +16,8 @@ lowest precedence at the merge. This matrix proves, offline, over the receipts t
 MI-FOUNDATION-02 DB-02 later added the session-completeness verdict on purpose: a `SESSION /` line, an
 `INCOMPLETE SESSION /` headline, the benchmark and delivery facts at the end of each checkpoint's line, and exit 7
 where the reference passed an incomplete session. `pre_db02` removes exactly those additions, so every other byte is
-still compared with the reference.
+still compared with the reference. The tests named "byte identical" below therefore prove identity only after that
+removal: the full report and exit code are not identical to the reference, and no switch restores them.
 """
 
 import importlib.util

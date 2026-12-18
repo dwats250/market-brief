@@ -941,6 +941,20 @@ def audit_receipts(args, runner=subprocess.run):
         raise ValueError("repository not configured")
     try:
         session = None if args.date is None else date.fromisoformat(args.date).isoformat()
+        if getattr(args, "once", False):
+            # The punctual trigger and the GitHub schedule backstop: one audit per session.
+            target = session or receipt_audit.audit_target(receipt_audit.utc_now())[0]
+            if target is not None:
+                try:
+                    earlier = receipt_audit.already_audited(lambda request: _gh_json(request, runner), repository,
+                                                            target, os.environ.get("GITHUB_RUN_ID"))
+                except (ValueError, OSError, subprocess.TimeoutExpired):
+                    earlier = None
+                    print(f"AUDIT ONCE / {target} / earlier audit runs could not be read; auditing")
+                if earlier is not None:
+                    print(f"AUDIT ONCE / {target} / already audited by punctual run {earlier}; this run does not "
+                          "audit it again (one audit per session)")
+                    return 0
         code, lines = receipt_audit.audit(receipt_audit.utc_now(), lambda request: _gh_json(request, runner),
                                           repository, session, args.branch,
                                           gh_bytes=lambda request: _gh_bytes(request, runner))
@@ -949,7 +963,23 @@ def audit_receipts(args, runner=subprocess.run):
         print(f"AUDIT ERROR / receipts could not be verified ({type(exc).__name__})")
         return 2
     print("\n".join(lines))
+    record_verdict(code, lines)
     return code
+
+
+def record_verdict(code, lines):
+    """In GitHub Actions, write `verdict=<exit code>` to the step's outputs when the audit reached a verdict, so the
+    workflow's verdict step runs and a later `--once` run can read that this run audited. Only a recognised verdict
+    code and headline (`audit.reached_verdict`) is written: an error (exit 2, `AUDIT ERROR`), a run that checked
+    nothing (`NOT AUDITED`) and a run `--once` stopped write nothing. A failed write costs at most a second audit."""
+    output = os.environ.get("GITHUB_OUTPUT")
+    if not output or not receipt_audit.reached_verdict(code, lines):
+        return
+    try:
+        with open(output, "a", encoding="utf-8") as handle:
+            handle.write(f"verdict={code}\n")
+    except OSError:
+        print("AUDIT VERDICT / could not be recorded; a later run may audit this session again")
 
 
 def restore_continuity(args, runner=subprocess.run):
@@ -1130,6 +1160,8 @@ def main(argv=None):
     parser.add_argument("--repository", help="continuity-restore: owner/repo (default GITHUB_REPOSITORY)")
     parser.add_argument("--branch", default="main", help="continuity-restore: expected artifact branch")
     parser.add_argument("--date", help="receipt-audit: the session to audit (default: the session that just closed)")
+    parser.add_argument("--once", action="store_true",
+                        help="receipt-audit: do nothing when a punctual audit of the same session reached a verdict")
     args = parser.parse_args(argv)
     try:
         if args.command == "alpaca-probe":

@@ -110,6 +110,9 @@ function serve(state, method, path, query, body, signal) {
     }
     return behaviour === "lands502" ? respond(502, { message: "Bad Gateway" }) : respond(202, {});
   }
+  if (method === "POST" && path === "actions/workflows/receipt-audit.yml/dispatches") {
+    return respond(state.audit_dispatch_status || 204, { message: "audit dispatch answer" });
+  }
   if (method === "POST" && path === "actions/workflows/schedule.yml/dispatches") {
     if (state.reject_note && body && body.inputs && "liveness_recovery" in body.inputs) {
       return respond(422, { message: "Unexpected inputs provided: [\"liveness_recovery\"]" });
@@ -154,8 +157,9 @@ async function invoke(scenario) {
   };
   let error = null;
   try {
-    await worker.scheduled({ scheduledTime: Date.parse(scenario.scheduledTime), cron: "1 13-21 * * MON-FRI",
-                             noRetry() {} }, scenario.env, { waitUntil() {} });
+    await worker.scheduled({ scheduledTime: Date.parse(scenario.scheduledTime),
+                             cron: scenario.cron || "1 13-21 * * MON-FRI", noRetry() {} },
+                           scenario.env, { waitUntil() {} });
   } catch (caught) {
     error = String((caught && caught.message) || caught);
   }
@@ -216,8 +220,8 @@ class Worker:
                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                         env=dict(os.environ, WORKER_MODULE=module.as_uri()))
 
-    def tick(self, at, runs=(), *, overrides=(), env=ENV, **state):
-        scenario = dict(scheduledTime=iso(at), env=env, overrides=list(overrides),
+    def tick(self, at, runs=(), *, overrides=(), env=ENV, cron=None, **state):
+        scenario = dict(scheduledTime=iso(at), env=env, overrides=list(overrides), cron=cron,
                         state=dict(state, repository=REPOSITORY, runs=copy.deepcopy(list(runs))))
         self.process.stdin.write(json.dumps(scenario) + "\n")
         self.process.stdin.flush()

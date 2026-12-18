@@ -24,13 +24,16 @@ def test_cloudflare_worker_dispatches_only_a_wakeup():
 
 CRONS = ('"1 13-21 * * MON-FRI"',  # premarket, opening structure, hourly refreshes, close +1M; PDT and PST
          '"31 13-14 * * MON-FRI"')  # open +1M refresh
+# Not a wake: the punctual receipt-audit dispatch (docs/receipt-audit-punctual-trigger.md).
+AUDIT_CRON = '"30 23 * * MON-FRI"'
 
 
 def test_cloudflare_crons_include_both_dst_candidates_hourly_refreshes_and_early_close_candidates():
     config = (ROOT / "cloudflare/wrangler.toml").read_text()
-    for cron in CRONS:
+    for cron in (*CRONS, AUDIT_CRON):
         assert cron in config
-    assert config.count("* * MON-FRI") == len(CRONS)  # no other wake candidates
+    assert config.count("* * MON-FRI") == len(CRONS) + 1  # no other wake candidates, and the one audit trigger
+    assert f"const AUDIT_CRON = {AUDIT_CRON};" in (ROOT / "cloudflare/src/index.js").read_text()
 
 
 def wake_minutes():

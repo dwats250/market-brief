@@ -285,7 +285,8 @@ def test_cli_non_object_run_lookup_is_not_counted():
 
 def test_workflow_is_read_only_scheduled_and_cloudflare_free():
     text = (Path(__file__).resolve().parents[1] / ".github/workflows/receipt-audit.yml").read_text()
-    assert 'cron: "30 23 * * MON-FRI"' in text
+    # The GitHub schedule is the backstop after the punctual 23:30 UTC dispatch; both audit once per session.
+    assert 'cron: "30 2 * * TUE-SAT"' in text and text.count("cron:") == 1
     assert "contents: read" in text and "actions: read" in text and ": write" not in text
     job = text.split("jobs:", 1)[1].lower()
     for forbidden in ("secrets.", "cloudflare", "openrouter", "apca", "premarket", "schedule --", "deploy", "git push",

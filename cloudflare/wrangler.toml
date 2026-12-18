@@ -18,8 +18,10 @@ GITHUB_REPOSITORY = "dwats250/market-brief"
 # and the close +1M snapshot after regular (16:01 ET) and early (13:01 ET) closes in EDT and EST;
 # :31 is the open +1M refresh (9:31 ET). No two wakes fall inside one minute of each other, so no
 # checkpoint is resolved twice before its publish lands.
+# "30 23" is not a wake: it dispatches the receipt audit for the exchange date (docs/receipt-audit-punctual-trigger.md).
 [triggers]
 crons = [
   "1 13-21 * * MON-FRI",
   "31 13-14 * * MON-FRI",
+  "30 23 * * MON-FRI",
 ]

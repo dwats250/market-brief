@@ -178,7 +178,9 @@ def view(record, baseline=None):
                     + (f" ({describe(parts)}, checked against the issuer)" if parts else "")
                     + f"; price alone {signed(row['price_change_pct'])}")
         elif row.get("distribution_withheld"):
-            rank = f"price change alone, still holding a distribution paid out today: {row['distribution_withheld']}"
+            # On the ex-date the fund trades without the distribution; it is paid later, so never say "paid" here.
+            rank = ("price change alone; the fund began trading without its distribution today, so this change "
+                    f"includes that fall: {row['distribution_withheld']}")
         elif row.get("undated_distribution"):
             rank = "a distribution is on file without its ex-date; price change alone"
         items.append(dict(code=code, label=label, text=signed(row["change_pct"]), rank=rank,

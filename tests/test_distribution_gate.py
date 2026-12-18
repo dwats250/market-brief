@@ -35,7 +35,8 @@ EWY_MISMATCH = ("the price provider lists $10.10 ($10.10 short-term capital gain
 EWT_MISMATCH = ("the price provider lists $5.78 ($2.32 short-term capital gains, $3.46 long-term capital gains) and "
                 "the issuer's record $7.45 ($1.67 income, $2.32 short-term capital gains, "
                 "$3.46 long-term capital gains)")
-KEPT = "price change alone, still holding a distribution paid out today: "
+KEPT = ("price change alone; the fund began trading without its distribution today, so this change includes "
+        "that fall: ")
 
 
 @pytest.fixture(autouse=True)
@@ -75,6 +76,16 @@ def test_december_15_partial_answer_is_withheld_on_the_proxy_line(shown):  # noq
     page = render(fixture_packet(), narrative(), glance=shown.view)[1]
     assert ("Global equity proxies · price change, less distributions the issuer confirms; EWY, EWJ, EWT, EWH still "
             "include theirs<br>EWY −13.97%") in page
+
+
+def test_on_the_ex_date_no_reader_text_says_the_distribution_was_paid(shown):  # noqa: F811
+    """Review B3: Dec 15 was the ex-date; payment was Dec 18. Nothing the reader sees may say it was paid today."""
+    shown(PARTIAL)
+    page = render(fixture_packet(), narrative(), glance=shown.view)[1]
+    ranks = " ".join(m["rank"] for m in shown.view["markets"])
+    assert "began trading without its distribution today" in ranks
+    for text in (ranks, page):
+        assert "paid out" not in text and "paid today" not in text
 
 
 def test_december_15_partial_answer_is_withheld_from_the_analysts_prints(monkeypatch):

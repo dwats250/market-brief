@@ -93,8 +93,9 @@ def test_an_empty_answer_changes_no_number_and_never_reads_as_no_distribution(sh
     shown(NONE)
     assert shown.record["distributions_on_file"] == [] == shown.record["distributions_removed"]
     # The issuer says EWY went ex; the provider does not list it, so its change stands and says why.
-    assert shown.view["markets"][0]["rank"] == ("price change alone, still holding a distribution paid out today: "
-                                                "the price provider does not list it as going ex this session")
+    assert shown.view["markets"][0]["rank"] == ("price change alone; the fund began trading without its distribution "
+                                                "today, so this change includes that fall: the price provider does not "
+                                                "list it as going ex this session")
     page = render(fixture_packet(), narrative(), glance=shown.view)[1]
     assert "price change, less distributions the issuer confirms" in page
     assert "any other is still in the change shown" in page
@@ -157,7 +158,8 @@ def test_a_distribution_without_a_usable_amount_keeps_that_funds_price_change_an
                    "next_page_token": None})
     assert texts["EWY"] == "−13.97%" and texts["EWT"] == "−2.45%" and texts["EWG"] == "−0.31%"
     why = shown.view["markets"][0]["rank"]
-    assert why.startswith("price change alone, still holding a distribution paid out today: the price provider ")
+    assert why.startswith("price change alone; the fund began trading without its distribution today, so this change "
+                          "includes that fall: the price provider ")
     assert not shown.view["markets"][0]["unusual"]
 
 

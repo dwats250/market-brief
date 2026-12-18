@@ -93,7 +93,9 @@ def test_a_required_source_down_for_the_last_checkpoints_fails_the_audit_with_it
     code, lines = audited(day_of([UP, UP, UP] + [DOWN] * 6))
     assert code == 3
     assert lines[0].startswith(f"SOURCE FAILURE / {MON} / 1 required source failing: treasury")
-    assert "all 9 checkpoints left a receipt" in lines[1]  # the wake verdict is unchanged and still reported
+    # These receipts predate the benchmark record (MI-FOUNDATION-02-R1): a LEGACY SESSION line follows the failure.
+    assert lines[1].startswith(f"LEGACY SESSION / {MON} /")
+    assert "all 9 checkpoints left a receipt" in lines[2]  # the wake verdict is unchanged and still reported
     sources = next(text for text in lines if text.startswith("SOURCES /"))
     assert ("FAILING: treasury (UNAVAILABLE at 6 consecutive reporting checkpoints, HOURLY_1100 to CLOSE_1M: "
             "HTTP 404") in sources
@@ -116,7 +118,7 @@ def test_a_degraded_source_counts_the_same_as_an_unavailable_one():
 
 def test_two_bad_checkpoints_in_a_row_are_not_yet_persistent():
     code, lines = audited(day_of([UP] * 7 + [DOWN] * 2))
-    assert code == 0 and lines[0].startswith("AUDIT /")
+    assert code == 0 and lines[0].startswith("LEGACY SESSION /") and lines[1].startswith("AUDIT /")
     sources = next(t for t in lines if t.startswith("SOURCES /"))
     assert ("watch: treasury (UNAVAILABLE at the last 2 reporting checkpoints, below the 3 that count as failing)"
             in sources)
@@ -174,7 +176,7 @@ def test_the_per_checkpoint_line_is_unchanged_by_source_health():
 
 def test_publication_verdict_is_unchanged_and_second():
     code, lines = audited(day_of([UP] * 9))
-    assert code == 0 and lines[1].startswith(f"PUBLICATION / {MON} / all 9 of 9")
+    assert code == 0 and lines[1].startswith("AUDIT /") and lines[2].startswith(f"PUBLICATION / {MON} / all 9 of 9")
 
 
 # --- the command exits with the source code ---------------------------------------------------------------------------
@@ -248,5 +250,5 @@ def test_the_routine_premarket_reading_of_the_iex_feed_never_fails_the_audit():
     quiet = {"alpaca-iex": NO_TRADE_YET}
     up = {"alpaca-iex": dict(status="AVAILABLE", reason="", observed_through=None)}
     code, lines = audited({c: (quiet if c == "PREMARKET" else up) for c in audit.CHECKPOINTS})
-    assert code == 0 and lines[0].startswith("AUDIT /")
+    assert code == 0 and lines[0].startswith("LEGACY SESSION /") and lines[1].startswith("AUDIT /")
 

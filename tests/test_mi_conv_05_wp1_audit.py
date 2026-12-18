@@ -12,6 +12,14 @@ lowest precedence at the merge. This matrix proves, offline, over the receipts t
 (c) with no archive record in any receipt, the report is byte-identical to what the pre-merge audit produced for the
     same receipts (the reference is the audit module at `aee01a8`, kept verbatim as a fixture and checked against
     git when the commit is available).
+
+MI-FOUNDATION-02 DB-02 later added the session-completeness verdict on purpose: a `SESSION /` line, an
+`INCOMPLETE SESSION /` headline, the benchmark and delivery facts at the end of each checkpoint's line, and exit 7
+where the reference passed an incomplete session. MI-FOUNDATION-02-R1 added two more headlines that never change the
+exit code: `LEGACY SESSION /` (receipts written before the benchmark record, as every receipt here is) and `NOT
+AUDITED /` (no payload reader). `pre_db02` removes exactly those additions, so every other byte is still compared with
+the reference. The tests named "byte identical" below therefore prove identity only after that
+removal: the full report and exit code are not identical to the reference, and no switch restores them.
 """
 
 import importlib.util
@@ -71,6 +79,14 @@ def build(*names):
 def run(module, names=(), now=EVENING, changes=None):
     artifacts, archives = build(*names) if changes is None else day_with_payloads(**changes)
     return module.audit(now, FakeGitHub(artifacts), REPO, gh_bytes=Payloads(archives))
+
+
+def pre_db02(report):
+    """The report without the DB-02 additions (see the module docstring), to compare with the reference."""
+    code, lines = report
+    kept = [line.split(" · benchmarks ", 1)[0] if line.startswith("  ") else line for line in lines
+            if not line.startswith(("SESSION / ", "INCOMPLETE SESSION / ", "LEGACY SESSION / ", "NOT AUDITED / "))]
+    return (0 if code == audit.INCOMPLETE_SESSION else code), kept
 
 
 def starts(lines, text):
@@ -141,7 +157,7 @@ def test_each_verdict_alone_gives_its_code_and_headline(name):
 @pytest.mark.parametrize("name", [n for n in VERDICTS if n != "archive"])
 def test_each_pre_merge_verdict_alone_is_byte_identical_to_the_reference(before, name):
     """The five verdicts that existed before the archive merge produce the same report from the same receipts."""
-    assert run(audit, [name]) == run(before, [name])
+    assert pre_db02(run(audit, [name])) == run(before, [name])
 
 
 def test_a_healthy_day_and_the_documented_reading_cases_are_byte_identical_to_the_reference(before):
@@ -159,12 +175,12 @@ def test_a_healthy_day_and_the_documented_reading_cases_are_byte_identical_to_th
         "a skipped duplicate": dict(HOURLY_1200=dict(outcome="skipped", page="not_published", deployed=False)),
     }
     for label, changes in cases.items():
-        assert run(audit, changes=changes) == run(before, changes=changes), label
+        assert pre_db02(run(audit, changes=changes)) == run(before, changes=changes), label
 
 
 def test_payloads_not_read_is_byte_identical_to_the_reference(before):
     artifacts, _ = build()
-    new = audit.audit(EVENING, FakeGitHub(artifacts), REPO)
+    new = pre_db02(audit.audit(EVENING, FakeGitHub(artifacts), REPO))
     old = before.audit(EVENING, FakeGitHub(artifacts), REPO)
     assert new == old and new[0] == 0
 
@@ -225,14 +241,14 @@ def test_all_five_findings_together_keep_the_wake_answer_and_name_every_verdict(
 @pytest.mark.parametrize("names", [[], *[[n] for n in VERDICTS if n != "archive"],
                                    *[list(p) for p in PAIRS if "archive" not in p and p != ("synthesis", "alarm")]])
 def test_with_no_archive_record_the_report_is_byte_identical_to_the_pre_merge_audit(before, names):
-    assert run(audit, names) == run(before, names)
+    assert pre_db02(run(audit, names)) == run(before, names)
 
 
 def test_an_archive_record_that_did_not_fail_only_adds_its_own_line(before):
     """Pushes that all ended archived or not eligible: the exit code and every pre-existing line are the reference's;
     the one addition is the ARCHIVE line."""
     changes = {checkpoint: dict(ARCHIVE_OK) for checkpoint in audit.CHECKPOINTS}
-    new, old = run(audit, changes=changes), run(before, changes=changes)
+    new, old = pre_db02(run(audit, changes=changes)), run(before, changes=changes)
     assert new[0] == old[0] == 0
     assert [line for line in new[1] if not line.startswith("ARCHIVE / ")] == old[1]
     assert len(starts(new[1], "ARCHIVE / ")) == 1
@@ -252,7 +268,7 @@ def test_a_missed_wake_report_carries_the_same_lines_as_the_reference_plus_the_a
     changes = dict(HOURLY_1200=ARCHIVE_FAILED)
     artifacts, archives = day_with_payloads(**changes)
     artifacts = [a for a in artifacts if "-HOURLY_1500-" not in a["name"]]
-    new = audit.audit(EVENING, FakeGitHub(artifacts), REPO, gh_bytes=Payloads(archives))
+    new = pre_db02(audit.audit(EVENING, FakeGitHub(artifacts), REPO, gh_bytes=Payloads(archives)))
     old = before.audit(EVENING, FakeGitHub(artifacts), REPO, gh_bytes=Payloads(archives))
     assert new[0] == old[0] == 1
     assert [line for line in new[1] if not line.startswith("ARCHIVE / ")] == old[1]

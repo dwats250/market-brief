@@ -64,6 +64,22 @@ string where a reader could misread it; they are outside this package:
   occurrences on 2026-12-09). Suggested: carry `editorial.return_basis()` text, behind a flag;
 - the evidence row itself: flag `session_relative_label` (existing, off) adds `basis_label`.
 
+## Distribution adjustment as structure (MI-FOUNDATION-02-R1)
+
+With `distribution_adjusted_prints` on, a print the distribution gate examined carries the outcome as fields, never only
+as prose (Astra `d3bbfe7`: a consumer searching the "less a ..." words labelled a 100 prior, 99 trade, 2 distribution
+row +1.02% split only):
+
+| Brief evidence row | `mi-session/1` (R1 contract) | `mi-observation/1` (this adapter) |
+|---|---|---|
+| `distribution` = `{removed, components, verified, record}`: dollars a share removed (0 when withheld), the issuer's four components with zeros (`null` when withheld), `verified`, and `record` = the gate's decision record (`mb-distribution-check/1`: decision, reason, issuer record schema, revision, hash and admission time, provider ids and dates, every comparison) | `baseline.distribution` | `baseline.distribution` |
+| `adjustment` = `split_dividend`, present only when a verified distribution was removed (`distribution_gate.adjustment_label`) | `baseline.adjustment` = `split_dividend`; a row without `adjustment` is `split` (the prior close is a split-adjusted daily bar) | `baseline.adjustment` (on examined rows); `price_basis` gains `_less_distribution` |
+| `baseline` prose ("… less a $X cash distribution (…, as the issuer states)"), generated from `distribution` | reader text only: never parsed | `baseline.basis` |
+
+Evidence admission (`evidence.distribution_problem`) refuses a row whose prose, label and structure disagree, so an
+adjusted row cannot be labelled split only and a price-only row cannot read as adjusted. Rows the gate did not examine,
+and every row with the switch off, are unchanged.
+
 ## Price bases stay separate
 
 Brief bases are codes no Lab basis shares (`alpaca_*`, `treasury_*`, `nyfed_*`, `bls_*`); the Lab's are `yahoo_*`;

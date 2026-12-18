@@ -285,7 +285,9 @@ def price_basis(row):
         return row["price_basis"]
     if row.get("metric") in PRINT_METRICS:
         _, stage = print_phase(row)
-        return f"{base}_{stage or 'unplaced'}"
+        # A print less a verified distribution is another measurement: never differenced with a price-only one.
+        adjusted = "_less_distribution" if row.get("adjustment") == "split_dividend" else ""
+        return f"{base}_{stage or 'unplaced'}{adjusted}"
     if source == "alpaca-daily" and row.get("adjustment"):
         return f"{base}_{row['adjustment']}_adjusted"
     return base
@@ -330,6 +332,10 @@ def to_observation(row, packet, input_sha256=None):
     if needs_baseline:
         start = baseline_date(row, packet)
         baseline = dict(session_date=start, basis=_baseline_basis(row, start), value=_average_value(row, packet))
+        if row.get("distribution") is not None:  # rows the distribution gate examined (switch on) only
+            # The structure as the row carries it, and the label set from it (`split_dividend` only when a verified
+            # distribution was removed). A row without it is on the split-adjusted prior close alone.
+            baseline.update(adjustment=row.get("adjustment") or "split", distribution=row["distribution"])
     session = (session_day(when).isoformat() if when else observed if _day(observed) else None)
     dated = state == "ok" or (state == "stale" and value is not None)
     collected = instant(row.get("retrieved_at"))

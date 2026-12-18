@@ -1,0 +1,5 @@
+{
+  "schema": "mb-issuer-distributions/2",
+  "note": "Admitted issuer records of fund distributions (DB-01, `market_brief.distribution_gate`). A distribution is removed from a fund's move only when the price provider's record agrees with one of these, component by component. Add a record only from the issuer's own published per-share record, its original bytes retained privately (never in this repository) with their hash: symbol, ex_date, payable_date, currency (USD), components (income, return_of_capital, capital_gain_short, capital_gain_long; 0 where none), total, split (stated explicitly: null, or {new, old}), revision (1; a correction adds revision n+1 with supersedes n, admitted later, and never edits the earlier one), source {issuer, document, kind: issuer_per_share, retrieved_at, sha256}, admitted_at (not before retrieved_at), synthetic (false). Check a candidate first: `python -m market_brief.distribution_gate ANSWER.json --day D --records CANDIDATE.json --as-of T --original FILE`. A record admitted after a run is not used by that run. Empty: no issuer record has been retained, so every distribution stays price-only.",
+  "records": []
+}

@@ -57,6 +57,7 @@ from .curve import (
     rates,
     spread_rows,
 )
+from .distribution_gate import ADJUSTED, WITHHELD_NOTE, adjustment_label
 from .evidence import (
     ET,
     NEAR_CLOSE_WINDOW,
@@ -738,6 +739,29 @@ def table_notes(rows, change_label, packet, session):
         names = ", ".join(after_hours)
         notes.append(f"No print for {names}: the latest trade came after the {close} close, and after-hours trades "
                      "never stand for the session.")
+    shown = {row["symbol"] for row in rows if row["intraday"]["id"]}
+    intraday = [r for r in packet["observations"] if r.get("topic") in shown and r.get("frequency") == "intraday"]
+    # A removed distribution is read from the row's structure, never its prose (MI-FOUNDATION-02-R1). A row written by
+    # the provider-only code (17e32f1 and before) has only the prose: it is said that way, never as issuer-confirmed.
+    paid = sorted((r["topic"], r["distribution"]["removed"]) for r in intraday
+                  if adjustment_label(r.get("distribution")) and r.get("adjustment") == ADJUSTED)
+    if paid:
+        notes.append(f"Change leaves out a cash distribution that went ex this session: "
+                     f"{', '.join(f'{name} ${float(amount):.2f}' for name, amount in paid)}. "
+                     "The 20-session and 50DMA columns are price alone.")
+    legacy = sorted((r["topic"], match[1]) for r in intraday if r.get("distribution") is None
+                    and (match := re.search(r" less a \$([\d.]+) cash distribution", r.get("baseline") or "")))
+    if legacy:
+        notes.append("Change leaves out a cash distribution that went ex this session as the price provider listed "
+                     f"it, not checked against the issuer: "
+                     f"{', '.join(f'{name} ${float(amount):.2f}' for name, amount in legacy)}. "
+                     "The 20-session and 50DMA columns are price alone.")
+    # A distribution the issuer's record did not confirm stays in the change, and the table says so (DB-01).
+    kept = sorted((r["topic"], match[1]) for r in intraday
+                  if (match := re.search(re.escape(WITHHELD_NOTE) + r": ([^;]+)", r.get("reason") or "")))
+    if kept:
+        notes.append("Change is the price change alone and still holds a distribution that went ex this session: "
+                     + "; ".join(f"{name}, because {why}" for name, why in kept) + ".")
     lag = packet.get("history_lag")
     if lag and rows:
         notes.append(f"The 20-session and 50DMA columns use daily history through "

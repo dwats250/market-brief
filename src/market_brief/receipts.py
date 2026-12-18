@@ -13,6 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .continuity import bundle_path
+from .evidence import USABLE
 from .schedule import checkpoint_kind, checkpoint_session
 
 RECEIPT_SCHEMA = "market-brief.receipt.v2"
@@ -44,20 +45,54 @@ ARCHIVE_RECORD_VERSION = 1
 PUSH_RESULT_FILE = "archive-push-result.json"
 PUSH_RESULT_SCHEMA = "mb-archive-push-result/1"
 SWEEP_NAMES = 10
+# MI-FOUNDATION-02 DB-02: the benchmarks whose current print the receipt records, so the receipt audit can say whether a
+# regular-hours page carried them. An optional key of `market-brief.receipt.v2` with its own `version`, like the
+# archive records: older receipts lack it and every reader tolerates that.
+BENCHMARKS = ("SPY", "QQQ")
+BENCHMARK_RECORD_VERSION = 1
+
+
+def run_folder(root, session_date, checkpoint):
+    """This run's folder for `checkpoint` (the one holding its metadata), or None. A fresh runner holds at most one."""
+    folder = Path(root) / "runs" / session_date
+    found = sorted(folder.glob(f"live-{checkpoint.lower()}-*/metadata.json")) if folder.is_dir() else []
+    return found[-1].parent if found else None
 
 
 def run_metadata(root, session_date, checkpoint):
     """The metadata of this run's attempt at `checkpoint`, or None when the pipeline wrote none (a skip, a failed
     restore, a crash before the run folder existed). A fresh runner holds at most one such folder."""
-    folder = Path(root) / "runs" / session_date
-    found = sorted(folder.glob(f"live-{checkpoint.lower()}-*/metadata.json")) if folder.is_dir() else []
-    if not found:
+    folder = run_folder(root, session_date, checkpoint)
+    if folder is None:
         return None
     try:
-        value = json.loads(found[-1].read_text())
+        value = json.loads((folder / "metadata.json").read_text())
         return value if isinstance(value, dict) else None
     except (OSError, ValueError):
         return None
+
+
+def benchmark_prints(folder):
+    """Whether this run's evidence holds a current print of each benchmark, or None when the run wrote no folder.
+
+    Read from the run's own `evidence.json`: the benchmark's `<SYMBOL>-intraday` observation counts as current when its
+    status is one the evidence admits (`evidence.USABLE`, the same test as the packet's own `current_premarket`); a
+    STALE row or none at all does not. Accounting only: the page, its validation and the outcome class are unchanged.
+    An unreadable evidence file is recorded as such, never as a print."""
+    if folder is None:
+        return None
+    try:
+        packet = json.loads((Path(folder) / "evidence.json").read_text())
+        rows = {row.get("id"): row for row in packet.get("observations") or [] if isinstance(row, dict)}
+    except (OSError, ValueError, AttributeError):
+        return dict(version=BENCHMARK_RECORD_VERSION, error="evidence unreadable")
+    record = dict(version=BENCHMARK_RECORD_VERSION)
+    for symbol in BENCHMARKS:
+        row = rows.get(f"{symbol}-intraday") or {}
+        status = row.get("status") if isinstance(row.get("status"), str) else None
+        record[symbol] = dict(current=row.get("frequency") == "intraday" and status in USABLE, status=status,
+                              observed_at=row.get("observed_at") if isinstance(row.get("observed_at"), str) else None)
+    return record
 
 
 def outcome_class(outcomes, metadata):
@@ -226,6 +261,7 @@ def build_receipt(environment, root, now):
     # The receipt step runs minutes after the checkpoint, on the same exchange session.
     info = checkpoint_session(now, checkpoint)
     metadata = run_metadata(root, info["session_date"], checkpoint)
+    benchmarks = benchmark_prints(run_folder(root, info["session_date"], checkpoint)) if metadata is not None else None
     started = (metadata or {}).get("started_at")
     kind = checkpoint_kind(checkpoint)
     model = (metadata or {}).get("model") or {}
@@ -248,6 +284,7 @@ def build_receipt(environment, root, now):
     return dict(
         **({} if archive is None else {"archive_push": archive}),
         **({} if written is None else {"archive_write": written}),
+        **({} if benchmarks is None else {"benchmarks": benchmarks}),
         **stage_health(outcomes, metadata, outcome, bundle_present(root)),
         schema_version=RECEIPT_SCHEMA, session_date=info["session_date"], checkpoint=checkpoint, kind=kind,
         run_id=environment.get("GITHUB_RUN_ID"), run_attempt=environment.get("GITHUB_RUN_ATTEMPT"),

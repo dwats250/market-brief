@@ -83,7 +83,8 @@ def test_one_failed_opportunity_is_a_watch_not_a_failure():
     world = World()
     world.day(dict(OPEN_30M=OUT))
     code, lines = world.audit()
-    assert code == 0 and headline(lines, "SYNTHESIS FAILURE") is None
+    # Not a sustained synthesis failure; the session is still incomplete (DB-02: a page is not an accepted analysis).
+    assert code == audit.INCOMPLETE_SESSION and headline(lines, "SYNTHESIS FAILURE") is None
     assert any(text.startswith("SYNTHESIS /") and "watch" in text for text in lines)
 
 
@@ -141,7 +142,7 @@ def test_an_unreadable_previous_session_is_unknown_never_an_error():
     world = World()
     world.day(dict(PREMARKET=OUT))  # no previous receipts at all
     code, lines = world.audit()
-    assert code == 0 and headline(lines, "SYNTHESIS FAILURE") is None
+    assert code == audit.INCOMPLETE_SESSION and headline(lines, "SYNTHESIS FAILURE") is None
 
 
 def test_a_refused_stale_price_collection_is_not_an_analyst_failure():
@@ -165,7 +166,10 @@ def test_an_alarm_fails_the_audit_at_once_with_its_action(kind):
 def test_an_alarm_is_cleared_by_a_later_accepted_analysis():
     world = World()
     world.day(dict(PREMARKET=dict(OUT, alarm=ALARM)), conclusions=dict(PREMARKET="failure"))
-    assert world.audit()[0] == 0, "the opening was accepted after the premarket alarm: recovered"
+    code, lines = world.audit()
+    # The opening was accepted after the premarket alarm: recovered, so no synthesis failure. The premarket analysis
+    # was still not accepted, so the session is incomplete (DB-02).
+    assert code == audit.INCOMPLETE_SESSION and headline(lines, "SYNTHESIS FAILURE") is None
     world = World()
     world.day(dict(OPEN_30M=dict(OUT, alarm=ALARM)), conclusions=dict(OPEN_30M="failure"))
     assert world.audit()[0] == 4, "the alarm is the latest word"
@@ -184,7 +188,7 @@ def test_duplicate_dispatch_does_not_hide_the_failed_analyst():
     ids = [a["workflow_run"]["id"] for a in world.artifacts if "PREMARKET" in a["name"]]
     assert ids[0] == late and len(ids) == 2
     code, lines = world.audit()
-    assert code == 0
+    assert code == audit.INCOMPLETE_SESSION  # the opening was rejected (DB-02); nothing else fails
     premarket = next(text for text in lines if text.startswith("  PREMARKET:"))
     assert f"run {ids[1]}" in premarket and "page published" in premarket, "the run that did the work stands"
 
@@ -205,14 +209,16 @@ def test_a_close_recorded_without_a_page_by_design_is_not_a_failure():
     world = World()
     world.day(dict(CLOSE_1M=dict(outcome="recorded_without_page", page="not_published", deployed=False)))
     code, lines = world.audit()
-    assert code == 0 and headline(lines, "PUBLICATION FAILURE") is None
+    # Not a silent publication failure; still one page short of a complete session (DB-02).
+    assert code == audit.INCOMPLETE_SESSION and headline(lines, "PUBLICATION FAILURE") is None
 
 
 def test_a_page_superseded_by_a_newer_one_is_not_a_failure():
     world = World()
     world.day(dict(HOURLY_1400=dict(outcome="not_deployed", page="published", deployed=False)))
     code, lines = world.audit()
-    assert code == 0 and headline(lines, "PUBLICATION FAILURE") is None
+    # Not a silent publication failure; still one page short of a complete session (DB-02).
+    assert code == audit.INCOMPLETE_SESSION and headline(lines, "PUBLICATION FAILURE") is None
 
 
 def test_a_red_run_is_left_to_its_own_failure_email_not_the_silent_verdict():
@@ -220,7 +226,8 @@ def test_a_red_run_is_left_to_its_own_failure_email_not_the_silent_verdict():
     world.day(dict(HOURLY_1300=dict(outcome="push_failed", page="not_published", deployed=False)),
               conclusions=dict(HOURLY_1300="failure"))
     code, lines = world.audit()
-    assert code == 0 and headline(lines, "PUBLICATION FAILURE") is None
+    # The red run emails on its own; the session is 8 of 9 pages and no longer passes (DB-02, pre-mortem 12-14).
+    assert code == audit.INCOMPLETE_SESSION and headline(lines, "PUBLICATION FAILURE") is None
     assert "FAILED OR UNVERIFIED" in next(text for text in lines if text.startswith("PUBLICATION /"))
 
 

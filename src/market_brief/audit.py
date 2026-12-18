@@ -13,11 +13,19 @@ code (3), so a successful workflow cannot conceal a source that stays down.
 
 A further verdict (MI-ARCHIVE-PRODUCTION-01) exists only once the private archive push is switched on: a checkpoint
 whose receipt records a failed or timed-out push (the step never fails its run) fails the audit with exit code 6.
-Its precedence is the lowest of the failure codes (1 missed wake, 5 silent publication, 4 synthesis or alarm, 3 source,
-6 archive), and no verdict hides another: every verdict line is always reported. Two archive findings are report-only
-and never change an exit code (MI-CONVERGENCE-05 WP1): `ARCHIVE WRITE /` (a v2 run-archive write that failed and left
-the run folder a v1 archive) and, inside the `ARCHIVE /` line, the sweep's quarantined and accepted-without-digest
-artifacts.
+Its precedence is the lowest of these failure codes (1 missed wake, 5 silent publication, 4 synthesis or alarm, 3
+source, 6 archive; only the incomplete session, 7, ranks below it), and no verdict hides another: every verdict line
+is always reported. Two archive findings are report-only and never change an exit code (MI-CONVERGENCE-05 WP1):
+`ARCHIVE WRITE /` (a v2 run-archive write that failed and left the run folder a v1 archive) and, inside the
+`ARCHIVE /` line, the sweep's quarantined and accepted-without-digest artifacts.
+
+A last verdict (MI-FOUNDATION-02 DB-02) counts the session as N of M checkpoints complete and names every shortfall: a
+page not published by a successful run (including one committed but superseded before deployment, and a close
+recorded without a page), a PREMARKET or OPEN_30M analysis not accepted (a data-only or degraded page is a page, not an
+analysis), a run whose evidence was not retained, a regular-hours page without a current SPY or QQQ print (PREMARKET
+is exempt: the feed has no trade before the open), and a delivery the receipt records as failed. Any shortfall fails
+the audit with exit code 7, below every other code, and the `SESSION /` line is reported in every case. Delivery to a
+reader is not checked here: a receipt records the Pages deployment only.
 
 Beside that answer it reports each found checkpoint's stage health (WP-MB-RECOVERY-01): collection, synthesis,
 page, evidence and continuity, read from the receipt payload inside the artifact. The artifact's existence is never
@@ -76,6 +84,22 @@ MAX_ALTERNATES = 2
 # archive record before that. The candidate was written on a main where 4 was free; on this line 4 and 5 are the
 # synthesis and silent-publication verdicts, so the archive verdict takes the next code and the lowest precedence.
 ARCHIVE_FAILURE = 6
+# MI-FOUNDATION-02 DB-02. A session below complete fails the audit with its own code and the lowest precedence, after
+# every verdict above: every receipt observed, yet some checkpoint lacks a published page, an accepted analysis (the
+# two synthesis checkpoints), a retained run, a current SPY and QQQ print (regular-hours pages), or records a failed
+# delivery. Before it, 8 of 9 pages from a red run, a rejected OPEN_30M or PREMARKET with a page, and a page superseded
+# before deployment all exited 0.
+INCOMPLETE_SESSION = 7
+# The premarket run has no current ETF print on this feed (no IEX trade yet: 2026-12-17 shows SPY absent and QQQ
+# STALE at 09:02 ET), so it is never short of a benchmark; every later checkpoint is a regular-hours page.
+BENCHMARK_EXEMPT = ("PREMARKET",)
+BENCHMARKS = ("SPY", "QQQ")
+# Receipt `delivery` values that record a failed delivery. No writer records one today: the receipt writes `pending`
+# after a successful Pages deployment and `none` otherwise, and what a reader received is checked elsewhere
+# (AB-INCIDENT-01). A Pages deployment that failed is the receipt's own record of a failed delivery attempt.
+DELIVERY_FAILED = ("failed",)
+DELIVERY_NOTE = ("delivery not checked by this audit (receipts record the Pages deployment only; what a reader "
+                 "received is checked elsewhere)")
 
 
 def expected_checkpoints(session_date):
@@ -226,6 +250,118 @@ def receipt_health(receipt, details):
     return (f"collection {str(receipt.get('collection') or 'unknown').replace('_', ' ')} · synthesis "
             f"{str(synthesis).replace('_', ' ')} · page {page} · evidence {str(evidence).replace('_', ' ')} · "
             f"continuity {str(continuity).replace('_', ' ')}"), state
+
+
+def benchmark_fact(checkpoint, receipt, state):
+    """`(fact, text, absent)` for the receipt's current benchmark prints: `ok`, `short` (with the absent symbols),
+    `unknown` (not recorded: a receipt written before the record existed, or unreadable evidence) or `exempt`
+    (PREMARKET, or no page to judge)."""
+    record = receipt.get("benchmarks")
+    exempt = checkpoint in BENCHMARK_EXEMPT or state is None
+    if not isinstance(record, dict) or record.get("error") or not all(
+            isinstance(record.get(symbol), dict) for symbol in BENCHMARKS):
+        reason = str(record.get("error"))[:40] if isinstance(record, dict) and record.get("error") else "not recorded"
+        return ("exempt" if exempt else "unknown"), f"benchmarks {reason}", []
+    absent = [symbol for symbol in BENCHMARKS if record[symbol].get("current") is not True]
+    shown = ", ".join(f"{symbol} {'no current print' if symbol in absent else 'current'}"
+                      + (f" ({str(record[symbol]['status'])[:20]})" if record[symbol].get("status") else "")
+                      for symbol in BENCHMARKS)
+    if exempt:
+        return "exempt", f"benchmarks {shown}", []
+    return ("short" if absent else "ok"), f"benchmarks {shown}", absent
+
+
+def checkpoint_facts(checkpoint, receipt, details, state):
+    """`(facts, shortfalls, detail)` for one checkpoint whose receipt was read: the four outcomes kept apart (page,
+    analysis, retained run, delivery) and the benchmark prints, each `ok`, `short`, `unknown`, `exempt`,
+    `not_applicable` or (delivery) `unchecked`; a plain reason for each shortfall; and the benchmark and delivery text
+    for the checkpoint's line. A page is not an accepted analysis, and a deployment is not a delivery."""
+    conclusion = (details or {}).get("conclusion") or "unknown"
+    outcome = str(receipt.get("outcome") or "unknown")
+    steps = receipt.get("steps") if isinstance(receipt.get("steps"), dict) else {}
+    deploy_failed = outcome == "deploy_failed" or steps.get("deploy") in ("failure", "cancelled")
+    facts, short = {}, []
+    if state:
+        facts["page"] = "ok"
+    else:
+        facts["page"] = "short"
+        short.append({"not_deployed": "page committed but never deployed (a newer page was already live)",
+                      "recorded_without_page": "no page (the close was recorded without one)",
+                      "skipped": "no page (only a skipped duplicate run)"}.get(
+            outcome, f"page not published ({outcome.replace('_', ' ')}, run concluded {conclusion})"))
+    if checkpoint in SYNTHESIS_CHECKPOINTS:
+        synthesis = receipt.get("synthesis")
+        status = synthesis.get("status") if isinstance(synthesis, dict) else None
+        if status == "accepted":
+            facts["analysis"] = "ok"
+        else:
+            facts["analysis"] = "short"
+            page = {"published_data_only": "the page is data only", "published_degraded":
+                    "the page fell back to the refresh", "refused_stale_data": "collection refused stale prices"}.get(
+                outcome, "no analysis on the page")
+            short.append(f"analysis {'not run' if status in (None, 'not_run') else 'rejected'} ({page})")
+    else:
+        facts["analysis"] = "not_applicable"
+    evidence = str(receipt.get("evidence") or "unknown")
+    facts["run"] = "ok" if evidence == "preserved" else "short"
+    if facts["run"] == "short":
+        short.append(f"run not retained (evidence {evidence.replace('_', ' ')})")
+    facts["benchmarks"], benchmark_text, absent = benchmark_fact(checkpoint, receipt, state)
+    if absent:
+        short.append(f"no current {' or '.join(absent)} print on a regular-hours page")
+    delivery = str(receipt.get("delivery") or "none")
+    if deploy_failed or delivery in DELIVERY_FAILED:
+        facts["delivery"] = "short"
+        short.append("delivery failed (" + ("the Pages deployment failed" if deploy_failed
+                                            else "recorded failed in the receipt") + ")")
+    else:
+        facts["delivery"] = "unchecked"
+    detail = f"{benchmark_text} · delivery " + ("failed" if facts["delivery"] == "short" else
+                                                f"not checked (receipt: {delivery[:20]})")
+    return facts, short, detail
+
+
+def session_verdict(session_date, expected, found, outside, facts, shortfalls):
+    """`(headline or None, line)`: the session's completeness as N of M checkpoints and every shortfall, by checkpoint;
+    the `INCOMPLETE SESSION /` headline exists only when there is a shortfall.
+
+    `facts` maps each read checkpoint to its `checkpoint_facts`; `shortfalls` maps every checkpoint with any to its
+    plain reasons (a missing or unreadable receipt included). Counts keep the four outcomes apart: pages published by a
+    successful run, analyses accepted (PREMARKET and OPEN_30M only), runs whose evidence was retained, and delivery,
+    which this audit does not check. A benchmark never recorded is named as unchecked, never as present."""
+    total = len(expected)
+    for checkpoint in expected:
+        if checkpoint not in found:
+            shortfalls.setdefault(checkpoint, []).insert(0, (
+                "receipt only from a run outside its wake window" if checkpoint in outside else
+                "no receipt from its wake") + " (page, analysis, run and delivery unknown)")
+    complete = [checkpoint for checkpoint in expected if checkpoint in facts and not shortfalls.get(checkpoint)]
+
+    def count(fact):
+        return sum(1 for checkpoint in expected if (facts.get(checkpoint) or {}).get(fact) == "ok")
+    analyses = [checkpoint for checkpoint in expected if checkpoint in SYNTHESIS_CHECKPOINTS]
+    judged = [c for c in expected if (facts.get(c) or {}).get("benchmarks") in ("ok", "short")]
+    unknown = [c for c in expected if (facts.get(c) or {}).get("benchmarks") == "unknown"]
+    benchmarks = (f"current SPY and QQQ at {count('benchmarks')} of {len(judged)} regular-hours pages" if judged
+                  else "current SPY and QQQ not checked")
+    if unknown:
+        benchmarks += (f"; not recorded by {len(unknown)} receipt{'s' if len(unknown) != 1 else ''} with a "
+                       "regular-hours page, so not checked there")
+    failed_delivery = sum(1 for checkpoint in expected if (facts.get(checkpoint) or {}).get("delivery") == "short")
+    parts = [f"{len(complete)} of {total} checkpoints complete",
+             f"pages: {count('page')} of {total} published by a successful run",
+             f"analyses: {count('analysis')} of {len(analyses)} accepted",
+             f"runs: {count('run')} of {total} retained",
+             f"benchmarks: {benchmarks} (premarket exempt)",
+             (f"delivery: {failed_delivery} recorded failure{'s' if failed_delivery != 1 else ''}; otherwise "
+              if failed_delivery else "") + DELIVERY_NOTE]
+    listed = "; ".join(f"{checkpoint}: {', '.join(shortfalls[checkpoint])}" for checkpoint in expected
+                       if shortfalls.get(checkpoint))
+    if listed:
+        parts.append("SHORTFALLS: " + listed)
+    headline = (f"INCOMPLETE SESSION / {session_date} / {len(complete)} of {total} checkpoints complete: {listed}"
+                if listed else None)
+    return headline, f"SESSION / {session_date} / " + " · ".join(parts)
 
 
 def source_verdict(session_date, expected, receipts):
@@ -486,9 +622,11 @@ def audit(now, gh_json, repository, session_date=None, branch="main", gh_bytes=N
     wake was observed but a required source stayed down (a `SOURCE FAILURE /` headline then precedes the wake verdict).
     4: a sustained synthesis failure or an operational alarm (`SYNTHESIS FAILURE /`); 5: a run that concluded success
     and published no page (`PUBLICATION FAILURE /`); 6: every wake was observed and nothing above is failing, but a
-    private-archive push failed (`ARCHIVE FAILURE /`). Precedence: 1, 5, 4, 3, 6; every verdict line is reported
-    whatever the code. A missed wake keeps exit 1 and no headline, whatever the sources did. The wake verdict comes
-    next, then the separate publication verdict (`PUBLICATION / ...`) and the source verdict (`SOURCES / ...`).
+    private-archive push failed (`ARCHIVE FAILURE /`); 7: nothing above, but the session is below complete
+    (`INCOMPLETE SESSION /`). Precedence: 1, 5, 4, 3, 6, 7; every verdict line is reported whatever the code. A missed
+    wake keeps exit 1 and no headline, whatever the sources did. The wake verdict comes next, then the separate
+    publication verdict (`PUBLICATION / ...`), the session's completeness (`SESSION / ...`) and the source verdict
+    (`SOURCES / ...`).
 
     The exit code answers only whether each wake happened. Each found checkpoint's line also reports its stage
     health from the receipt payload (`gh_bytes(request)` downloads the artifact; without it the payload is unread)
@@ -515,6 +653,7 @@ def audit(now, gh_json, repository, session_date=None, branch="main", gh_bytes=N
     lines = []
     published, data_only, silent = [], 0, []
     payloads, runs = {}, {}
+    facts, shortfalls = {}, {}
     for checkpoint in expected:
         if checkpoint in found:
             artifact, details = kept[checkpoint]
@@ -529,6 +668,12 @@ def audit(now, gh_json, repository, session_date=None, branch="main", gh_bytes=N
                         silent.append(f"{checkpoint} (run {runs[checkpoint]}: unreadable receipt)")
                     elif payloads[checkpoint].get("outcome") not in NO_PAGE_BY_DESIGN:
                         silent.append(f"{checkpoint} (run {runs[checkpoint]}: {payloads[checkpoint].get('outcome')})")
+                if payloads[checkpoint] is None:
+                    shortfalls[checkpoint] = ["receipt unreadable (page, analysis, run and delivery unknown)"]
+                else:
+                    facts[checkpoint], shortfalls[checkpoint], detail = checkpoint_facts(
+                        checkpoint, payloads[checkpoint], details, state)
+                    health = f"{health} · {detail}"
             if state is not None:
                 published.append(checkpoint)
             data_only += state == "published_data_only"
@@ -589,13 +734,23 @@ def audit(now, gh_json, repository, session_date=None, branch="main", gh_bytes=N
         headline.append(archive_failure_headline(session_date, expected, payloads))
     # Report-only: a failed v2 run-archive write never changes the exit code (see `archive_write_verdict`).
     write_line = archive_write_verdict(session_date, expected, payloads)
-    verdicts = [publication, sources_line, synthesis_line, *([archive_line] if archive_line else []),
+    # Sixth verdict (MI-FOUNDATION-02 DB-02): the session's completeness, N of M, with every shortfall named. Always
+    # reported, also beside a missed wake; it fails the audit on its own (exit 7) only when nothing above does.
+    if gh_bytes is None:
+        incomplete = None
+        session_line = (f"SESSION / {session_date} / UNVERIFIED: receipt payloads not read; {len(found)} of "
+                        f"{len(expected)} checkpoints left a receipt; {DELIVERY_NOTE}")
+    else:
+        incomplete, session_line = session_verdict(session_date, expected, found, outside, facts, shortfalls)
+    if incomplete:
+        headline.append(incomplete)
+    verdicts = [publication, session_line, sources_line, synthesis_line, *([archive_line] if archive_line else []),
                 *([write_line] if write_line else [])]
     if missing:
         return 1, [f"MISSED / {session_date} / {len(missing)} of {len(expected)} checkpoints left no receipt from "
                    "their wake: " + ", ".join(missing), *verdicts, *lines]
     code = (SILENT_FAILURE if silent else SYNTHESIS_FAILURE if synthesis_failing else SOURCE_FAILURE if failing
-            else ARCHIVE_FAILURE if unarchived else 0)
+            else ARCHIVE_FAILURE if unarchived else INCOMPLETE_SESSION if incomplete else 0)
     return code, [*headline, f"AUDIT / {session_date} / all {len(expected)} checkpoints left a receipt (all wakes "
                   "observed; wakes only, not publication)", *verdicts, *lines]
 

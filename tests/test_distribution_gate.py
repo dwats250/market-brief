@@ -1,0 +1,297 @@
+"""MI-FOUNDATION-02 (DB-01): a distribution is removed from a fund's move only when the price provider and an admitted
+issuer record agree on every component. Otherwise the price change stands, labelled as price alone, with the reason.
+
+The failing example is December 15, 2026: the provider held only the capital-gains part of the EWY ($10.10 of $16.08)
+and EWT ($5.78 of $7.45) distributions in an answer with no further page, and `17e32f1` removed that part as if it were
+the whole payment (EWY shown at -7.25% instead of the price change -13.97% or the full adjustment -2.76%). Every
+issuer record here is a synthetic stand-in, marked so in the fixture; none is issuer evidence.
+"""
+
+import copy
+import json
+from datetime import datetime, timezone
+
+import pytest
+from test_distribution_basis import FIXTURE, GATE, NOW, PRICE_ONLY, RECORDS, shown  # noqa: F401 - shared fixture
+from test_pipeline import fixture_packet, narrative
+
+from market_brief import collect, distribution_gate
+from market_brief.distribution_gate import (
+    AMBIGUOUS,
+    NO_ISSUER,
+    PROVIDER_ABSENT,
+    SPLIT,
+    UNUSABLE,
+    WITHHELD_NOTE,
+    load_records,
+    record_problem,
+    verify,
+)
+from market_brief.render import render, table_notes
+
+PARTIAL, COMPLETE = GATE["partial_answer"], GATE["complete_answer"]
+EWY_MISMATCH = ("the price provider lists $10.10 ($10.10 short-term capital gains) and the issuer's record $16.08 "
+                "($5.98 income, $10.10 short-term capital gains)")
+EWT_MISMATCH = ("the price provider lists $5.78 ($2.32 short-term capital gains, $3.46 long-term capital gains) and "
+                "the issuer's record $7.45 ($1.67 income, $2.32 short-term capital gains, "
+                "$3.46 long-term capital gains)")
+KEPT = "price change alone, still holding a distribution paid out today: "
+
+
+@pytest.fixture(autouse=True)
+def fresh_answer():
+    collect.DISTRIBUTION_ANSWER.clear()
+    yield
+    collect.DISTRIBUTION_ANSWER.clear()
+
+
+def gate(answer, records=RECORDS, day="2026-12-15", as_of=NOW):
+    return verify(collect.distribution_rows(answer), day, records, as_of)
+
+
+def record(symbol="EWY", **change):
+    base = next(r for r in RECORDS if r["symbol"] == "EWY")
+    return dict(copy.deepcopy(base), symbol=symbol, **change)
+
+
+# --- the failing example ------------------------------------------------------------------------------------------
+
+def test_the_synthetic_records_are_well_formed_and_marked_synthetic():
+    for row in RECORDS:
+        assert row["synthetic"] is True and "SYNTHETIC" in row["source"]["document"]
+        assert record_problem(row, allow_synthetic=True) is None
+        assert record_problem(row) == "it is a synthetic stand-in, not an issuer record"
+
+
+def test_december_15_partial_answer_is_withheld_on_the_proxy_line(shown):  # noqa: F811
+    texts = shown(PARTIAL)
+    assert texts == {"EWY": "−13.97%", "EWJ": "−1.05%", "EWT": "−11.47%", "EWH": "−1.62%", "EWG": "−0.31%"}
+    ewy, ewj, ewt = (shown.view["markets"][i] for i in (0, 1, 2))
+    assert ewy["rank"] == KEPT + EWY_MISMATCH and ewt["rank"] == KEPT + EWT_MISMATCH
+    assert ewj["rank"] == KEPT + NO_ISSUER  # on file with the provider, no issuer record: price alone, said so
+    assert shown.record["distributions_on_file"] == ["EWH", "EWJ", "EWT", "EWY"]
+    assert shown.record["distributions_removed"] == []
+    assert "distribution" not in shown.record["markets"]["EWY"]  # no adjusted figure exists to be mistaken
+    page = render(fixture_packet(), narrative(), glance=shown.view)[1]
+    assert ("Global equity proxies · price change, less distributions the issuer confirms; EWY, EWJ, EWT, EWH still "
+            "include theirs<br>EWY −13.97%") in page
+
+
+def test_december_15_partial_answer_is_withheld_from_the_analysts_prints(monkeypatch):
+    values, result = analyst(monkeypatch, PARTIAL)
+    assert values == {"SPY": 0.0, "EWY": -13.97, "EWT": -11.47}
+    ewy = next(o for o in result["observations"] if o["topic"] == "EWY")
+    assert ewy["baseline"] == PRICE_ONLY and ewy["reason"].endswith(f"; {WITHHELD_NOTE}: {EWY_MISMATCH}")
+    source = result["sources"][1]
+    assert source["status"] == "DEGRADED"
+    assert f"distribution not removed for EWY: {EWY_MISMATCH}; its change is price alone" in source["reason"]
+    assert table(result) == ["Change is the price change alone and still holds a distribution that went ex this "
+                             f"session: EWT, because {EWT_MISMATCH}; EWY, because {EWY_MISMATCH}."]
+
+
+def test_complete_and_verified_the_basis_states_the_amount_and_its_components(monkeypatch, shown):  # noqa: F811
+    values, result = analyst(monkeypatch, COMPLETE)
+    assert values == {"SPY": 0.0, "EWY": -2.76, "EWT": -2.45}
+    ewy = next(o for o in result["observations"] if o["topic"] == "EWY")
+    assert ewy["baseline"] == (PRICE_ONLY + " less a $16.0817 cash distribution ($5.9818 income, $10.0999 short-term "
+                               "capital gains, as the issuer states)")
+    assert ewy["reason"].endswith("price alone -13.97%")
+    assert result["sources"][1]["status"] == "AVAILABLE"
+    assert table(result) == ["Change leaves out a cash distribution that went ex this session: EWT $7.45, EWY $16.08. "
+                             "The 20-session and 50DMA columns are price alone."]
+    assert shown(COMPLETE)["EWY"] == "−2.76%" and "kept" not in shown.view
+
+
+# --- each way the gate withholds ----------------------------------------------------------------------------------
+
+def test_no_issuer_record_withholds_even_a_complete_answer():
+    verdict = gate(COMPLETE, records=[])
+    assert verdict["paid"] == {} and verdict["withheld"] == {"EWT": NO_ISSUER, "EWY": NO_ISSUER}
+
+
+def test_the_shipped_issuer_file_is_empty_and_refuses_synthetic_records(tmp_path):
+    shipped = json.loads(distribution_gate.RECORDS.read_text())
+    assert shipped["schema"] == distribution_gate.SCHEMA and shipped["records"] == [] and load_records() == []
+    path = tmp_path / "records.json"
+    path.write_text(json.dumps(dict(schema=distribution_gate.SCHEMA, records=RECORDS)))
+    refused = load_records(path)
+    assert [r["refused"] for r in refused] == ["the issuer record is not usable: it is a synthetic stand-in, not an "
+                                               "issuer record"] * 2
+    assert gate(COMPLETE, refused)["withheld"]["EWY"] == refused[0]["refused"]
+    assert gate(COMPLETE, load_records(path, allow_synthetic=True))["paid"] == {"EWY": 16.081677, "EWT": 7.451998}
+    path.write_text("{not json")
+    assert load_records(path) == []
+
+
+@pytest.mark.parametrize("change, problem", [
+    (dict(components=dict(income=5.981802, capital_gain_short=10.099875)), "it does not state every component"),
+    (dict(total=17.0), "its components do not add up to its total"),
+    (dict(payable_date=None), "its dates are not stated"),
+    (dict(currency="KRW"), "its currency is not US dollars"),
+    (dict(revision=2), "its revision is not stated"),
+    (dict(source=dict(issuer="x", document="y", retrieved_at="2026-12-15T12:00:00Z")), "its source is not stated"),
+    (dict(split=dict(new=2)), "its split is not stated as new and old shares"),
+])
+def test_a_partial_issuer_record_is_refused_and_withholds(change, problem):
+    row = record(**change)
+    assert record_problem(row, allow_synthetic=True) == problem
+
+
+@pytest.mark.parametrize("delta, removed", [(0.0004, True), (-0.0004, True), (0.0006, False), (0.01, False)])
+def test_amounts_must_agree_within_the_stated_tolerance(delta, removed):
+    answer = copy.deepcopy(COMPLETE)
+    answer["corporate_actions"]["cash_dividends"][1]["rate"] += delta  # EWY income
+    verdict = gate(answer)
+    assert ("EWY" in verdict["paid"]) is removed
+    if not removed:
+        assert verdict["withheld"]["EWY"].startswith("the price provider lists $16.")
+
+
+def test_a_payment_filed_for_a_different_processing_date_is_withheld():
+    answer = copy.deepcopy(COMPLETE)
+    for group in answer["corporate_actions"].values():
+        for row in group:
+            if row["symbol"] == "EWY":
+                row.update(process_date="2026-12-22", payable_date="2026-12-22")
+    assert gate(answer)["withheld"]["EWY"] == ("the price provider files it for payment on 2026-12-22, the issuer on "
+                                               "2026-12-18")
+
+
+def test_a_payment_the_provider_dates_ex_another_day_is_withheld():
+    answer = copy.deepcopy(COMPLETE)
+    for group in answer["corporate_actions"].values():
+        for row in group:
+            row["ex_date"] = "2026-12-16" if row["symbol"] == "EWY" else row["ex_date"]
+    verdict = gate(answer)
+    assert verdict["withheld"] == {"EWY": "the price provider dates it ex 2026-12-16"} and "EWT" in verdict["paid"]
+    assert gate({"corporate_actions": {}, "next_page_token": None})["withheld"]["EWY"] == PROVIDER_ABSENT
+
+
+def test_a_revised_issuer_record_governs_from_its_admission_and_never_before():
+    revised = record(total=16.131677, revision=2, supersedes=1, admitted_at="2026-12-15T15:00:00Z",
+                     components=dict(income=6.031802, return_of_capital=0, capital_gain_short=10.099875,
+                                     capital_gain_long=0))
+    records = [record(), revised, next(r for r in RECORDS if r["symbol"] == "EWT")]
+    after = gate(COMPLETE, records)  # NOW is 16:02 UTC: revision 2 is known and the provider still has revision 1
+    why = after["withheld"]["EWY"]
+    assert why.startswith("the price provider lists $16.08") and "the issuer's record $16.13" in why
+    before = gate(COMPLETE, records, as_of=datetime(2026, 12, 15, 14, 0, tzinfo=timezone.utc))
+    assert before["paid"]["EWY"] == 16.081677  # as known at 14:00: revision 1, no look-ahead
+    answer = copy.deepcopy(COMPLETE)
+    answer["corporate_actions"]["cash_dividends"][1]["rate"] = 6.031802
+    assert gate(answer, records)["paid"]["EWY"] == 16.131677
+    assert gate(COMPLETE, [record(), record(total=16.081677, admitted_at="2026-12-15T13:00:00Z")])["withheld"][
+        "EWY"] == AMBIGUOUS
+
+
+def test_an_issuer_record_admitted_after_the_run_is_not_used():
+    late = [dict(r, admitted_at="2026-12-15T17:00:00Z") for r in RECORDS]
+    assert gate(COMPLETE, late)["withheld"] == {"EWT": NO_ISSUER, "EWY": NO_ISSUER}
+
+
+def test_a_split_on_the_ex_date_withholds_the_adjustment(shown):  # noqa: F811
+    records = [record(split=dict(new=2, old=1)), RECORDS[1]]
+    assert gate(COMPLETE, records)["withheld"] == {"EWY": SPLIT}
+    assert record_problem(records[0], allow_synthetic=True) is None
+    texts = shown(COMPLETE, records=records)
+    assert texts["EWY"] == "−13.97%" and texts["EWT"] == "−2.45%"
+    assert shown.view["markets"][0]["rank"] == KEPT + SPLIT
+
+
+@pytest.mark.parametrize("row", [dict(rate=None), dict(rate=-1.0), dict(currency="KRW"), dict(rate=float("nan"))])
+def test_an_unusable_provider_amount_withholds(row):
+    answer = copy.deepcopy(COMPLETE)
+    answer["corporate_actions"]["cash_dividends"][1].update(row)
+    assert gate(answer)["withheld"]["EWY"] == UNUSABLE
+
+
+def test_a_capital_gain_whose_total_and_parts_disagree_is_unusable():
+    answer = copy.deepcopy(COMPLETE)
+    answer["corporate_actions"]["capital_gains_distributions"][1]["rate"] = 12.0
+    assert gate(answer)["withheld"]["EWY"] == UNUSABLE
+
+
+@pytest.mark.parametrize("answer", [{"corporate_actions": {}, "next_page_token": "more"}, {"corporate_actions": []}])
+def test_a_multi_page_or_failed_answer_is_refused_and_every_change_stays_price_only(shown, answer):  # noqa: F811
+    with pytest.raises(collect.SourceError):
+        gate(answer)
+    assert shown(collect.SourceError("refused"))["EWY"] == "−13.97%"
+    assert shown.record["distributions"] == "not checked: SourceError"
+
+
+# --- the analyst's prints, on the same funds ----------------------------------------------------------------------
+
+def analyst(monkeypatch, answer, records=RECORDS):
+    """SPY unchanged; EWY and EWT at the moves the Dec 15 page printed, on the analyst's path, with the switch on."""
+    closes = {"SPY": 697.4, **{s: FIXTURE["funds"][s]["close"] for s in ("EWY", "EWT")}}
+    prices = {"SPY": 697.4, **{s: c * (1 + FIXTURE["funds"][s]["printed_pct"] / 100) for s, c in closes.items()
+                               if s != "SPY"}}
+    bars = {s: [{"t": f"2026-12-{d:02d}T05:00:00Z", "c": c, "o": c, "h": c, "l": c} for d in (10, 11, 14)]
+            for s, c in closes.items()}
+    snaps = {s: {"latestTrade": {"t": "2026-12-15T16:01:50Z", "p": p}, "prevDailyBar": bars[s][-1]}
+             for s, p in prices.items()}
+
+    def request(path, params, *args):
+        if path == "/v1/corporate-actions":
+            return answer
+        return {"bars": bars} if path.endswith("bars") else snaps
+    monkeypatch.setattr(collect, "_alpaca_request", request)
+    monkeypatch.setattr(distribution_gate, "load_records", lambda *a, **k: [dict(r) for r in records])
+    monkeypatch.setattr(collect.experiments, "analysis_enabled", lambda name: name == "distribution_adjusted_prints")
+    result = collect.alpaca_collect(NOW, ("SPY", "EWY", "EWT"), "k", "s")
+    return {o["topic"]: round(o["value"], 2) for o in result["observations"]}, result
+
+
+def table(result):
+    rows = [dict(symbol=o["topic"], intraday=dict(id=o["id"], observed_at=o["observed_at"], status="AVAILABLE"))
+            for o in result["observations"]]
+    return table_notes(rows, "Intraday vs prior close", dict(observations=result["observations"]),
+                       dict(open="2026-12-15T14:30:00+00:00", close="2026-12-15T21:00:00+00:00"))
+
+
+# --- prepared, not run against live data: SPY ex Dec 18, the eleven sector funds ex Dec 21 -------------------------
+
+SECTORS = tuple(s for s in collect.ALPACA_UNIVERSE if s.startswith("XL"))
+
+
+def dated(symbols, day, payable, income, short=0.0, long_=0.0):
+    """A provider answer and matching synthetic issuer records. Amounts are invented, not the issuers' figures."""
+    cash = [dict(id=f"cd-{s}", symbol=s, ex_date=day, process_date=payable, payable_date=payable, rate=income)
+            for s in symbols]
+    gains = [dict(id=f"cg-{s}", symbol=s, ex_date=day, process_date=payable, payable_date=payable,
+                  short_term_rate=short, long_term_rate=long_) for s in symbols if short or long_]
+    records = [record(s, ex_date=day, payable_date=payable, total=round(income + short + long_, 6),
+                      components=dict(income=income, return_of_capital=0, capital_gain_short=short,
+                                      capital_gain_long=long_), admitted_at=f"{day}T12:00:00Z") for s in symbols]
+    answer = {"corporate_actions": {"cash_dividends": cash, "capital_gains_distributions": gains},
+              "next_page_token": None}
+    return answer, records
+
+
+@pytest.mark.parametrize("symbols, day, payable", [(("SPY",), "2026-12-18", "2027-01-29"),
+                                                   (SECTORS, "2026-12-21", "2026-12-23")])
+def test_prepared_check_for_the_next_ex_dates(symbols, day, payable):
+    assert len(symbols) in (1, 11)
+    as_of = datetime.fromisoformat(f"{day}T15:00:00+00:00")
+    answer, records = dated(symbols, day, payable, income=1.0)
+    assert gate(answer, records, day, as_of)["paid"] == dict.fromkeys(symbols, 1.0)
+    # Today's real state: no issuer record is retained, so every one stays price-only and says so.
+    assert gate(answer, [], day, as_of)["withheld"] == dict.fromkeys(symbols, NO_ISSUER)
+    # The Dec 15 failure in this shape: the issuer adds a capital gain the provider does not list.
+    _, with_gains = dated(symbols, day, payable, income=1.0, long_=0.25)
+    assert all(why.startswith("the price provider lists $1.00 ($1.00 income) and the issuer's record $1.25")
+               for why in gate(answer, with_gains, day, as_of)["withheld"].values())
+
+
+def test_the_offline_check_reads_a_saved_answer_and_sends_nothing(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(collect, "_alpaca_request", lambda *a: pytest.fail("the offline check must not send"))
+    answer, records = dated(("SPY",), "2026-12-18", "2027-01-29", income=1.0)
+    (tmp_path / "a.json").write_text(json.dumps(answer))
+    (tmp_path / "r.json").write_text(json.dumps(dict(schema=distribution_gate.SCHEMA, records=records)))
+    args = [str(tmp_path / "a.json"), "--day", "2026-12-18", "--as-of", "2026-12-18T13:00:00Z"]
+    assert distribution_gate.main([*args, "--records", str(tmp_path / "r.json"), "--allow-synthetic"]) == 0
+    assert "REMOVED  SPY $1.0000 ($1.0000 income)" in capsys.readouterr().out
+    assert distribution_gate.main(args) == 1  # the shipped file: no issuer record
+    assert f"WITHHELD SPY: {NO_ISSUER}" in capsys.readouterr().out
+    (tmp_path / "a.json").write_text(json.dumps(dict(answer, next_page_token="more")))
+    assert distribution_gate.main(args) == 2

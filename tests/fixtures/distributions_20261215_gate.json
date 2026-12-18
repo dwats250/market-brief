@@ -1,0 +1,137 @@
+{
+ "note": "SYNTHETIC test inputs for the DB-01 issuer-record gate. `partial_answer`: the price provider's corporate-actions answer for ex-date 2026-12-15 as summarised by the MI-INTEGRITY-01-R1 check of 2026-12-15 21:24 UTC (amounts and dates transcribed from that summary; not a recorded response): EWY and EWT carry only capital gains, with no next page. `complete_answer` and `issuer_records` are invented: each income figure is the published total (exchange notice and vendor, $16.081677 and $7.451998) less the provider's capital-gains record. No issuer table was retained, so every record here is marked synthetic and the production loader refuses it.",
+ "partial_answer": {
+  "corporate_actions": {
+   "capital_gains_distributions": [
+    {
+     "id": "cg-ewt",
+     "symbol": "EWT",
+     "ex_date": "2026-12-15",
+     "process_date": "2026-12-18",
+     "payable_date": "2026-12-18",
+     "long_term_rate": 3.462707,
+     "short_term_rate": 2.319082
+    },
+    {
+     "id": "cg-ewy",
+     "symbol": "EWY",
+     "ex_date": "2026-12-15",
+     "process_date": "2026-12-18",
+     "payable_date": "2026-12-18",
+     "short_term_rate": 10.099875
+    }
+   ],
+   "cash_dividends": [
+    {
+     "id": "cd-ewh",
+     "symbol": "EWH",
+     "ex_date": "2026-12-15",
+     "process_date": "2026-12-18",
+     "payable_date": "2026-12-18",
+     "rate": 0.0876
+    },
+    {
+     "id": "cd-ewj",
+     "symbol": "EWJ",
+     "ex_date": "2026-12-15",
+     "process_date": "2026-12-18",
+     "payable_date": "2026-12-18",
+     "rate": 0.348761
+    }
+   ]
+  },
+  "next_page_token": null
+ },
+ "complete_answer": {
+  "corporate_actions": {
+   "capital_gains_distributions": [
+    {
+     "id": "cg-ewt",
+     "symbol": "EWT",
+     "ex_date": "2026-12-15",
+     "process_date": "2026-12-18",
+     "payable_date": "2026-12-18",
+     "long_term_rate": 3.462707,
+     "short_term_rate": 2.319082
+    },
+    {
+     "id": "cg-ewy",
+     "symbol": "EWY",
+     "ex_date": "2026-12-15",
+     "process_date": "2026-12-18",
+     "payable_date": "2026-12-18",
+     "short_term_rate": 10.099875
+    }
+   ],
+   "cash_dividends": [
+    {
+     "id": "cd-ewt",
+     "symbol": "EWT",
+     "ex_date": "2026-12-15",
+     "process_date": "2026-12-18",
+     "payable_date": "2026-12-18",
+     "rate": 1.670209
+    },
+    {
+     "id": "cd-ewy",
+     "symbol": "EWY",
+     "ex_date": "2026-12-15",
+     "process_date": "2026-12-18",
+     "payable_date": "2026-12-18",
+     "rate": 5.981802
+    }
+   ]
+  },
+  "next_page_token": null
+ },
+ "issuer_records": [
+  {
+   "symbol": "EWY",
+   "ex_date": "2026-12-15",
+   "payable_date": "2026-12-18",
+   "currency": "USD",
+   "components": {
+    "income": 5.981802,
+    "return_of_capital": 0,
+    "capital_gain_short": 10.099875,
+    "capital_gain_long": 0
+   },
+   "total": 16.081677,
+   "split": null,
+   "revision": 1,
+   "supersedes": null,
+   "source": {
+    "issuer": "SYNTHETIC test stand-in",
+    "document": "SYNTHETIC: not an issuer document",
+    "retrieved_at": "2026-12-15T12:00:00Z",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "admitted_at": "2026-12-15T12:00:00Z",
+   "synthetic": true
+  },
+  {
+   "symbol": "EWT",
+   "ex_date": "2026-12-15",
+   "payable_date": "2026-12-18",
+   "currency": "USD",
+   "components": {
+    "income": 1.670209,
+    "return_of_capital": 0,
+    "capital_gain_short": 2.319082,
+    "capital_gain_long": 3.462707
+   },
+   "total": 7.451998,
+   "split": null,
+   "revision": 1,
+   "supersedes": null,
+   "source": {
+    "issuer": "SYNTHETIC test stand-in",
+    "document": "SYNTHETIC: not an issuer document",
+    "retrieved_at": "2026-12-15T12:00:00Z",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "admitted_at": "2026-12-15T12:00:00Z",
+   "synthetic": true
+  }
+ ]
+}

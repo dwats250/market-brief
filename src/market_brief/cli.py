@@ -969,10 +969,11 @@ def audit_receipts(args, runner=subprocess.run):
 
 def record_verdict(code, lines):
     """In GitHub Actions, write `verdict=<exit code>` to the step's outputs when the audit reached a verdict, so the
-    workflow's verdict step runs and a later `--once` run can read that this run audited. An error, a run that
-    checked nothing and a run `--once` stopped write nothing. A failed write costs at most a second audit."""
+    workflow's verdict step runs and a later `--once` run can read that this run audited. Only a recognised verdict
+    code and headline (`audit.reached_verdict`) is written: an error (exit 2, `AUDIT ERROR`), a run that checked
+    nothing (`NOT AUDITED`) and a run `--once` stopped write nothing. A failed write costs at most a second audit."""
     output = os.environ.get("GITHUB_OUTPUT")
-    if not output or not receipt_audit.reached_verdict(lines):
+    if not output or not receipt_audit.reached_verdict(code, lines):
         return
     try:
         with open(output, "a", encoding="utf-8") as handle:

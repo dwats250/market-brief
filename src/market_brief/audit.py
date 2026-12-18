@@ -919,14 +919,19 @@ def previous_opportunities(artifacts, lookup, gh_bytes, repository, session_date
 AUDIT_WORKFLOW_PATH = ".github/workflows/receipt-audit.yml"
 PUNCTUAL_TITLE = "Receipt audit {} (punctual)"
 VERDICT_STEP = "Audit verdict reached"
-# `audit` answers that are not a verdict: nothing was checked.
-NOT_A_VERDICT = ("NOT AUDITED /", "AUDIT / nothing to audit")
+# The exit codes `audit` returns with a verdict: a pass and every shortfall. Exit 2 (the audit could not verify) is not.
+VERDICT_CODES = (0, 1, SOURCE_FAILURE, SYNTHESIS_FAILURE, SILENT_FAILURE, ARCHIVE_FAILURE, INCOMPLETE_SESSION)
+# Headlines that are not a verdict: an error, or nothing was checked.
+NOT_A_VERDICT = ("AUDIT ERROR /", "NOT AUDITED /", "AUDIT / nothing to audit")
+# Only runs on the ref the scheduler dispatches (`main`) count; a step of the same name on any other branch does not.
+DISPATCH_BRANCH = "main"
 
 
-def reached_verdict(lines):
-    """Whether an `audit` report is a verdict (pass, shortfall or not a trading session), not a run that checked
-    nothing."""
-    return bool(lines) and isinstance(lines[0], str) and not lines[0].startswith(NOT_A_VERDICT)
+def reached_verdict(code, lines):
+    """Whether an `audit` result is a verdict (pass, shortfall or not a trading session): a recognised verdict exit
+    code with a report whose headline is not an error or a run that checked nothing."""
+    return (type(code) is int and code in VERDICT_CODES and isinstance(lines, list) and bool(lines)
+            and isinstance(lines[0], str) and not lines[0].startswith(NOT_A_VERDICT))
 
 
 def verdict_evidence(listing):
@@ -943,8 +948,8 @@ def verdict_evidence(listing):
 
 
 def earlier_punctual(runs, session_date, own_run_id, jobs_of):
-    """The id of the earliest punctual audit run of `session_date` created before this run (`own_run_id`, GitHub's
-    increasing run id) whose jobs (`jobs_of(run_id)`) show it reached a verdict; else None. A run's status and
+    """The id of the earliest punctual audit run of `session_date` on `main` created before this run (`own_run_id`,
+    GitHub's increasing run id) whose jobs (`jobs_of(run_id)`) show it reached a verdict; else None. A run's status and
     conclusion are never evidence: `failure` is both a genuine shortfall and a setup failure. A jobs answer that
     cannot be read is no evidence."""
     title = PUNCTUAL_TITLE.format(session_date)
@@ -954,7 +959,8 @@ def earlier_punctual(runs, session_date, own_run_id, jobs_of):
         own = None
     candidates = []
     for run in runs if isinstance(runs, list) else []:
-        if not isinstance(run, dict) or run.get("display_title") != title or run.get("path") != AUDIT_WORKFLOW_PATH:
+        if (not isinstance(run, dict) or run.get("display_title") != title or run.get("path") != AUDIT_WORKFLOW_PATH
+                or run.get("head_branch") != DISPATCH_BRANCH):
             continue
         run_id = run.get("id")
         if type(run_id) is int and (own is None or run_id < own):

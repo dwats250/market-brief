@@ -21,18 +21,20 @@ it to `main`.
   - a punctual run without a date is an error (exit 2);
   - the audit step gets `id: audit`, and a new step, `Audit verdict reached`, runs after it only when
     `!cancelled() && steps.audit.outputs.verdict != ''`.
-- `receipt-audit` writes `verdict=<exit code>` to `$GITHUB_OUTPUT` only when the audit reached a verdict: a pass
-  (0), a missed wake (1) or any other shortfall (3 to 7), or "not a trading session". It writes nothing on an audit
-  error (exit 2), on `NOT AUDITED /` or `AUDIT / nothing to audit` (nothing was checked), or when `--once` stopped it.
+- `receipt-audit` writes `verdict=<exit code>` to `$GITHUB_OUTPUT` only for a recognised verdict: exit code 0, 1 or 3
+  to 7 with a headline that is not `AUDIT ERROR /`, `NOT AUDITED /` or `AUDIT / nothing to audit`. That covers a
+  pass, a missed wake, any other shortfall and "not a trading session". It writes nothing on an audit error (exit 2),
+  when nothing was checked, or when `--once` stopped it.
 - `receipt-audit --once` (`audit.already_audited`, `audit.earlier_punctual`): before auditing, it lists this
   workflow's dispatched runs created from the session date onwards and keeps the earlier punctual runs of the same
-  session (same `display_title`, same `path`, lower `id`). For each, oldest first, it reads
+  session (same `display_title`, same `path`, `head_branch` `main`, lower `id`). For each, oldest first, it reads
   `GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs`.
 
 ### What suppresses a run, exactly
 
-Only this: a job of an earlier punctual run of the same session has a step whose `name` is `Audit verdict reached`,
-`status` is `completed` and `conclusion` is `success`. Then the run prints
+Only this: a job of an earlier punctual run of the same session on `main` (the ref the scheduler dispatches) has a
+step whose `name` is `Audit verdict reached`, `status` is `completed` and `conclusion` is `success`. A run on any other
+branch never suppresses, whatever its steps say. Then the run prints
 `AUDIT ONCE / <date> / already audited by punctual run <id>` and exits 0 without auditing.
 
 A run's own `status` and `conclusion` are never used: `failure` is both a genuine shortfall and an install failure.
@@ -52,8 +54,16 @@ Reader delivery is untouched. It stays with its existing owner.
 - **Old GitHub cron:** it stays, as an independent backstop, so an audit still happens if the Cloudflare clock is
   dead. It runs at 02:30 UTC, after the 23:30 dispatch, and GitHub never starts a schedule early. It derives the
   session the way it always did (`audit_target`), does nothing if a punctual run of that session reached a
-  verdict, and otherwise audits, late as before. A backstop delayed by up to a day still targets the same session
-  (tested).
+  verdict, and otherwise audits, late as before.
+- **Limit of the backstop:** `audit_target` picks the most recent session whose close plus the 60-minute grace has
+  passed. A backstop delayed past the next session's close plus grace therefore audits that newer session, and the
+  earlier one is never audited if its punctual run did not reach a verdict. Measured from the 02:30 UTC slot, that
+  happens from 19h31m late when the next session is a regular winter close, 18h31m for a regular summer close and
+  16h31m for an early close (December 23 into December 24, 2026; checked against `audit_target`). GitHub started the
+  old schedule up to 17h24m late, so this is reachable. A Friday session's backstop (Saturday 02:30) has
+  until Monday's close. Nothing detects the skipped session automatically: when a punctual run did not reach a
+  verdict and the backstop started that late, dispatch `receipt-audit.yml` manually with `date` set to the skipped
+  session.
 - **Holidays:** the cron fires Monday to Friday. On a holiday the audit answers "not a trading session" with exit 0.
 - **Manual dispatches:** always audit. They are named `(manual)` and never count as a punctual audit.
 

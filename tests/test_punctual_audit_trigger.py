@@ -76,9 +76,10 @@ def test_the_workflow_names_a_punctual_run_for_its_date_and_audits_once():
 
 # --- one audit per session ---------------------------------------------------------------------------------------
 
-def run(run_id, date=MON, status="completed", conclusion="failure", title=None, path=audit.AUDIT_WORKFLOW_PATH):
+def run(run_id, date=MON, status="completed", conclusion="failure", title=None, path=audit.AUDIT_WORKFLOW_PATH,
+        branch="main"):
     return dict(id=run_id, display_title=title or audit.PUNCTUAL_TITLE.format(date), path=path, status=status,
-                conclusion=conclusion)
+                conclusion=conclusion, head_branch=branch)
 
 
 def step(name, conclusion, status="completed"):
@@ -148,12 +149,45 @@ def test_a_completed_audit_with_a_genuine_shortfall_suppresses_and_differs_from_
     ([run(800, date="2026-11-20")], 900, {800: PASSED}, None),      # another session
     ([run(800, title="Receipt audit 2026-11-23 (manual)")], 900, {800: PASSED}, None),  # manual never stops punctual
     ([run(800, path=".github/workflows/schedule.yml")], 900, {800: PASSED}, None),
+    ([run(800, branch="feature")], 900, {800: PASSED}, None),       # only the ref the scheduler dispatches counts
+    ([run(800, branch=None)], 900, {800: PASSED}, None),
+    ([run(800, branch="feature"), run(850)], 900, {800: PASSED, 850: SHORTFALL}, 850),
     ([run(800)], None, {800: PASSED}, 800),
     (["junk", dict(id="800", display_title=audit.PUNCTUAL_TITLE.format(MON), path=audit.AUDIT_WORKFLOW_PATH)],
      900, {800: PASSED}, None),
 ])
 def test_an_earlier_punctual_audit_of_the_session_is_found(runs, own, table, expected):
     assert audit.earlier_punctual(runs, MON, own, answers(table)) == expected
+
+
+def test_a_verdict_step_on_another_branch_never_suppresses_and_is_never_read():
+    read = []
+
+    def jobs_of(run_id):
+        read.append(run_id)
+        return PASSED
+    assert audit.earlier_punctual([run(1, branch="mi-foundation-02/test")], MON, 2, jobs_of) is None
+    assert read == []
+
+
+@pytest.mark.parametrize(("code", "lines", "recorded"), [
+    (7, ["INCOMPLETE SESSION / 2026-11-23 / below complete"], "verdict=7\n"),
+    (1, ["MISSED / 2026-11-23 / 1 of 9 checkpoints left no receipt"], "verdict=1\n"),
+    (2, ["AUDIT / 2026-11-23 / all 9 checkpoints left a receipt"], None),        # exit 2 is never a verdict
+    (0, ["AUDIT ERROR / receipts could not be verified (ValueError)"], None),
+    (1, ["AUDIT ERROR / receipts could not be verified (ValueError)"], None),
+    (0, ["NOT AUDITED / 2026-11-23 / not auditable before 22:00"], None),
+    (0, ["AUDIT / nothing to audit: before the first close"], None),
+    (8, ["AUDIT / 2026-11-23 / all 9 checkpoints left a receipt"], None),        # an unknown code
+    ("7", ["INCOMPLETE SESSION / 2026-11-23 / below complete"], None),
+    (True, ["AUDIT / 2026-11-23 / all 9 checkpoints left a receipt"], None),
+    (0, [], None),
+])
+def test_record_verdict_writes_only_a_recognised_verdict(monkeypatch, tmp_path, code, lines, recorded):
+    out = tmp_path / "out"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    cli.record_verdict(code, lines)
+    assert (out.read_text() if out.exists() else None) == recorded
 
 
 def test_the_workflow_marks_a_verdict_only_after_the_audit_command_reports_one():

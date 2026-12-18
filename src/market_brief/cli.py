@@ -941,6 +941,20 @@ def audit_receipts(args, runner=subprocess.run):
         raise ValueError("repository not configured")
     try:
         session = None if args.date is None else date.fromisoformat(args.date).isoformat()
+        if getattr(args, "once", False):
+            # The punctual trigger and the GitHub schedule backstop: one audit per session.
+            target = session or receipt_audit.audit_target(receipt_audit.utc_now())[0]
+            if target is not None:
+                try:
+                    earlier = receipt_audit.already_audited(lambda request: _gh_json(request, runner), repository,
+                                                            target, os.environ.get("GITHUB_RUN_ID"))
+                except (ValueError, OSError, subprocess.TimeoutExpired):
+                    earlier = None
+                    print(f"AUDIT ONCE / {target} / earlier audit runs could not be read; auditing")
+                if earlier is not None:
+                    print(f"AUDIT ONCE / {target} / already audited by punctual run {earlier}; this run does not "
+                          "audit it again (one audit per session)")
+                    return 0
         code, lines = receipt_audit.audit(receipt_audit.utc_now(), lambda request: _gh_json(request, runner),
                                           repository, session, args.branch,
                                           gh_bytes=lambda request: _gh_bytes(request, runner))
@@ -1130,6 +1144,8 @@ def main(argv=None):
     parser.add_argument("--repository", help="continuity-restore: owner/repo (default GITHUB_REPOSITORY)")
     parser.add_argument("--branch", default="main", help="continuity-restore: expected artifact branch")
     parser.add_argument("--date", help="receipt-audit: the session to audit (default: the session that just closed)")
+    parser.add_argument("--once", action="store_true",
+                        help="receipt-audit: do nothing when a punctual audit of the same session already ran")
     args = parser.parse_args(argv)
     try:
         if args.command == "alpaca-probe":

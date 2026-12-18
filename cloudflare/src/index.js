@@ -1,4 +1,9 @@
 const WORKFLOW = "schedule.yml";
+// The punctual receipt audit (docs/receipt-audit-punctual-trigger.md): this cron dispatches receipt-audit.yml for the
+// exchange date instead of a wake. 23:30 UTC is 18:30 or 19:30 the same day in New York, so the scheduled time's UTC
+// date is the session's date. The workflow and the Python calendar decide holidays and one audit per session.
+const AUDIT_CRON = "30 23 * * MON-FRI";
+const AUDIT_WORKFLOW = "receipt-audit.yml";
 const SCHEDULE_PATH = ".github/workflows/schedule.yml";
 // The workflows that share the market-brief-pages concurrency group.
 const LANE = new Set([SCHEDULE_PATH, ".github/workflows/pages.yml"]);
@@ -35,6 +40,10 @@ export default {
     }
 
     const github = connect(repository, token);
+    if (controller.cron === AUDIT_CRON) {
+      await dispatchAudit(github, controller.scheduledTime);
+      return;
+    }
     let note = "";
     try {
       note = await recover(github, repository, controller.scheduledTime);
@@ -72,6 +81,22 @@ async function dispatch(github, note) {
     }));
     throw new Error(`GitHub workflow dispatch failed with HTTP ${response.status}`);
   }
+}
+
+// One receipt-audit dispatch naming the exchange date; no liveness sweep (the audit is not in the pages lane).
+async function dispatchAudit(github, scheduledTime) {
+  if (!Number.isFinite(scheduledTime)) throw new Error("the audit tick has no scheduled time");
+  const date = new Date(scheduledTime).toISOString().slice(0, 10);
+  const response = await github.send("POST", `actions/workflows/${AUDIT_WORKFLOW}/dispatches`, {
+    ref: "main",
+    inputs: { date, trigger: "punctual" },
+  });
+  if (!response.ok) {
+    const body = (await response.text()).slice(0, 1000);
+    console.error(JSON.stringify({ error: "github_audit_dispatch_rejected", date, status: response.status, body }));
+    throw new Error(`GitHub audit dispatch failed with HTTP ${response.status}`);
+  }
+  record({ audit: "dispatched", date, scheduled: new Date(scheduledTime).toISOString() });
 }
 
 // Inspect the lane, qualify the run holding it, normal-cancel, verify; returns the note for the next run's log.

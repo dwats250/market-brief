@@ -1,20 +1,32 @@
 name: Receipt audit
 # Independent missed-wake detection. Every checkpoint run writes a receipt artifact; a wake that never started writes
-# none and fails nothing, so no failure email is sent. This job runs on GitHub's own schedule (not Cloudflare's)
-# after the session's close and fails when a checkpoint the NYSE calendar expected left no receipt, so GitHub's
-# existing failure email reports it. It also fails (exit code 3) when a required data source stays down across the
-# session's latest checkpoints, which a green run would otherwise hide. Read-only: no collection, model call,
-# publication, replay or recovery.
+# none and fails nothing, so no failure email is sent. This job fails when a checkpoint the NYSE calendar expected left
+# no receipt, so GitHub's existing failure email reports it. It also fails (exit code 3) when a required data source
+# stays down across the session's latest checkpoints, which a green run would otherwise hide. Read-only: no
+# collection, model call, publication, replay or recovery.
+#
+# Two triggers, one audit per session (docs/receipt-audit-punctual-trigger.md). The punctual one is a dispatch at
+# 23:30 UTC naming the exchange date (`trigger: punctual`). GitHub's own schedule stays as an independent backstop
+# hours later: it audits only a session no punctual run has audited, so a dead punctual clock still gets an audit.
+run-name: >-
+  ${{ inputs.trigger == 'punctual' && format('Receipt audit {0} (punctual)', inputs.date)
+  || inputs.date && format('Receipt audit {0} (manual)', inputs.date)
+  || github.event_name == 'schedule' && 'Receipt audit (GitHub schedule backstop)' || 'Receipt audit' }}
 
 on:
   schedule:
-    # 23:30 UTC is 18:30 ET in winter and 19:30 ET in summer: hours after a regular close (16:01 ET checkpoint) and
-    # after an early close (13:01 ET). Holidays and weekends audit nothing and pass.
-    - cron: "30 23 * * MON-FRI"
+    # Backstop. 02:30 UTC is 21:30 ET in winter and 22:30 ET in summer, after the punctual 23:30 UTC dispatch, which
+    # GitHub never runs before (its schedule only starts late). TUE-SAT audits Monday's to Friday's sessions.
+    - cron: "30 2 * * TUE-SAT"
   workflow_dispatch:
     inputs:
       date:
         description: Session to audit (YYYY-MM-DD); empty audits the session that just closed
+        required: false
+        default: ""
+        type: string
+      trigger:
+        description: Leave empty for a manual audit (the scheduler sets "punctual")
         required: false
         default: ""
         type: string
@@ -44,9 +56,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           AUDIT_DATE: ${{ inputs.date }}
+          AUDIT_TRIGGER: ${{ inputs.trigger }}
         run: |
+          once=""
+          if [ "$AUDIT_TRIGGER" = "punctual" ] || [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            once="--once"
+          fi
+          if [ "$AUDIT_TRIGGER" = "punctual" ] && [ -z "$AUDIT_DATE" ]; then
+            echo "AUDIT ERROR / a punctual audit must name its exchange date"
+            exit 2
+          fi
           if [ -n "$AUDIT_DATE" ]; then
-            python -m market_brief receipt-audit --date "$AUDIT_DATE"
+            python -m market_brief receipt-audit --date "$AUDIT_DATE" $once
           else
-            python -m market_brief receipt-audit
+            python -m market_brief receipt-audit $once
           fi

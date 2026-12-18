@@ -908,5 +908,49 @@ def previous_opportunities(artifacts, lookup, gh_bytes, repository, session_date
     return result
 
 
+# The punctual trigger (docs/receipt-audit-punctual-trigger.md): the Cloudflare scheduler dispatches this workflow at
+# 23:30 UTC with the exchange date and `trigger: punctual`, and the run is named for that date. The GitHub schedule
+# stays as a later backstop. Both run with `--once`: a run that finds an earlier punctual run of the same session that
+# ran or is running does not audit it again, so a double-fired tick or the backstop never gives a session a second
+# audit.
+AUDIT_WORKFLOW_PATH = ".github/workflows/receipt-audit.yml"
+PUNCTUAL_TITLE = "Receipt audit {} (punctual)"
+# Runs that did not audit: cancelled before or during the audit, or never started a job.
+NOT_AUDITED_CONCLUSIONS = ("cancelled", "skipped")
+
+
+def earlier_punctual(runs, session_date, own_run_id):
+    """The id of the earliest punctual audit run of `session_date` created before this run (`own_run_id`, GitHub's
+    increasing run id) that completed without being cancelled or skipped, or is still queued or running; else None.
+    Anything malformed is not such a run."""
+    title = PUNCTUAL_TITLE.format(session_date)
+    try:
+        own = int(own_run_id)
+    except (TypeError, ValueError):
+        own = None
+    found = []
+    for run in runs if isinstance(runs, list) else []:
+        if not isinstance(run, dict) or run.get("display_title") != title or run.get("path") != AUDIT_WORKFLOW_PATH:
+            continue
+        run_id = run.get("id")
+        if type(run_id) is not int or (own is not None and run_id >= own):
+            continue
+        if run.get("status") == "completed" and run.get("conclusion") in NOT_AUDITED_CONCLUSIONS:
+            continue
+        found.append(run_id)
+    return min(found) if found else None
+
+
+def already_audited(gh_json, repository, session_date, own_run_id):
+    """`earlier_punctual` over this repository's dispatched receipt-audit runs created on or after the session date.
+    Raises ValueError when the listing cannot be read: the caller then audits (a second read-only audit is harmless;
+    a session left unaudited is not)."""
+    listing = gh_json([f"repos/{repository}/actions/workflows/receipt-audit.yml/runs?event=workflow_dispatch"
+                       f"&per_page=100&created=%3E%3D{session_date}"])
+    if not isinstance(listing, dict) or not isinstance(listing.get("workflow_runs"), list):
+        raise ValueError("audit run listing malformed")
+    return earlier_punctual(listing["workflow_runs"], session_date, own_run_id)
+
+
 def utc_now():
     return datetime.now(timezone.utc)

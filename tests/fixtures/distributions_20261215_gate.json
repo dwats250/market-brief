@@ -103,6 +103,7 @@
    "source": {
     "issuer": "SYNTHETIC test stand-in",
     "document": "SYNTHETIC: not an issuer document",
+    "kind": "issuer_per_share",
     "retrieved_at": "2026-12-15T12:00:00Z",
     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
    },
@@ -127,6 +128,7 @@
    "source": {
     "issuer": "SYNTHETIC test stand-in",
     "document": "SYNTHETIC: not an issuer document",
+    "kind": "issuer_per_share",
     "retrieved_at": "2026-12-15T12:00:00Z",
     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
    },

@@ -50,15 +50,23 @@ file; a run's `metadata.experiments` lists the flags that were on (only when the
 them. Rollback for every row: set the flag back to `false`; the next run reads it. Flag-off output is pinned byte-identical
 to the base by each flag's own tests. For the two distribution switches that claim is narrower:
 `tools/eval/distribution_off_identity.py` shows that with both off the legacy page, its Markdown, the Amon Hen page, the
-glance view, the archived glance block and a stubbed collection drive are byte-identical to `origin/main` (`f759cb6`).
-It does not cover receipts or the receipt audit, which change in this tree with no switch (DB-02, below), so turning
-both distribution switches off does not restore `origin/main` behaviour as a whole.
+glance view, the archived glance block and two stubbed collection drives (in session, and after the close with a
+recovered close trade) are byte-identical to `origin/main` (`f759cb6`): re-run for MI-FOUNDATION-02-R1 over the 36
+retained runs of Dec 14–17 (36 rendered, 0 refused, 75 lines, `cmp` identical).
+**Not identical, and not switched: evidence timestamps.** Since R1 a new run stamps each provider response when it
+arrives (Astra "Clocks"): the daily history and daily source by the bars response, a recovered close trade by its own
+lookup, the intraday source by the last input it needed. So `retrieved_at` values in evidence (and any page text that
+prints a source's check time) differ on new runs with both switches off; the proof removes `retrieved_at` before
+comparing.
+Retained artifacts are not rewritten: their unknown or bounded times stay as they are.
+It does not cover receipts or the receipt audit either, which change in this tree with no switch (DB-02, below), so
+turning both distribution switches off does not restore `origin/main` behaviour as a whole.
 
 | Flag (section) | What it changes when on | Decision / prerequisite | Verified by |
 |---|---|---|---|
 | `observation_contract` (`flags`) | Adds `contract_unit` and `baseline_date` to each observation row (`annotate`, additive). `docs/observation-contract.md` | O4: three units (`bp_per_day`, `percent_level`, `thousand_jobs`) are outside the contract, 189 rows across 232 archives answer `E_UNIT` until the foundation adds them; O3 keep the vectors split | `tests/test_mi_conv_03_wp3_*`. Flag-off identity recorded in MI-CONVERGENCE-03; **not re-run by WP1** |
-| `distribution_adjusted_proxies` (`flags`) | Compares the Global Equity Proxies line with the previous close less a cash distribution going ex this session (MI-INTEGRITY-01-R1, backlog DB-01), only where the price provider's record and an admitted issuer record (`config/issuer_distributions.json`) agree on the ex-date, the payment date, every component the provider states and the total, each within $0.0005 a share, with no split that day (where the provider files one amount for parts the issuer splits, such as income and return of capital, they are compared at that level and the basis says so) (`distribution_gate`, MI-FOUNDATION-02). Otherwise the change stays the price change, is not ranked, and says why; the heading names those funds. Off, the line is labelled a price change, not adjusted for distributions | One more request per run to the existing price provider (`/v1/corporate-actions`), shared with the row below: owner authority, a separate release, and issuer records admitted from the issuers' own per-share tables (none is retained: the file ships empty, so with the switch on every distribution would still stay in the price change). On Dec 15, 2026 the provider held only the capital-gains part of EWY and EWT in an answer with no further page | `tests/test_distribution_gate.py`, `tests/test_distribution_basis.py`; offline check of a saved answer: `python -m market_brief.distribution_gate`. **Not verified:** a live answer, a real issuer record |
-| `distribution_adjusted_prints` (`analysis`) | The same gate for the intraday prints the analyst reads. An adjusted row's `baseline` names the amount and its parts, so it is a different measurement from a price-only row and the two are never compared; the analyst, the ledger and the equity table each state it. A distribution the gate withholds leaves the row price-only, its reason and the equity table say so, and the price source is DEGRADED. Daily, twenty-session and 50DMA rows stay price-only | As above, and acceptance that the analyst's inputs change on ex-dates, and the same table notes in Amon Hen, which renders these rows with its own copy. A failed lookup or an undated record marks the price source DEGRADED | As above |
+| `distribution_adjusted_proxies` (`flags`) | Compares the Global Equity Proxies line with the previous close less a cash distribution going ex this session (MI-INTEGRITY-01-R1, backlog DB-01), only where the price provider's record and an admitted issuer record (`config/issuer_distributions.json`) agree on the ex-date, the payment date, every component the provider states and the total, each within $0.0005 a share, with no split that day (where the provider files one amount for parts the issuer splits, such as income and return of capital, they are compared at that level and the basis says so) (`distribution_gate`, MI-FOUNDATION-02). R1: an amount on a component the issuer states as zero, capital gains filed both split and unsplit, a record id listed two ways, a payment or processing date that differs (matched separately), or an issuer record that fails admission (below) also withholds. Otherwise the change stays the price change, is not ranked, and says why; the heading names those funds. The record keeps the gate's versioned decision records (`distribution_checks`, `mb-distribution-check/1`) and is marked `issuer-checked`; a record from the provider-only code (`checked`) is shown as the provider listed it, never as issuer-confirmed. With the switch on and the lookup failed, the fine print dates the fall to the ex-date. Off, the line is labelled a price change, not adjusted for distributions | One more request per run to the existing price provider (`/v1/corporate-actions`), shared with the row below: owner authority, a separate release, and issuer records admitted from the issuers' own per-share tables (none is retained: the file ships empty, so with the switch on every distribution would still stay in the price change). On Dec 15, 2026 the provider held only the capital-gains part of EWY and EWT in an answer with no further page | `tests/test_distribution_gate.py`, `tests/test_distribution_basis.py`; offline check of a saved answer and a candidate record file: `python -m market_brief.distribution_gate` (below). **Not verified:** a live answer, a real issuer record |
+| `distribution_adjusted_prints` (`analysis`) | The same gate for the intraday prints the analyst reads. An adjusted row carries the adjustment as structure, `distribution` {removed, components, verified, record} and `adjustment: split_dividend` (set from that structure only), and its `baseline` prose is generated from it, so it is a different measurement from a price-only row and the two are never compared; evidence admission refuses prose, a label or structure that disagree, and the equity table reads the structure (mapping: `docs/observation-contract.md`). An adjusted row's `retrieved_at` is no earlier than the distributions answer. A distribution the gate withholds leaves the row price-only, its reason and the equity table say so, and the price source is DEGRADED. Daily, twenty-session and 50DMA rows stay price-only | As above, and acceptance that the analyst's inputs change on ex-dates, and the same table notes in Amon Hen, which renders these rows with its own copy. A failed lookup or an undated record marks the price source DEGRADED | As above |
 | `participation_digest` (`flags`) | Attaches the Lab's participation digest, or "not measured", as page-only rows (`participation.attach`) | O6: (a) nothing transports the digest to `data/participation/digest.json`, (b) the digest `as_of` is the oldest of its parts (B-1: fix before turning on), (c) only OPEN_30M can admit a Lab digest under the 20-minute and not-after gates; D5 one Lab producer; also B-2, B-4. Needs the Lab side (see section 4) | `tests/test_mi_conv_03_wp3_participation.py`, `..._pipeline.py`. Recommendation recorded: hold off until (a) and (b) are decided |
 | `context_projection` (`analysis`) | The synthesis request's user message uses the exact tabular layout (type-strict, order-strict, falls back to canonical on any mismatch); the saved `analyst_context.json`, its hash and the validator are unchanged; re-admission rebuilds from the layout recorded with the attempt (`docs/analytical-depth.md`) | O8: no paid evaluation has been run, so the layout's effect on analyst quality is unmeasured. The harness worst case for all 54 calls ($13.41) exceeds the $10 cap; a run needs `--max-calls 40`. Recommendation: keep off until evaluated | `tests/test_mi_conv_03_wp4_*`, `tests/test_mi_conv_05_wp3a_projection.py`; lossless 54/54 retained requests; flag-off identity: `tools/eval/wire_identity.py` over 53 retained archives (whole payload, attempt and model records) and the narrower `tools/eval/flag_off_identity.py` over 54 requests |
 | `usage_record` (`analysis`) | Each synthesis attempt that got a response gains a `usage_record` in the attempt/model record | No owner decision id in the packets WP1 was given. **Not verified:** whether one is required | `tests/test_mi_conv_03_wp4_*`; `docs/analytical-depth.md` |
@@ -77,6 +85,21 @@ both distribution switches off does not restore `origin/main` behaviour as a who
 
 The page-side flags change what a reader sees: after turning one on, inspect one rendered page of each affected kind.
 
+### Issuer records: admission, and checking a candidate before it (MI-FOUNDATION-02-R1)
+
+`config/issuer_distributions.json` is schema `mb-issuer-distributions/2` and ships **empty**; nothing is admitted by this
+work. A record is admitted only with (owner decision 3, Astra `d3bbfe7`): currency, an explicit `split` (omitted is not
+`null`), income, return of capital, short- and long-term gains (zeros stated), total, payable date, the ex-date and
+figures from the issuer's own per-share record (`source.kind: issuer_per_share`), the `sha256` of the original bytes
+(retained privately, never committed), `retrieved_at` ≤ `admitted_at` ≤ the run, and a revision chain (n+1 supersedes
+n, admitted later; a correction is a new revision, never an edit; a run uses what was admitted by its own time).
+
+To check privately retained records for SPY (ex Dec 18) or the eleven sector funds (ex Dec 21) before admitting any:
+`python -m market_brief.distribution_gate ANSWER.json --day 2026-12-21 --records CANDIDATE.json --as-of <run time>
+--original <retained document> [--original ...]` (offline; `ANSWER.json` a saved provider answer). Exit 0: every record
+admissible, its hash among the originals, every distribution removed; 1 withheld; 2 answer refused; 3 a record not
+admissible or no original matches its hash. Whether the document supports the figures stays a human check.
+
 ## 4. Lab switch (not in this repository)
 
 | Switch | Kind | Off now | What turns it on | Must be true first | What verifies it | Rollback |
@@ -93,17 +116,18 @@ These need no activation and have no flag; the sheet lists them so the owner doe
 | `archive_write` receipt record (WP1) | `receipts.archive_write` | Present in a receipt only when a v2 write failed; plus an `ALARM / archive-write /` log line and a report-only `ARCHIVE WRITE /` audit line. Receipt schema stays `market-brief.receipt.v2` | Revert the WP1 commit; older readers ignore the key |
 | Audit exit code 6 | `audit.py` | Reachable only when a receipt carries an `archive_push` record, so only after `MB_ARCHIVE_PUSH` is on. The five older verdicts keep their codes | Delete `MB_ARCHIVE_PUSH` |
 | Receipt `benchmarks` record (MI-FOUNDATION-02 DB-02) | `receipts.benchmark_prints`, `receipts.build_receipt` | **Unswitched.** Every receipt from a run that wrote a folder gains a versioned `benchmarks` object (SPY and QQQ current or not, from the run's own evidence), or `{"version": 1, "error": "evidence unreadable"}`. The receipt's bytes and key order change; the schema name stays `market-brief.receipt.v2`. Neither distribution switch affects it | Revert the DB-02 commit; older readers ignore the key |
+| Provider response stamps (MI-FOUNDATION-02-R1, Astra "Clocks") | `collect.alpaca_collect`, `_regular_session_trades`, `alpaca_probe` | **Unswitched.** Each response is stamped when it arrives: daily history and the daily source by the bars response, a recovered close trade by its own lookup, the intraday source by the last input it needed. Only `retrieved_at` values on new runs change; retained artifacts keep their times. No figure, status or page text changes (identity proof above) | Revert the R1 clocks commit |
 | Session-completeness verdict and audit exit code 7 (DB-02) | `audit.py` | **Unswitched.** Every audit with readable receipts adds a `SESSION /` line and benchmark and delivery details on each checkpoint line, and, for any shortfall (a page not published by a successful run, an analysis not accepted, a run not retained, a regular-hours page without a current SPY or QQQ print or with an unreadable or partial benchmark record, a recorded delivery failure), an `INCOMPLETE SESSION /` headline and exit 7 where `origin/main` exited 0. A receipt with no benchmark record is named not checked and its checkpoint is not counted complete. Neither distribution switch affects it | Revert the DB-02 commit |
 
 ## Recorded residuals (MI-FOUNDATION-02 review, not fixed)
 
 Recorded from the independent review of the integration candidate; no code change was made for them.
 
-- **B5, issuer-record admission is structural only.** `distribution_gate.record_problem` checks that a record states
-  its fields; it does not check the `sha256` against the document's bytes or that the document supports the stated
-  components, it accepts a `retrieved_at` later than `admitted_at`, it accepts a revision whose predecessor is not in
-  the file, and it treats an omitted `split` as `split: null`. This is acceptable only because admitting a record is a
-  human trust boundary: whoever adds a record to `config/issuer_distributions.json` vouches for it. The file ships
+- **B5, issuer-record admission: narrowed in R1.** Admission now refuses a `retrieved_at` later than `admitted_at`, a
+  revision whose predecessor is not on file or was admitted later, an omitted `split`, and a record not stated as taken
+  from the issuer's per-share record. Still not checked at run time: the `sha256` against the document's bytes (the
+  bytes are private and not in the run; the offline command checks it with `--original`) and that the document
+  supports the stated components (a human check). Admitting a record remains a human trust boundary. The file ships
   empty.
 - **B6, exit 0 without verified completeness.** When `audit.audit` is called without `gh_bytes` (a library path; the
   CLI supplies it) the session is `UNVERIFIED` and exits 0, and an explicit trading-session date audited before its
@@ -112,14 +136,17 @@ Recorded from the independent review of the integration candidate; no code chang
 - **B7, a benchmark counts as current on any usable status.** `receipts.benchmark_prints` records `current: true` for
   any status in `USABLE` (including `BACKGROUND`), without checking the observation time or that it belongs to this
   session; the audit trusts that boolean. Not shown to occur with the normal collector.
-- **B8, replayed records get the new wording without the new gate.** A glance or observation record marked
-  `distributions: "checked"` by the older provider-only code (`17e32f1` and before), if replayed, is shown with the new
-  issuer-confirmation language (`glance.view`, `render` table notes, `run_archive` measure, `brief.html.j2`) although it
-  never passed `distribution_gate`. Fresh runs do not reach this.
-- **Not changed: the switches-off glance note.** With `distribution_adjusted_proxies` off, the glance's fine print
-  (present on `origin/main`) says "On the day a fund pays a distribution its price falls by about that amount". The
-  price falls on the ex-date, not the payment date. Correcting it changes switches-off page output, so it is left for a
-  production change of its own.
+- **B8, fixed in R1.** The gate's records are marked `distributions: "issuer-checked"`; a record marked `"checked"`
+  by the provider-only code (`17e32f1` and before), and an evidence row whose baseline says "less a ..." without the
+  structure, are shown as "as the price provider listed it, not checked against the issuer" (`glance.view`, `render`
+  table notes, `run_archive.LEGACY_MEASURE`, `brief.html.j2`).
+- **Not changed with the switch off: the glance note.** `templates/brief.html.j2`, the Global equity proxies
+  `<p class="fine">`, last branch of `{% if glance.adjusted %}…{% elif glance.legacy %}…{% elif glance.ex_wording %}…
+  {% else %}`: with `distribution_adjusted_proxies` off it still says, as on `origin/main`, "On the day a fund pays a
+  distribution its price falls by about that amount, and the change shown includes that fall". The price falls on the
+  ex-date. With the switch on and not adjusted (`ex_wording`), R1 already prints the proposed text: "On the day a fund
+  goes ex-distribution its price falls by about the amount distributed, and the change shown includes that fall".
+  Making it the switches-off text is a production page change of its own (one `{% else %}` branch).
 
 ## What is not in this sheet
 

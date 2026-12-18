@@ -9,6 +9,7 @@ arrives, so a stamp taken before a request is visibly earlier than its response.
 from datetime import datetime, timedelta, timezone
 
 import market_brief.collect as collect
+from market_brief import distribution_gate
 
 CLOSE = datetime(2026, 12, 17, 21, 0, tzinfo=timezone.utc)
 START = CLOSE + timedelta(seconds=65)
@@ -71,3 +72,21 @@ def test_a_recovered_trade_is_stamped_by_its_own_lookup_and_the_source_by_its_la
     for row in rows.values():  # never stamped before the trade it carries
         assert collect.timestamp(row["observed_at"]) <= collect.timestamp(row["retrieved_at"])
 
+
+def test_an_adjusted_print_is_stamped_no_earlier_than_the_distribution_answer(monkeypatch):
+    answer = {"corporate_actions": {"cash_dividends": [dict(id="cd-spy", symbol="SPY", ex_date="2026-12-17",
+                                                            process_date="2027-01-29", payable_date="2027-01-29",
+                                                            rate=1.0)]}, "next_page_token": None}
+    record = dict(symbol="SPY", ex_date="2026-12-17", payable_date="2027-01-29", currency="USD", total=1.0,
+                  components=dict(income=1.0, return_of_capital=0, capital_gain_short=0, capital_gain_long=0),
+                  split=None, revision=1, supersedes=None, admitted_at="2026-12-17T12:00:00Z", synthetic=True,
+                  source=dict(issuer="SYNTHETIC", document="SYNTHETIC", kind="issuer_per_share",
+                              retrieved_at="2026-12-17T12:00:00Z", sha256="0" * 64))
+    monkeypatch.setattr(distribution_gate, "load_records", lambda *a, **k: [dict(record)])
+    monkeypatch.setattr(collect.experiments, "analysis_enabled", lambda name: name == "distribution_adjusted_prints")
+    result, received = drive(monkeypatch, answer)
+    rows = {o["topic"]: o for o in result["observations"]}
+    actions = received["/v1/corporate-actions"].isoformat()
+    assert rows["SPY"]["adjustment"] == "split_dividend" and rows["SPY"]["retrieved_at"] == actions
+    assert rows["QQQ"]["retrieved_at"] == received["/v2/stocks/QQQ/trades"].isoformat()  # price only: its own lookup
+    assert result["sources"][1]["retrieved_at"] == actions

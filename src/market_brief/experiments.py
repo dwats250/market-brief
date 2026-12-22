@@ -70,7 +70,10 @@ ANALYSIS_FLAGS = ("context_projection", "usage_record", "session_basis_labels", 
                   "horizon_row_names",
                   # MI-CHRISTMAS-02: when no analysis of this session was accepted before the opening one, the opening
                   # one is given the previous close's watches and relationships, as the premarket was.
-                  "carry_past_premarket")
+                  "carry_past_premarket",
+                  # MI-CHRISTMAS-03: when the previous session's close was never recorded, its last accepted edition
+                  # hands its watches and relationships to the next session instead of nothing.
+                  "carry_past_close")
 
 
 def analysis_enabled(name, path=None):

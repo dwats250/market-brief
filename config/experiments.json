@@ -29,7 +29,8 @@
     "distribution_context": true,
     "raised_input_limit": true,
     "horizon_row_names": false,
-    "carry_past_premarket": false
+    "carry_past_premarket": false,
+    "carry_past_close": false
   },
   "session_timeline": {},
   "distribution_note": {

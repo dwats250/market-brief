@@ -338,6 +338,32 @@ def test_context_is_identical_off_and_only_gains_one_key_on(edition, table, swit
     assert canonical(context.analyst_context(pack, profile)) == canonical(off)  # an ordinary day: the same request
 
 
+def test_a_fund_supplied_only_by_the_earlier_sessions_saved_prints_is_disclosed(edition, table, switches):
+    # The daily source failed: Monday's watch on GDX is still judged on the saved closing print, so its date is told.
+    pack, profile = json.loads(json.dumps(edition["packet"])), context.edition_profile("PREMARKET")
+    for key in ("observations", "derived", "history"):
+        pack[key] = [row for row in pack[key] if "GDX" not in (row.get("topic"), row.get("symbol"))]
+    day = pack["run"]["session"]["previous_session"]
+    table([record(["GDX"], day, admitted="2020-01-01T00:00:00+00:00")])
+    switches(analyst=True)
+    prior = dict(status="available", watches=[], relationships=[], snapshots=dict(
+        previous_close={"GDX-intraday": dict(topic="GDX", value=-0.78)}))
+    assert "distributions" not in context.analyst_context(pack, profile)
+    told = context.analyst_context(pack, profile, prior=prior)["distributions"]["funds"]
+    assert told == [dict(symbols=["GDX"], ex_date=day, status="scheduled")]
+
+
+@pytest.mark.parametrize("prior", [None, {}, [], dict(snapshots=None), dict(snapshots=[]), dict(snapshots="GDX"),
+                                   dict(snapshots=dict(previous_close=None)), dict(snapshots=dict(previous_close=[1])),
+                                   dict(snapshots=dict(previous_close=dict(x=None, y={}, z=dict(topic=["GDX"]))))])
+def test_malformed_saved_prints_name_no_fund_and_never_raise(table, switches, prior):
+    table([record(["GDX"], "2026-12-21")])
+    assert ex_dates.analyst(packet("2026-12-22", "2026-12-21"), [], prior) is None  # off
+    switches(analyst=True)
+    assert ex_dates.analyst(packet("2026-12-22", "2026-12-21"), [], prior) is None
+    assert ex_dates.analyst(packet("2026-12-22", "2026-12-21"), ["GDX"], prior)["funds"][0]["symbols"] == ["GDX"]
+
+
 def test_page_is_identical_off_or_before_the_start_and_says_it_on(edition, table, switches):
     pack, page = edition["packet"], edition["page"]
     day = pack["run"]["session"]["date"]

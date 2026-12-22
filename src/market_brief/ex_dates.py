@@ -103,9 +103,19 @@ def _listed(records, day, as_of, symbols):
     return out
 
 
-def analyst(packet, topics, path=None):
-    """The `distributions` record for the analyst, or None when the switch is off or no fund in `topics` has a listed
-    ex-date this session or the one before it (whose daily returns a premarket edition reads). None leaves the context,
+def _saved(prior):
+    """Funds with a saved print of an earlier session. A carried watch is judged on those prints, which reach the
+    analyst even when that session's daily rows do not. A malformed record names no fund and never raises."""
+    snapshots = prior.get("snapshots") if isinstance(prior, dict) else None
+    rows = [row for saved in (snapshots.values() if isinstance(snapshots, dict) else ()) if isinstance(saved, dict)
+            for row in saved.values() if isinstance(row, dict)]
+    return {row["topic"] for row in rows if isinstance(row.get("topic"), str)}
+
+
+def analyst(packet, topics, prior=None, path=None):
+    """The `distributions` record for the analyst, or None when the switch is off or no fund in `topics` or in
+    the prior state's saved prints has a listed ex-date this session or the one before it (whose returns a premarket
+    edition reads). None leaves the context,
     and so the request, exactly as it is without the switch."""
     if not experiments.analysis_enabled("distribution_context"):
         return None
@@ -114,7 +124,7 @@ def analyst(packet, topics, path=None):
     days = [session.get("previous_session"), session.get("date") if session.get("trading_day") else None]
     funds = []
     for day in dict.fromkeys(day for day in days if day):
-        supplied = set(topics) - (_adjusted(packet) if day == session.get("date") else set())
+        supplied = (set(topics) | _saved(prior)) - (_adjusted(packet) if day == session.get("date") else set())
         funds += [dict(symbols=list(symbols), ex_date=day, status=status)
                   for status, symbols in _listed(records, day, as_of, supplied).items()]
     return dict(funds=funds, note=ANALYST_NOTE) if funds else None

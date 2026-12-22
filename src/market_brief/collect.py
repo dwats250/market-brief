@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 
 import exchange_calendars as xcals
 
-from . import distribution_gate, experiments
+from . import beneath, distribution_gate, experiments
 from .actuals import (
     FAMILIES,
     MONTHS,
@@ -1278,6 +1278,20 @@ def missing_prints(missing, symbols):
     return f"no current print for {len(missing)} of {len(symbols)} symbols — {detail}"
 
 
+def _priced(path, params, symbols, extra, field, deadline, key_id, secret_key):
+    """One price request for the page's `symbols` and, on the same request, the display-only `extra` ones (`beneath`):
+    `(the answer as if only `symbols` had been asked for, the extra part or None)`. The wider request has ten seconds
+    of its own; if it fails in any way, `symbols` are asked for alone, exactly as without the extras."""
+    if extra:
+        try:
+            answer = _alpaca_request(path, dict(params, symbols=",".join((*symbols, *extra))),
+                                     min(deadline, time.monotonic() + 10), key_id, secret_key)
+            return beneath.split(answer, extra, field)
+        except Exception:  # noqa: BLE001 - optional symbols never cost the page its prices
+            pass
+    return _alpaca_request(path, dict(params, symbols=",".join(symbols)), deadline, key_id, secret_key), None
+
+
 def alpaca_collect(now, symbols=ALPACA_UNIVERSE, key_id=None, secret_key=None):
     key_id = key_id or os.environ.get("APCA_API_KEY_ID")
     secret_key = secret_key or os.environ.get("APCA_API_SECRET_KEY")
@@ -1289,6 +1303,8 @@ def alpaca_collect(now, symbols=ALPACA_UNIVERSE, key_id=None, secret_key=None):
             observations=[], history=[])
     deadline = time.monotonic() + 90
     symbols = tuple(dict.fromkeys(symbols))
+    beneath.HELD.clear()
+    extra, more_bars = beneath.extras(symbols), None  # display only, switch off: nothing is added to a request
     # Every response is stamped when it arrives, and a source by the last input it needed (MI-FOUNDATION-02-R1,
     # Astra "Clocks"): the history was stamped before the bars were asked for, and a trade recovered after the close
     # carried the earlier snapshot time. The run's start (`now`) stays on a source that was never asked.
@@ -1299,11 +1315,11 @@ def alpaca_collect(now, symbols=ALPACA_UNIVERSE, key_id=None, secret_key=None):
                       now, expected_freshness="LIVE", provider="Alpaca Trading API", feed="IEX",
                       plan="Basic", data_delay="IEX real-time when timestamped current")
     try:
-        bars = _alpaca_request("/v2/stocks/bars", {
-            "symbols": ",".join(symbols), "timeframe": "1Day",
+        bars, more_bars = _priced("/v2/stocks/bars", {
+            "symbols": "", "timeframe": "1Day",
             "start": (now - timedelta(days=120)).date().isoformat(), "end": now.date().isoformat(),
             "limit": 10000, "adjustment": "split", "feed": "iex", "sort": "asc",
-        }, deadline, key_id, secret_key)
+        }, symbols, extra, "bars", deadline, key_id, secret_key)
         retrieved = datetime.now(timezone.utc)
         daily["retrieved_at"] = retrieved.isoformat()
         histories = _alpaca_history(bars, now, retrieved, "alpaca-daily")
@@ -1313,12 +1329,14 @@ def alpaca_collect(now, symbols=ALPACA_UNIVERSE, key_id=None, secret_key=None):
         daily.update(status="UNAVAILABLE", reason=str(exc), retrieved_at=datetime.now(timezone.utc).isoformat())
         histories = []
     try:
-        snapshots = _alpaca_request("/v2/stocks/snapshots", {
-            "symbols": ",".join(symbols), "feed": "iex",
-        }, deadline, key_id, secret_key)
+        # Without their history the extra symbols have no use, so they are not asked for again.
+        snapshots, more = _priced("/v2/stocks/snapshots", {"symbols": "", "feed": "iex"}, symbols,
+                                  extra if more_bars else (), None, deadline, key_id, secret_key)
         # The snapshot's own observation window closes when its response arrives: that moment bounds every trade
         # it reports and is when this source was checked.
         snapped = datetime.now(timezone.utc)
+        if more:
+            beneath.HELD.update(now=now, bars=more_bars, retrieved=retrieved, snapshots=more, snapped=snapped)
         snapshots, recovered, lookups = _regular_session_trades(snapshots, snapped, deadline, key_id, secret_key)
         last_input = max([snapped, *recovered.values()])
         missing, distributions, unchecked, withheld, adjustments, adjusted_at = {}, {}, [], None, None, None

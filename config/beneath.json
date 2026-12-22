@@ -1,0 +1,304 @@
+{
+  "schema": "mb-beneath-config/1",
+  "note": "Days on which a fund's price may be lowered by a payout, for `market_brief.beneath` only: on such a day the fund is not read at all, and that day is left out of its own history. status: scheduled (the issuer's schedule), possible (the issuer reserves the date) or unconfirmed (no issuer document). Inside `covered` the listed days are all we know of; outside it a fund is silent on every day of its `window`, and on every day at all when it has none. `never` marks a fund for which no payout is known or expected. Separate from config/ex_dates.json, which speaks to readers and the analyst about funds the page shows.",
+  "sources": {
+    "ishares-schedule": {
+      "kind": "issuer_schedule",
+      "document": "iShares and BlackRock ETFs 2026-2028 Fund Distributions Schedule, dated Dec 17 2026",
+      "url": "https://www.ishares.com/us/literature/shareholder-letters/isharesandblackrocketfsdistributionschedule.pdf",
+      "retrieved_at": "2026-12-22T19:54:42Z",
+      "sha256": "2ad567d66de87b4b715f6e6d50bf3df8b6a3126f04b066e5257e9067ed6a68db"
+    },
+    "ssga-schedule-2026": {
+      "kind": "issuer_schedule",
+      "document": "SPDR Dividend Distribution Schedule, calendar year 2026 (the record in config/ex_dates.json)"
+    },
+    "vaneck-schedule-2026": {
+      "kind": "issuer_schedule",
+      "document": "VanEck ETFs 2026 Distribution Schedule (the record in config/ex_dates.json)"
+    },
+    "pattern": {
+      "kind": "observed",
+      "document": "Quarterly on the Monday after the third Friday in each of the last eight quarters, by a vendor's price adjustments; December 21 2026 seen the same way. No issuer document is held."
+    },
+    "policy": {
+      "kind": "observed",
+      "document": "No payout in two years of a vendor's price adjustments, and none provided for in the funds' own descriptions."
+    }
+  },
+  "payouts": {
+    "SPY": {
+      "source": "ssga-schedule-2026",
+      "covered": [
+        "2026-08-20",
+        "2026-12-31"
+      ],
+      "dates": {
+        "2026-09-18": "scheduled",
+        "2026-12-18": "scheduled",
+        "2026-12-31": "possible"
+      },
+      "window": {
+        "months": [
+          3,
+          6,
+          9,
+          12
+        ],
+        "days": [
+          15,
+          21
+        ]
+      }
+    },
+    "RSP": {
+      "source": "pattern",
+      "covered": [
+        "2026-08-20",
+        "2026-12-28"
+      ],
+      "dates": {
+        "2026-09-21": "unconfirmed",
+        "2026-12-21": "unconfirmed"
+      },
+      "window": {
+        "months": [
+          3,
+          6,
+          9,
+          12
+        ],
+        "days": [
+          18,
+          31
+        ]
+      }
+    },
+    "IWM": {
+      "source": "ishares-schedule",
+      "covered": [
+        "2026-03-01",
+        "2028-06-30"
+      ],
+      "dates": {
+        "2026-03-17": "scheduled",
+        "2026-06-15": "scheduled",
+        "2026-09-15": "scheduled",
+        "2026-12-15": "scheduled",
+        "2026-12-30": "possible",
+        "2027-03-16": "scheduled",
+        "2027-06-10": "scheduled",
+        "2027-09-14": "scheduled",
+        "2027-12-14": "scheduled",
+        "2027-12-30": "possible",
+        "2028-03-14": "scheduled",
+        "2028-06-13": "scheduled"
+      }
+    },
+    "TLT": {
+      "source": "ishares-schedule",
+      "covered": [
+        "2026-02-01",
+        "2028-06-30"
+      ],
+      "dates": {
+        "2026-02-02": "scheduled",
+        "2026-03-02": "scheduled",
+        "2026-04-01": "scheduled",
+        "2026-05-01": "scheduled",
+        "2026-06-01": "scheduled",
+        "2026-07-01": "scheduled",
+        "2026-08-03": "scheduled",
+        "2026-09-01": "scheduled",
+        "2026-10-01": "scheduled",
+        "2026-11-02": "scheduled",
+        "2026-12-01": "scheduled",
+        "2026-12-18": "scheduled",
+        "2026-12-30": "possible",
+        "2027-02-01": "scheduled",
+        "2027-03-01": "scheduled",
+        "2027-04-01": "scheduled",
+        "2027-05-03": "scheduled",
+        "2027-06-01": "scheduled",
+        "2027-07-01": "scheduled",
+        "2027-08-02": "scheduled",
+        "2027-09-01": "scheduled",
+        "2027-10-01": "scheduled",
+        "2027-11-01": "scheduled",
+        "2027-12-01": "scheduled",
+        "2027-12-17": "scheduled",
+        "2027-12-30": "possible",
+        "2028-02-01": "scheduled",
+        "2028-03-01": "scheduled",
+        "2028-04-03": "scheduled",
+        "2028-05-01": "scheduled",
+        "2028-06-01": "scheduled"
+      }
+    },
+    "IEF": {
+      "source": "ishares-schedule",
+      "covered": [
+        "2026-02-01",
+        "2028-06-30"
+      ],
+      "dates": {
+        "2026-02-02": "scheduled",
+        "2026-03-02": "scheduled",
+        "2026-04-01": "scheduled",
+        "2026-05-01": "scheduled",
+        "2026-06-01": "scheduled",
+        "2026-07-01": "scheduled",
+        "2026-08-03": "scheduled",
+        "2026-09-01": "scheduled",
+        "2026-10-01": "scheduled",
+        "2026-11-02": "scheduled",
+        "2026-12-01": "scheduled",
+        "2026-12-18": "scheduled",
+        "2026-12-30": "possible",
+        "2027-02-01": "scheduled",
+        "2027-03-01": "scheduled",
+        "2027-04-01": "scheduled",
+        "2027-05-03": "scheduled",
+        "2027-06-01": "scheduled",
+        "2027-07-01": "scheduled",
+        "2027-08-02": "scheduled",
+        "2027-09-01": "scheduled",
+        "2027-10-01": "scheduled",
+        "2027-11-01": "scheduled",
+        "2027-12-01": "scheduled",
+        "2027-12-17": "scheduled",
+        "2027-12-30": "possible",
+        "2028-02-01": "scheduled",
+        "2028-03-01": "scheduled",
+        "2028-04-03": "scheduled",
+        "2028-05-01": "scheduled",
+        "2028-06-01": "scheduled"
+      }
+    },
+    "HYG": {
+      "source": "ishares-schedule",
+      "covered": [
+        "2026-02-01",
+        "2028-06-30"
+      ],
+      "dates": {
+        "2026-02-02": "scheduled",
+        "2026-03-02": "scheduled",
+        "2026-04-01": "scheduled",
+        "2026-05-01": "scheduled",
+        "2026-06-01": "scheduled",
+        "2026-07-01": "scheduled",
+        "2026-08-03": "scheduled",
+        "2026-09-01": "scheduled",
+        "2026-10-01": "scheduled",
+        "2026-11-02": "scheduled",
+        "2026-12-01": "scheduled",
+        "2026-12-18": "scheduled",
+        "2026-12-30": "possible",
+        "2027-02-01": "scheduled",
+        "2027-03-01": "scheduled",
+        "2027-04-01": "scheduled",
+        "2027-05-03": "scheduled",
+        "2027-06-01": "scheduled",
+        "2027-07-01": "scheduled",
+        "2027-08-02": "scheduled",
+        "2027-09-01": "scheduled",
+        "2027-10-01": "scheduled",
+        "2027-11-01": "scheduled",
+        "2027-12-01": "scheduled",
+        "2027-12-17": "scheduled",
+        "2027-12-30": "possible",
+        "2028-02-01": "scheduled",
+        "2028-03-01": "scheduled",
+        "2028-04-03": "scheduled",
+        "2028-05-01": "scheduled",
+        "2028-06-01": "scheduled"
+      }
+    },
+    "LQD": {
+      "source": "ishares-schedule",
+      "covered": [
+        "2026-02-01",
+        "2028-06-30"
+      ],
+      "dates": {
+        "2026-02-02": "scheduled",
+        "2026-03-02": "scheduled",
+        "2026-04-01": "scheduled",
+        "2026-05-01": "scheduled",
+        "2026-06-01": "scheduled",
+        "2026-07-01": "scheduled",
+        "2026-08-03": "scheduled",
+        "2026-09-01": "scheduled",
+        "2026-10-01": "scheduled",
+        "2026-11-02": "scheduled",
+        "2026-12-01": "scheduled",
+        "2026-12-18": "scheduled",
+        "2026-12-30": "possible",
+        "2027-02-01": "scheduled",
+        "2027-03-01": "scheduled",
+        "2027-04-01": "scheduled",
+        "2027-05-03": "scheduled",
+        "2027-06-01": "scheduled",
+        "2027-07-01": "scheduled",
+        "2027-08-02": "scheduled",
+        "2027-09-01": "scheduled",
+        "2027-10-01": "scheduled",
+        "2027-11-01": "scheduled",
+        "2027-12-01": "scheduled",
+        "2027-12-17": "scheduled",
+        "2027-12-30": "possible",
+        "2028-02-01": "scheduled",
+        "2028-03-01": "scheduled",
+        "2028-04-03": "scheduled",
+        "2028-05-01": "scheduled",
+        "2028-06-01": "scheduled"
+      }
+    },
+    "UUP": {
+      "source": null,
+      "window": {
+        "months": [
+          12
+        ],
+        "days": [
+          10,
+          31
+        ]
+      }
+    },
+    "GDX": {
+      "source": "vaneck-schedule-2026",
+      "covered": [
+        "2026-08-20",
+        "2026-12-31"
+      ],
+      "dates": {
+        "2026-12-21": "scheduled",
+        "2026-12-29": "possible"
+      },
+      "window": {
+        "months": [
+          12
+        ],
+        "days": [
+          15,
+          31
+        ]
+      }
+    },
+    "USO": {
+      "source": "policy",
+      "never": true
+    },
+    "GLD": {
+      "source": "policy",
+      "never": true
+    },
+    "SLV": {
+      "source": "policy",
+      "never": true
+    }
+  },
+  "history": {}
+}

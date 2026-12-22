@@ -31,7 +31,12 @@ FLAGS = ("source_health_gate", "session_handoff_line", "continuity_line", "sessi
          "breadth_line",
          # MI-CHRISTMAS-02: says under a verdict on an earlier watch when the closing prices contradict the watch's own
          # stated confirmation (`verdict_check`). Stored with the analysis; no request, verdict or word changes.
-         "verdict_check")
+         "verdict_check",
+         # MI-CHRISTMAS-03, display only (`beneath`): twelve more funds and companies on the run's own price requests,
+         # kept out of the evidence and the analyst's request; three measures of them; and the rules that decide whether
+         # one earns space. Records also need `beneath.from_session` in the same file. Each does nothing without the
+         # first, and the last nothing without the measures.
+         "beneath_prices", "beneath_participation", "beneath_contribution", "beneath_markets", "beneath_records")
 
 
 def section(name, path=None):

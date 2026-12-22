@@ -17,7 +17,12 @@
     "distribution_adjusted_proxies": false,
     "distribution_note": false,
     "breadth_line": false,
-    "verdict_check": false
+    "verdict_check": false,
+    "beneath_prices": false,
+    "beneath_participation": false,
+    "beneath_contribution": false,
+    "beneath_markets": false,
+    "beneath_records": false
   },
   "analysis": {
     "context_projection": false,
@@ -37,5 +42,9 @@
   },
   "breadth_line": {
     "from_session": null
+  },
+  "beneath": {
+    "from_session": null,
+    "rights": "private"
   }
 }

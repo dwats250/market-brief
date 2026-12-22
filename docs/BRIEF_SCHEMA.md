@@ -135,11 +135,12 @@ in full, and no second request is made. An unlisted rule changes nothing.
   `interpretation_record` refuse such an archive. To turn it off, remove the name from the list; archives already made
   with it still need the newer reader.
 - `horizon-daily-row.v1` (**off**, not listed) changes no response: it widens what the validator accepts. A verdict on an
-  expired watch may also cite the daily row that measures the watch's own test on the session its horizon closed, for
-  example an instrument's distance from its fifty-session average. The horizon must be that session's official close; the
-  row must carry a date and no time, and that exact date; one clause of the test must name the instrument by symbol
-  and the measure (the fifty-session average, or the move against the prior close). A horizon print is still required
-  beside it. It does not judge whether the verdict is right.
+  expired watch may also cite an instrument's distance from its fifty-session average, dated the session its horizon
+  closed, when the watch's own test is that this instrument, named by symbol, closes above or below that average. No
+  other measure is admitted, nor an instrument the test only mentions, and a test whose subject is not plain admits
+  nothing (`continuity.averaged`). The watch must be declared for a close (SESSION or NEXT_CLOSE) and its horizon be
+  that session's official one; the row must carry a date and no time, and that exact date. A horizon print is still
+  required beside it. It does not judge whether the verdict is right.
 
 Absent source evidence cannot be recovered through model confidence. "No major
 news" is forbidden when collection only checked Fed releases. "No matching

@@ -60,9 +60,8 @@ DAY = "2026-12-21"
 
 
 def test_the_dated_row_that_decides_the_test_is_admitted_beside_the_print_only_while_the_rule_is_on():
-    rows = [row("XLY-dma50", DAY), row("XLY-sma50", DAY)]
+    rows = [row("XLY-dma50", DAY)]
     judge(watch(), [PRINT, "XLY-dma50"], rows)
-    judge(watch(), [PRINT, "XLY-dma50", "XLY-sma50"], rows)
     judge(watch(), [PRINT], rows)
     with pytest.raises(ValueError, match="not allowed XLY-dma50; required one of previous_close:XLY-intraday$"):
         judge(watch(), [PRINT, "XLY-dma50"], rows, on=False)
@@ -83,6 +82,7 @@ def test_the_horizon_print_is_still_required():
     (row("XLY-dma50", DAY, status="STALE"), "stale"),
     (row("XLY-dma50", DAY, value=None), "no value"),
     (row("XLK-dma50", DAY), "another instrument"),
+    (row("XLY-sma50", DAY), "another measure: the average's own level"),
     (row("XLY-daily", DAY), "another measure: the day's return"),
     (row("XLY-r20", DAY), "another measure: twenty sessions"),
     (row("XLY-spread20", DAY), "another measure: against SPY"),
@@ -94,8 +94,7 @@ def test_wrong_evidence_is_refused_with_the_rule_on(wrong, why):
     with pytest.raises(ValueError, match=f"not allowed {wrong['id']}"):
         judge(watch(), [PRINT, wrong["id"]], [wrong])
     with pytest.raises(ValueError, match=f"not allowed {wrong['id']}"):  # nor beside the right row
-        right = row("XLY-sma50", DAY)
-        judge(watch(), [PRINT, "XLY-sma50", wrong["id"]], [right, wrong])
+        judge(watch(), [PRINT, "XLY-dma50", wrong["id"]], [row("XLY-dma50", DAY), wrong])
 
 
 @pytest.mark.parametrize("day, wrong", [
@@ -111,35 +110,89 @@ def test_an_early_close_and_a_holiday_take_only_the_horizon_sessions_row(day, wr
     assert session_rows(watch(day=day, expires=f"{day}T21:00:00+00:00"), {"XLY-dma50": row("XLY-dma50", day)}) == []
 
 
+def ends(expires_at, session=DAY, declared="SESSION"):
+    return dict(horizon=dict(declared=declared, expires_at=expires_at, expires_session=session))
+
+
 @pytest.mark.parametrize("changed", [
-    dict(horizon=dict(expires_at="2026-12-21T15:30:00+00:00", expires_session=DAY)),   # the opening hour
-    dict(horizon=dict(expires_at="2026-12-21T19:00:00+00:00", expires_session=DAY)),   # an event at 14:00 ET
-    dict(horizon=dict(expires_at="2026-12-25T21:00:00+00:00", expires_session="2026-12-25")),  # a holiday
-    dict(horizon=dict(expires_at="not a time", expires_session=DAY)), dict(horizon=dict(expires_session=DAY)),
+    ends("2026-12-21T15:30:00+00:00"),  # the opening hour
+    ends("2026-12-21T19:00:00+00:00"),  # 14:00 ET
+    ends("2026-12-25T21:00:00+00:00", "2026-12-25"),  # a holiday
+    # An event, or the next edition, at the very minute of the close is still not a close.
+    ends(CLOSES[DAY], declared="EVENT(x)"), ends(CLOSES[DAY], declared="NEXT_BRIEF"), ends(CLOSES[DAY], declared=None),
+    ends("not a time"), ends(None), dict(horizon=dict(declared="SESSION", expires_session=DAY)),
     dict(horizon=None), dict(lifecycle="active")])
 def test_only_a_horizon_that_is_a_sessions_close_admits_a_daily_row(changed):
     rows = {"XLY-dma50": row("XLY-dma50", (changed.get("horizon") or {}).get("expires_session", DAY))}
     assert session_rows(dict(watch(), **changed), rows) == []
 
 
-ALL = {f"{symbol}-{kind}": row(f"{symbol}-{kind}", DAY) for symbol in ("XLY", "XLK", "SPY") for kind in METRICS}
+ALL = {f"{symbol}-{kind}": row(f"{symbol}-{kind}", DAY) for symbol in ("XLY", "XLK", "SPY", "QQQ") for kind in METRICS}
 
 
-@pytest.mark.parametrize("test, admitted", [
-    ("XLY closes above its 50DMA while XLK stays positive.", ["XLK-daily", "XLY-dma50", "XLY-sma50"]),
-    ("XLY closes above its 50DMA and XLK stays positive.", ["XLK-daily", "XLY-dma50", "XLY-sma50"]),
-    ("XLY and XLK close above their 50-day averages.", ["XLK-dma50", "XLK-sma50", "XLY-dma50", "XLY-sma50"]),
-    ("XLY, XLK and SPY close above prior closes.", ["SPY-daily", "XLK-daily", "XLY-daily"]),
-    ("XLY closes lower, below its 50DMA.", ["XLY-daily"]),
-    ("XLY keeps its twenty-session lead higher.", []),       # a measure no phrase reads
-    ("XLY closes above its 200DMA.", []),
-    ("XLY closes at a higher twenty-day average.", []),
-    ("XLY recovers most of its loss.", []),                   # names no measure
-    ("Consumer shares close above their 50DMA.", []),         # names no instrument by symbol
-    ("XLYX closes above its 50DMA.", []),
-    ("", [])])
-def test_instrument_and_measure_come_from_the_same_clause_of_the_test(test, admitted):
-    assert session_rows(watch(test, ""), ALL) == admitted
+@pytest.mark.parametrize("test, subjects", [
+    ("XLY closes above its fifty-session average.", "XLY"),
+    ("XLY closes back below its 50DMA", "XLY"),
+    ("XLY holds above its 50-day average into the close", "XLY"),
+    ("XLY reclaims its 50DMA at the close.", "XLY"),
+    ("XLY and XLK close above their 50-day averages.", "XLK XLY"),
+    ("SPY, XLY, and XLK all close above their 50DMAs.", "SPY XLK XLY"),
+    ("XLY closes above its 50DMA and XLK closes below its 50DMA.", "XLK XLY"),
+    ("SPY closes higher, XLY and XLK close above their 50DMAs.", "XLK XLY"),
+    ("If XLK leads, XLY closes above its 50DMA.", "XLY"),
+    # Merely mentioned beside the test: not a subject.
+    ("XLK beats SPY and XLY closes above its fifty-session average.", "XLY"),
+    ("XLK stays ahead of SPY, XLY closes above its 50DMA.", "XLY"),
+    ("XLK leads SPY and QQQ and XLY closes above its 50DMA.", "XLY"),
+    ("XLK leads and XLY closes above its fifty-session average.", "XLY"),
+    ("XLY closes above its 50DMA while XLK stays positive.", "XLY"),
+    ("XLY closes above its 50DMA and XLK stays positive.", "XLY"),
+    ("XLY closes above its fifty-session average, outpacing XLK.", "XLY"),
+    ("SPY closes lower with XLK weaker as XLY closes above its 50DMA.", "XLY"),
+    # The subject cannot be told, or something else is measured: nothing.
+    ("Unlike XLK, XLY closes above its fifty-session average.", ""),
+    ("XLK beats SPY and XLY and QQQ close above their 50DMAs.", ""),
+    ("Despite SPY, XLY and XLK close above their 50DMAs.", ""),
+    ("With SPY, XLY and XLK close above their 50DMAs.", ""),
+    ("XLK, XLY closes above its 50DMA.", ""),
+    ("XLK and XLY closes above its 50DMA.", ""),
+    ("XLK rather than XLY closes above its 50DMA.", ""),
+    ("XLK but not XLY closes above its 50DMA.", ""),
+    ("XLK or XLY closes above its 50DMA.", ""),
+    ("XLK, unlike XLY, closes above its 50DMA.", ""),
+    ("The gap between XLK and XLY closes above its fifty-session average.", ""),
+    ("XLK leads and the gap between SPY and XLY closes above its 50DMA.", ""),
+    ("The ratio of XLK to XLY closes above its 50DMA.", ""),
+    ("XLK/XLY closes above its 50DMA.", ""),
+    ("XLK's lead over SPY and XLY closes above its 50DMA.", ""),
+    ("XLY volume closes above its 50DMA.", ""),
+    ("XLY closes above SPY's 50DMA.", ""),
+    ("XLY closes above their 50DMAs.", ""),
+    ("XLY closes above its 50DMA relative to SPY.", ""),
+    ("XLY closes above its 50DMA, relative to SPY.", ""),
+    ("XLY closes above its 50DMA by more than XLK.", ""),
+    ("XLY closes above its 50DMA volume.", ""),
+    ("XLY closes above its 50DMA high.", ""),
+    ("XLY closes further below its 50DMA.", ""),
+    ("XLY does not close above its 50DMA.", ""),
+    ("XLY closes above its 200DMA.", ""), ("XLY closes at a higher fifty-session average.", ""),
+    ("XLYX closes above its 50DMA.", ""), ("Consumer shares close above their 50DMA.", ""),
+    # A day's move, however worded: the horizon prints decide it.
+    ("XLY, XLK and SPY close above prior closes.", ""), ("XLY closes higher than its premarket level.", ""),
+    ("XLY closes higher than XLK.", ""), ("XLY volume stays higher.", ""), ("XLY closes higher.", ""), ("", "")])
+def test_only_the_subject_of_the_average_test_is_admitted(test, subjects):
+    expected = [f"{symbol}-dma50" for symbol in subjects.split()]
+    assert session_rows(watch(test, ""), ALL) == expected
+    assert session_rows(watch("", test), ALL) == expected
+    # The analyst is told of exactly these rows, and the validator accepts exactly these beside the print.
+    told = context_for(watch(test, ""), ALL)
+    assert told["prior_state"]["watches"][0].get("session_rows", []) == expected
+    for ident in ALL:
+        if ident in expected:
+            judge(watch(test, ""), [PRINT, ident], ALL.values())
+        else:
+            with pytest.raises(ValueError, match=f"not allowed {ident}"):
+                judge(watch(test, ""), [PRINT, ident], ALL.values())
 
 
 def test_the_rule_is_off_in_the_committed_configuration():
@@ -161,7 +214,7 @@ def test_the_validator_hands_over_the_supplied_evidence_only_while_the_rule_is_l
 def test_the_context_names_the_rows_the_validator_would_admit_and_is_otherwise_unchanged():
     told, untold = context_for(watch(), ALL), context_for(watch())
     state, plain = told["prior_state"], untold["prior_state"]
-    assert state["watches"][0].pop("session_rows") == ["XLY-dma50", "XLY-sma50"]
+    assert state["watches"][0].pop("session_rows") == ["XLY-dma50"]
     assert state["note"].startswith(plain["note"]) and "session_rows" in state["note"]
     state["note"] = plain["note"]
     assert told == untold

@@ -496,32 +496,57 @@ def _named(symbol, text):
     return re.search(rf"(?<![\w.]){re.escape(symbol)}(?!\w)", text)
 
 
-# What a clause of a test must say for a daily row to be about it. A clause that names the fifty-session average is
-# about that alone; one that names a window or a rate no phrase here reads is about nothing (`_OTHER_MEASURE`). A test
-# of one instrument against another ("QQQ outperforms SPY") is not read: the horizon prints decide it.
-_AVERAGE = re.compile(r"\b(?:50|fifty)[- ]?(?:DMAs?|(?:day|session)s?(?: moving)? averages?)\b", re.I)
-_SESSION_MOVE = re.compile(
-    r"\b(?:prior closes?|daily returns?|session returns?|positive|negative|higher|lower)\b", re.I)
-_OTHER_MEASURE = re.compile(
-    r"\b(?:averages?|\d*DMAs?|yields?|spreads?|(?:five|ten|twenty|thirty|fifty|\d+)[- ](?:day|session)s?|"
-    r"weeks?|weekly|months?|monthly|highs?|lows?)\b", re.I)
-_CLAUSE_END = re.compile(r"[;:.](?=\s|$)|\b(?:while|whereas|as|with|despite|but|though|although|when|if|unless|after|"
-                         r"before)\b", re.I)
-_LIST_JOIN = re.compile(r",|\b(?:and|or)\b", re.I)
+# How a clause says that an instrument closes above or below its own fifty-session average, for `averaged`. The words
+# are few on purpose: a clause that needs any other word to be understood admits nothing.
+_PART_END = re.compile(r"([;:.](?=\s|$)|\b(?:while|whereas|as|with|despite|but|though|although|when|if|unless|after|"
+                       r"before)\b)", re.I)
+# After one of these words a list of instruments may belong to the word: "despite SPY, XLY and XLK close above ...".
+_TAKES_A_LIST = {"as", "with", "despite", "but", "after", "before"}
+_JOINED = r"(?:, and |, | and )"
+_ONE = r"[A-Z]{2,5}"
+_MANY, _ANY = (rf"{_ONE}(?:{_JOINED}{_ONE}){times}" for times in "+*")
+_AT = (r"(?: (?:(?:at|by|into|to) the (?:regular |shortened )?close|on the (?:day|session)|"
+       r"(?:for|through|throughout) the session))?")
+_MEAN = r"(?:50|fifty)[- ]?(?:DMA|(?:day|session)(?: moving)? average)"
+_CLOSES = r"(?:closes|finishes|ends|stays|remains|holds|trades|falls|moves|rises|is)(?: the (?:session|day))?"
+_CLOSE = r"(?:close|finish|end|stay|remain|hold|trade|fall|move|rise|are)(?: the (?:session|day))?"
+_TESTED = re.compile(
+    rf"(?<!\S)(?:(?P<many>{_MANY}) (?:both |all )?"
+    rf"(?:{_CLOSE}(?: back| still)? (?:above|below)|reclaim|regain|hold|lose) (?:their|the) {_MEAN}s?"
+    rf"|(?P<one>{_ONE}) (?:{_CLOSES}(?: back| still)? (?:above|below)|reclaims|regains|holds|loses) "
+    rf"(?:its|the) {_MEAN})"
+    rf"{_AT}(?=\s*$|,? and |, (?:{_ONE}\b|(?:beating|leading|outpacing|outperforming|trailing|lagging) ))")
+# What may stand before such a clause and end where its subject begins: whole clauses about one level each and, before
+# a single instrument with a singular verb, a comparison ("XLK beats SPY and XLY closes above ...").
+_ONE_LEVEL = (rf"{_ANY} (?:(?:(?:{_CLOSES}|{_CLOSE}|turns?)(?: back| still| both)? )?(?:positive|negative|higher|lower)"
+              rf"|(?:{_CLOSES}|{_CLOSE})(?: back| still| both)? (?:above|below) (?:its|their|the) "
+              rf"(?:prior closes?|{_MEAN}s?)|leads?|lags?){_AT}")
+_COMPARED = (rf"{_ANY} (?:beats?|outperforms?|outpaces?|leads?|trails?|lags?|(?:{_CLOSES}|{_CLOSE}) "
+             rf"(?:ahead of|behind|above|below|stronger than|weaker than)) {_ANY}{_AT}")
+_BEFORE_MANY = re.compile(rf"(?:{_ONE_LEVEL}{_JOINED})*")
+_BEFORE_ONE = re.compile(rf"(?:(?:{_ONE_LEVEL}|{_COMPARED}){_JOINED})*")
 
 
-def _clauses(text):
-    """The clauses of a test. "and" joins instruments ("XLY and XLK close above"), so it ends a clause only once the
-    clause has named its measure."""
-    for part in _CLAUSE_END.split(text):
-        held = ""
-        for piece in _LIST_JOIN.split(part):
-            held = f"{held} , {piece}" if held else piece
-            if _AVERAGE.search(held) or _SESSION_MOVE.search(held) or _OTHER_MEASURE.search(held):
-                yield held
-                held = ""
-        if held:
-            yield held
+def averaged(text):
+    """The instruments, by symbol, that a test says close above or below their own fifty-session average.
+
+    An instrument only mentioned beside such a clause is not one: "XLK beats SPY and XLY closes above its
+    fifty-session average" gives XLY alone. Where the subject cannot be told, it gives nothing: words before it that
+    are not read, a list with a singular verb, a list that may be the object of a comparison, or a word after the
+    average that changes what is measured ("... relative to SPY")."""
+    found, word = set(), ""
+    pieces = _PART_END.split(str(text or ""))
+    for part, following in zip(pieces[::2], [*pieces[1::2], ""], strict=True):
+        part = part.strip()
+        for match in _TESTED.finditer(part):
+            before = part[:match.start()]
+            if match["many"]:
+                if word not in _TAKES_A_LIST and _BEFORE_MANY.fullmatch(before):
+                    found |= set(re.findall(_ONE, match["many"]))
+            elif _BEFORE_ONE.fullmatch(before):
+                found.add(match["one"])
+        word = following.lower()
+    return found
 
 
 def session_rows(watch, rows):
@@ -530,37 +555,26 @@ def session_rows(watch, rows):
 
     On Dec 22, 2026 "XLY closes above its fifty-session average" was to be judged on XLY's last print, a return, which
     cannot say where the average was; the row dated Dec 21 could, and citing it cost the paid analysis. A row counts
-    only when the horizon is that session's official close (an opening hour or an event ends before the daily bar does;
-    an early close is the calendar's), the row is a daily one with a date and no time, that date is the horizon's
-    session, and one clause of the confirmation or contradiction names both its instrument, by symbol, and its measure:
-    the fifty-session average, or the move against the prior close. Any doubt means no."""
+    only when the watch was declared for a close and its horizon is that session's official one (an opening hour or an
+    event is not; an early close is the calendar's), the row is an instrument's distance from its fifty-session
+    average, a daily one with a date and no time, that date is the horizon's session, and the confirmation or the
+    contradiction tests that very instrument against that average (`averaged`). A test of a day's move needs no such
+    row: the horizon prints decide it. Any doubt means no."""
     horizon = watch.get("horizon") or {}
     session = horizon.get("expires_session")
     try:
         calendar = xcals.get_calendar("XNYS")
-        if (watch.get("lifecycle") != "expired" or not calendar.is_session(session)
+        if (watch.get("lifecycle") != "expired" or horizon.get("declared") not in ("SESSION", "NEXT_CLOSE")
+                or not calendar.is_session(session)
                 or timestamp(horizon["expires_at"]) != calendar.session_close(session).to_pydatetime()):
             return []
     except (KeyError, TypeError, ValueError, AttributeError):
         return []
-    clauses = [clause for key in ("confirmation", "contradiction") for clause in _clauses(str(watch.get(key) or ""))]
-
-    def tested(row):
-        for clause in clauses:
-            if _AVERAGE.search(clause):
-                metrics = ("distance from 50DMA", "fifty-session average")
-            elif _SESSION_MOVE.search(clause) and not _OTHER_MEASURE.search(clause):
-                metrics = ("daily return",)
-            else:
-                continue
-            if row.get("metric") in metrics and _named(row["topic"], clause):
-                return True
-        return False
-
+    tested = averaged(watch.get("confirmation")) | averaged(watch.get("contradiction"))
     return sorted(ident for ident, row in rows.items()
-                  if row.get("frequency") == "daily" and row.get("observed_at") == session
-                  and row.get("status") in USABLE and isinstance(row.get("value"), (int, float))
-                  and row.get("topic") and tested(row))
+                  if row.get("metric") == "distance from 50DMA" and row.get("topic") in tested
+                  and row.get("frequency") == "daily" and row.get("observed_at") == session
+                  and row.get("status") in USABLE and isinstance(row.get("value"), (int, float)))
 
 
 def comparator_refs(watch, prior):

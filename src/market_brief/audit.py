@@ -256,7 +256,7 @@ def receipt_health(receipt, details):
     synthesis = receipt.get("synthesis")
     synthesis = (synthesis.get("status") if isinstance(synthesis, dict) else None) or (
         "not_applicable" if receipt.get("kind") in ("refresh", "close") else "not_run")
-    synthesis = {"rejected_degraded": "rejected"}.get(synthesis, synthesis)
+    synthesis = str({"rejected_degraded": "rejected"}.get(synthesis, synthesis)).replace("_", " ")
     claimed = receipt.get("page") in ("published", "published_data_only") and receipt.get("deployed") is True
     state = receipt.get("page") if claimed and (conclusion == "success" or alarm_only_failure(receipt, conclusion)) \
         else None
@@ -269,9 +269,20 @@ def receipt_health(receipt, details):
         page = f"not published ({receipt.get('outcome') or 'unknown'})"
     evidence = receipt.get("evidence") or "unknown"
     continuity = receipt.get("continuity") or "unknown"
+    withheld = withheld_text(receipt)
+    if withheld:
+        synthesis = f"{synthesis} (one record withheld: {withheld})"
     return (f"collection {str(receipt.get('collection') or 'unknown').replace('_', ' ')} · synthesis "
-            f"{str(synthesis).replace('_', ' ')} · page {page} · evidence {str(evidence).replace('_', ' ')} · "
+            f"{synthesis} · page {page} · evidence {str(evidence).replace('_', ' ')} · "
             f"continuity {str(continuity).replace('_', ' ')}"), state
+
+
+def withheld_text(receipt):
+    """What an accepted analysis was published without, from its receipt ("watches[0], why"), or ""."""
+    synthesis = receipt.get("synthesis") if isinstance(receipt, dict) else None
+    listed = synthesis.get("withheld") if isinstance(synthesis, dict) else None
+    return "; ".join(f"{str(w.get('path'))[:40]}, {str(w.get('reason'))[:160]}"
+                     for w in (listed if isinstance(listed, list) else []) if isinstance(w, dict))
 
 
 def moment(value):
@@ -832,6 +843,11 @@ def audit(now, gh_json, repository, session_date=None, branch="main", gh_bytes=N
             if isinstance(alarm, dict) and alarm.get("fails_run"):
                 alarms.append((session, checkpoint, runs.get(checkpoint), alarm))
         synthesis_failing, synthesis_line = synthesis_verdict(session_date, series, alarms)
+        # Accepted, but not whole: said on the verdict's own line, so it never reads as a clean pass.
+        withheld = {c: text for c in SYNTHESIS_CHECKPOINTS if (text := withheld_text(payloads.get(c)))}
+        if withheld:
+            synthesis_line += (f"; {len(withheld)} accepted with one record withheld ("
+                               + "; ".join(f"{c}: {text}" for c, text in withheld.items()) + ")")
     headline = []
     if silent:
         headline.append(f"PUBLICATION FAILURE / {session_date} / a run concluded success and published no page: "

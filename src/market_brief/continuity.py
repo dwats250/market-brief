@@ -1048,13 +1048,35 @@ def cited_ids(narrative, attention=(), carried=()):
     return ids
 
 
-def interpretation_record(packet, narrative, context=None, app_version="", context_hash=None, origin=None):
+# Why a record was withheld, in our words. The validator's own message can quote what the analyst wrote (an invented
+# attention id, a cited reference), so only these openings are repeated; any other reason is stated in general.
+WITHHELD_REASONS = (
+    "SMALL observations cannot anchor a watch", "unknown attention trigger", "repeated attention trigger",
+    "literal numeric claim in attention reason", "trade language in attention reason",
+    "watch references unknown event horizon", "literal numeric claim or malformed evidence placeholder",
+    "numeric placeholder not grounded in cited observation",
+    "unknown, unavailable, or unsupplied evidence reference")
+
+
+def withheld_records(repairs):
+    """What the page, the receipt and the audit say of each analyst record left out of an accepted analysis
+    (`synthesize.withhold_record`): its place and why, never its text or a part of it. The full reason and the record
+    stay in the run's own `repairs`."""
+    def said(reason):
+        return next((known for known in WITHHELD_REASONS if reason.startswith(known)),
+                    "a rule of the evidence contract")
+    return [dict(path=r["path"], reason=said(r["reason"])) for r in repairs or [] if "record" in r]
+
+
+def interpretation_record(packet, narrative, context=None, app_version="", context_hash=None, origin=None,
+                          repairs=None):
     """Freeze one accepted synthesis for the deterministic refreshes that follow it.
 
     The record holds the narrative, every row it cites at the values the analyst saw, the prior state it
     assessed, its resolved watch horizons, and its selected attention triggers. A refresh renders exactly
     this record under a later data clock; nothing in it is recomputed from newer evidence.
-    `origin` overrides identity fields for a fictional replay only.
+    `origin` overrides identity fields for a fictional replay only. `repairs` are the response's own: a withheld
+    record is noted here (`withheld`, absent otherwise), so every page that carries this analysis says so.
     """
     run = packet["run"]
     now = timestamp(run["target_time"])
@@ -1106,6 +1128,9 @@ def interpretation_record(packet, narrative, context=None, app_version="", conte
         market_state=market_snapshot(packet))
     if origin:
         record["origin"].update(origin)
+    withheld = withheld_records(repairs)
+    if withheld:
+        record["withheld"] = withheld
     return _hashed(record)
 
 

@@ -1102,6 +1102,18 @@ def test_the_push_outcome_reaches_the_receipt_step():
 # stands and every other change to the workflow still fails it.
 DB25_EDITS = {
     "python -m pip install -c constraints.txt -e .": "python -m pip install -e .",
+    "actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0":
+        "actions/checkout@v4",
+    "actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0":
+        "actions/setup-python@v5",
+    "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2":
+        "actions/upload-artifact@v4",
+    "actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0":
+        "actions/configure-pages@v5",
+    "actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1":
+        "actions/upload-pages-artifact@v3",
+    "actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5":
+        "actions/deploy-pages@v4",
 }
 
 

@@ -5,7 +5,8 @@ To move a pin:
     uv pip compile pyproject.toml --extra dev --python-version 3.11 \
       --python-platform x86_64-unknown-linux-gnu -o constraints.txt --upgrade
   Without `--upgrade`, after a change to pyproject.toml, every pin that still fits is kept;
-- an action: `gh api repos/OWNER/REPO/commits/TAG -q .sha`, with the release in the comment;
+- an action: `gh api repos/OWNER/REPO/commits/TAG -q .sha`, with the release in the comment (one that schedule.yml
+  uses also in `DB25_EDITS`, tests/test_archive_push.py);
 - setuptools and Wrangler: by hand, in pyproject.toml and cloudflare-scheduler.yml.
 """
 

@@ -83,8 +83,15 @@ path recorded twice must name the same bytes.
 | `archive-run --runs runs --scratch DIR [--bundle F] [--source-repository OWNER/NAME] [--remote URL]` | The workflow step: `ingest-run --require-eligible`, the sweep, and one push. Reads `MB_ARCHIVE_REPO` and `MB_ARCHIVE_TOKEN`; `--remote` (a local path) is for drills. |
 
 Removing a manifest row is not a plain `verify` failure. `verify --history` on a full clone finds the commit that did
-it, and the push refuses to create one. A force-pushed, rewritten history can only be found from outside: keep a second
-clone that accepts fast-forwards only, and use `compare`.
+it, and the push refuses to create one. The workflow step also refuses an archive with no commit (its `main` deleted, or
+never seeded) instead of starting a new one. A force-pushed, rewritten history can only be found from outside: the
+workflow would go on pushing to it and report `archived`. Keep a second clone that accepts fast-forwards only, fetch it
+at least once a week (activation checklist, step 10), and use `compare`.
+
+In `compare`, a run pushed as files answers for its run and continuity artifacts, one artifact of each kind per archived
+attempt. GitHub's listing does not say which attempt of a re-run made an artifact, so when more are listed than attempts
+are archived, all the unmatched ones are named as not proven held. Give it GitHub's list without a filter on `expired`
+when a re-run is in question: once the first attempt's artifact is off the list, a lone second one looks like the first.
 
 ### Coverage: what the scheduled push archives
 
@@ -150,7 +157,12 @@ the push went green. Now:
 `market-brief-continuity` artifacts of any run whose own files the archive does not hold, so a failed push, or an
 expired token renewed within 30 days, is caught up by the pushes after it (50 artifacts each, about 36 are made a
 session). A run already pushed as files is not taken a second time. Limit: a re-run of a workflow run whose first
-attempt is archived shares its run id, so if the re-run's own push fails its artifact is not swept; take it by hand.
+attempt is archived shares its run id, so if the re-run's own push fails its artifact is not swept. `compare` and
+`status` name it; take it by hand.
+
+**An artifact over 5 MB is never swept, and always named** (MI-CHRISTMAS-02): under `sweep.oversize` in the step's result
+and as a `NOTICE / archive-push /` line with a warning annotation, on every push whose listing still shows it. It does not
+change the push's state. Take it by hand. The largest artifact of December 2026 is 0.11 MB.
 
 **One bad older artifact is given up on, not retried forever** (MI-CONVERGENCE-05 WP1). A swept artifact whose
 *content* is bad, meaning the bytes do not match the digest GitHub lists or are not a zip, is recorded as a failed
@@ -309,6 +321,7 @@ message, a file or a command line. Do steps 1 to 6 in one sitting, outside a ses
    gh api repos/OWNER/ARCHIVE-REPO --jq .private        # must print true
    git -C seed.git push https://github.com/OWNER/ARCHIVE-REPO.git main:main
    ```
+   The workflow step refuses an archive that has no commit, so this always comes before step 7.
 6. **Restore drill on GitHub's copy.** `git clone https://github.com/OWNER/ARCHIVE-REPO.git drill`, then
    `verify --history --store drill`, `restore --store drill --out EMPTY`, and completeness against GitHub's own list:
    ```
@@ -323,8 +336,16 @@ message, a file or a command line. Do steps 1 to 6 in one sitting, outside a ses
    the archive has a commit `Archive <CHECKPOINT> <run id>`. After the second run the first run's receipt is in the
    archive.
 9. **After the first full session:** the daily audit shows an `ARCHIVE /` line and no failure; repeat step 6.
-10. **Second place.** Keep a clone off GitHub, and update it with `git fetch origin main:main` in a bare clone: it
-    refuses a rewritten history. Losing the GitHub account would otherwise lose the Brief and its archive together.
+10. **Second place.** Keep a clone off GitHub, made once, and fetch it **at least once a week**:
+    ```
+    git clone --bare https://github.com/OWNER/ARCHIVE-REPO.git archive-second.git      # once
+    git -C archive-second.git fetch origin main:main                                   # weekly
+    ```
+    Never add `--force` or a `+`. The fetch refuses a history that was rewritten, restarted or deleted and keeps what it
+    had. **A refused fetch is an alarm:** switch the push off and compare the two copies before anything else. This is
+    the only check that finds a force-push; the workflow does not. Weekly matters because GitHub's own copies live 30
+    days: what a rewrite dropped can still be taken again from them. Losing the GitHub account would otherwise lose the
+    Brief and its archive together.
     Keep the laptop capture until ten sessions have passed without a failure and a second drill has succeeded.
 
 ## Reconciling after a failed push

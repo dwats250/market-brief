@@ -22,7 +22,7 @@ import zipfile
 from datetime import datetime
 
 import pytest
-from test_archive_push import REAL_GIT, SOURCE, TUE, Actions, bare, content_rows, full_clone, git, sweep, tool
+from test_archive_push import REAL_GIT, SOURCE, TUE, Actions, content_rows, full_clone, git, seeded, sweep, tool
 from test_cadence import TUE as CADENCE_TUE
 from test_cadence import Day
 from test_failure_classification import evidence_only, http_error
@@ -495,7 +495,7 @@ def test_two_sweeps_under_one_batch_never_record_one_path_with_two_contents(tmp_
 
 @pytest.mark.skipif(REAL_GIT is None, reason="git is required")
 def test_through_the_step_an_aged_out_failure_keeps_the_push_incomplete_until_it_is_archived(tmp_path):
-    remote, actions = bare(tmp_path / "archive.git"), Actions()
+    remote, actions = seeded(tmp_path / "archive.git"), Actions()
     receipt_entry(actions, 5)
     saved = actions.blobs.pop(5)
     assert archive(tmp_path, actions, remote, "600")[2]["state"] == "sweep_incomplete"
@@ -516,7 +516,7 @@ def test_through_the_step_an_aged_out_failure_keeps_the_push_incomplete_until_it
 
 @pytest.mark.skipif(REAL_GIT is None, reason="git is required")
 def test_through_the_step_a_coverage_gap_is_named_and_red(tmp_path, monkeypatch):
-    remote, actions = bare(tmp_path / "archive.git"), Actions()
+    remote, actions = seeded(tmp_path / "archive.git"), Actions()
     filler(actions, 1, 3)
     assert archive(tmp_path, actions, remote, "600")[2]["state"] == "archived"
     filler(actions, 100, 420)

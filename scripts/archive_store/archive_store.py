@@ -24,11 +24,12 @@ path recorded twice must name the same bytes, or `verify` fails.
     archive_store.py archive-run --runs runs --scratch DIR [--bundle F] [--source-repository OWNER/NAME]
                                  [--remote URL]            (the workflow step; reads MB_ARCHIVE_REPO/_TOKEN)
 
-`push` makes a shallow, blob-less, sparse clone of the remote (only the manifests are checked out, so its cost does
-not grow with the archive; an empty remote is initialised), adds the store's objects and manifests the remote lacks,
-verifies, commits and pushes; a rejected push is rebased onto the new tip and retried, never forced, and a commit that
-would delete or rewrite an archived file is refused. A token is never placed in a URL, in argv or in any git config
-file: it reaches git only as an environment-supplied `http.<origin>.extraheader`, and the clone is removed afterwards.
+`push` makes a shallow, blob-less, sparse clone of the remote (only the manifests are checked out, so its cost does not
+grow with the archive; an empty remote is initialised, except by `archive-run`, which refuses it), adds the store's
+objects and manifests the remote lacks, verifies, commits and pushes; a rejected push is rebased onto the new tip and
+retried, never forced, and a commit that would delete or rewrite an archived file is refused. A token is never placed
+in a URL, in argv or in any git config file: it reaches git only as an environment-supplied
+`http.<origin>.extraheader`, and the clone is removed afterwards.
 """
 
 import argparse
@@ -501,7 +502,10 @@ def sweep_artifacts(store, batch, repository, known_ids=(), gh_json=None, gh_byt
     the baseline: its listing's newest `max_pages` pages, the oldest id it saw (`baseline_from`) marking where the
     archive's own reconciliation begins. A wanted artifact that expired before the archive held it is quarantined with
     the reason `expired_before_archive` when it was pending or is not older than the baseline; older ones predate the
-    archive and are not the sweep's to report."""
+    archive and are not the sweep's to report.
+
+    An artifact over `max_bytes` is never downloaded. It is named under `oversize` by every push whose listing shows
+    it, and is not a failure of the push: it has to be taken by hand."""
     gh_json = gh_json or gh_api
     gh_bytes = gh_bytes or (lambda request: gh_api(request, binary=True))
     if not REPOSITORY.match(repository or ""):
@@ -531,19 +535,23 @@ def sweep_artifacts(store, batch, repository, known_ids=(), gh_json=None, gh_byt
         run = entry.get("workflow_run")
         identity, name = str(entry.get("id")), str(entry.get("name") or "")
         size = entry.get("size_in_bytes")
-        return (artifact_kind(name) in kinds and identity.isdigit() and identity not in known
+        fits = (artifact_kind(name) in kinds and identity.isdigit() and identity not in known
                 and isinstance(run, dict) and run.get("head_branch") == branch
                 # A fork's pull-request run can upload an artifact of any name from a branch it called main.
                 and type(run.get("repository_id")) is int and run.get("repository_id") == run.get("head_repository_id")
-                and ARTIFACT.match(_filename(entry)) is not None and type(size) is int and size <= max_bytes
-                and not held(entry))
+                and ARTIFACT.match(_filename(entry)) is not None and type(size) is int and not held(entry))
+        if fits and size > max_bytes:
+            if not entry.get("expired"):
+                oversize.add(_filename(entry))   # never taken, always named
+            return False
+        return fits
 
     def lost(identity):
         """An expired wanted artifact is the sweep's to report when it was owed (pending) or is not older than the
         archive's baseline; one older than the baseline predates the archive."""
         return identity in outstanding or (floor is not None and int(identity) >= floor)
 
-    listed, candidates, skipped, expired, seen, totals = 0, [], [], [], set(), set()
+    listed, candidates, skipped, expired, seen, totals, oversize = 0, [], [], [], set(), set(), set()
     newest = oldest = None
     page, reached, complete, out_of_time = 0, False, False, False
     while page < (max_pages if baseline else max_listing_pages) and (page < max_pages or not reached):
@@ -664,7 +672,7 @@ def sweep_artifacts(store, batch, repository, known_ids=(), gh_json=None, gh_byt
                 unverified=unverified, pages=page, watermark=watermark,
                 covered_through=covered if covered is not None else watermark, coverage_gap=gap or out_of_time,
                 listing_whole=whole, pending=len(left) + unfetched + len(fetch_failed), expired=sorted(lost_names),
-                pending_unreachable=sorted(fetch_failed))
+                pending_unreachable=sorted(fetch_failed), oversize=sorted(oversize))
 
 
 # --- verify / restore -----------------------------------------------------------------------------
@@ -740,13 +748,24 @@ def history_problems(store):
     return problems
 
 
+def _attempt(row):
+    """The workflow attempt whose files a pushed row belongs to, from its path (`runs/<session>/<checkpoint>/<id>` is
+    attempt 1, `<id>.<n>` attempt n)."""
+    parts = str(row.get("path")).split("/")
+    suffix = parts[3].partition(".")[2] if len(parts) > 3 else ""
+    return int(suffix) if suffix.isdigit() else 1
+
+
 def compare(store, inventories):
     """The archive against inventories that do not come from it: what they list and it lacks.
 
     A line is either a logical file (`path`, `sha256`) of an inventory kept elsewhere, or a GitHub artifact (`id`,
     `name`, `digest`, `workflow_run`), as `gh api --paginate repos/O/R/actions/artifacts --jq '.artifacts[]'` prints
-    it. A run or continuity artifact counts as held when the archive has that run's own files."""
-    by_path, by_artifact, pushed = {}, {}, set()
+    it. A run or continuity artifact the archive does not hold as a zip counts as held when the archive has that run's
+    own files. A re-run shares its run id and GitHub's listing does not say which attempt made an artifact, so one
+    attempt's files answer for one artifact of that kind only, and never for one listed after more earlier ones than
+    the attempt has predecessors. When artifacts are left over, all the run's unmatched ones are named as unproven."""
+    by_path, by_artifact, pushed, runs = {}, {}, {}, {}
     for _, _, row in rows(store):
         intact = object_path(store, row["sha256"]).is_file()
         if not intact:
@@ -754,7 +773,8 @@ def compare(store, inventories):
         by_path[row["path"]] = row["sha256"]
         if row.get("artifact_id"):
             by_artifact[str(row["artifact_id"])] = row["sha256"]
-        pushed.add((row.get("kind"), str(row.get("run_id"))))
+        if row.get("kind") in HELD_AS.values():
+            pushed.setdefault((row["kind"], str(row.get("run_id"))), set()).add(_attempt(row))
     listed, held, as_files, ignored, problems = 0, 0, 0, 0, []
     for inventory in inventories:
         for line in Path(inventory).read_text().splitlines():
@@ -769,10 +789,12 @@ def compare(store, inventories):
                 name = f"{entry['name']} (artifact {entry['id']})"
                 expected = str(entry.get("digest") or "").removeprefix("sha256:") or None
                 actual = by_artifact.get(str(entry["id"]))
-                run = str((entry.get("workflow_run") or {}).get("id"))
-                if actual is None and (HELD_AS.get(artifact_kind(entry["name"])), run) in pushed:
-                    as_files += 1
-                    continue
+                kind = HELD_AS.get(artifact_kind(entry["name"]))
+                if kind:
+                    group = (kind, str((entry.get("workflow_run") or {}).get("id")))
+                    runs.setdefault(group, {})[int(entry["id"])] = None if actual else name
+                    if actual is None and group in pushed:
+                        continue   # judged below, with every artifact of that run
             else:
                 ignored += 1
                 continue
@@ -782,6 +804,21 @@ def compare(store, inventories):
                 problems.append(f"{name}: the archive holds other bytes")
             else:
                 held += 1
+    for group, artifacts in runs.items():
+        attempts = sorted(pushed.get(group, ()))
+        unmatched = [(rank, artifacts[i]) for rank, i in enumerate(sorted(artifacts), 1) if artifacts[i]]
+        if not attempts or not unmatched:
+            continue
+        free = list(attempts)
+        for rank, _ in unmatched:
+            fit = next((a for a in free if a >= rank), None)
+            if fit is None:
+                problems += [f"{name}: not proven held; the archive has the files of attempt "
+                             f"{', '.join(map(str, attempts))} of run {group[1]} only" for _, name in unmatched]
+                break
+            free.remove(fit)
+        else:
+            as_files += len(unmatched)
     return dict(ok=listed > 0 and not problems, listed=listed, held=held, held_as_run_files=as_files, ignored=ignored,
                 problems=problems)
 
@@ -828,22 +865,26 @@ def status(store, recent=60):
 
     A workflow run is archived when the store holds its run folder (`run-file` rows) or its run artifact (`run`
     rows). Each of the newest `recent` archived receipts that claims a published page or an advanced continuity names
-    a run that must be archived; any that is not is listed, and `ok` is False. The newest run's own receipt arrives
+    a run that must be archived; any that is not is listed, and `ok` is False. A re-run's receipt needs the files of
+    its own attempt (or a run artifact, which does not say its attempt). The newest run's own receipt arrives
     with the next run's push, so compare `last_archived_run` with GitHub's newest successful run for the last hour."""
     store = Path(store)
-    kinds, archived, receipts = {}, {}, {}
+    kinds, archived, receipts, attempts = {}, {}, {}, {}
     for _, _, row in rows(store):
         kinds[row.get("kind")] = kinds.get(row.get("kind"), 0) + 1
         run = str(row.get("run_id") or "")
         if row.get("kind") in ("run", "run-file") and _number(run) >= 0:
             archived.setdefault(run.split(".")[0], dict(run_id=run.split(".")[0], session=row.get("session"),
                                                         checkpoint=row.get("checkpoint")))
+            # A run artifact (a zip) does not say its attempt, so it answers for any.
+            attempts.setdefault(run.split(".")[0], set()).add(str(_attempt(row)) if row["kind"] == "run-file" else None)
         elif row.get("kind") == "receipt" and _number(run) >= 0:
-            receipts[run] = row
-    newest = sorted(receipts, key=_number)[-recent:] if recent else sorted(receipts, key=_number)
+            receipts[(_number(run), _number(row.get("artifact_id")), row["path"])] = row
+    newest = sorted(receipts)[-recent:] if recent else sorted(receipts)
     unreadable, published, missing = 0, [], []
-    for run in newest:
-        row = receipts[run]
+    for key in newest:
+        row = receipts[key]
+        run = str(row["run_id"])
         try:
             _, receipt = _zip_json(object_path(store, row["sha256"]).read_bytes(), ".json")
         except (OSError, zipfile.BadZipFile, ValueError):
@@ -857,12 +898,13 @@ def status(store, recent=60):
             published.append(entry)
         elif receipt.get("continuity") != "advanced":
             continue
-        if run not in archived:
-            missing.append(entry)
+        claimed = str(receipt.get("run_attempt") or "")
+        if run not in archived or (claimed and not {claimed, None} & attempts[run]):
+            missing.append(dict(entry, run_attempt=claimed) if claimed not in ("", "1") else entry)
     last = max(archived, key=_number) if archived else None
     return dict(ok=not missing, kinds=dict(sorted(kinds.items(), key=str)), archived_runs=len(archived),
                 last_archived_run=archived.get(last), last_archived_receipt=(
-                    dict(run_id=newest[-1], session=receipts[newest[-1]].get("session"),
+                    dict(run_id=str(receipts[newest[-1]]["run_id"]), session=receipts[newest[-1]].get("session"),
                          checkpoint=receipts[newest[-1]].get("checkpoint")) if newest else None),
                 last_published_run=published[-1] if published else None, receipts_checked=len(newest),
                 receipts_unreadable=unreadable, published_or_accepted_without_run=missing)
@@ -965,12 +1007,15 @@ def staged_is_append_only(clone, env=None):
     return True
 
 
-def push(store, remote, workdir, message, attempts=3, token=None, before_copy=None, backoff=5):
+def push(store, remote, workdir, message, attempts=3, token=None, before_copy=None, backoff=5, seeded=False):
     """Shallow, blob-less, sparse clone; add what the remote lacks; verify; commit; push (see the module docstring).
 
     `before_copy(clone_rows)` runs after the clone with the remote's manifest rows, and may add to `store` (the
     workflow's sweep). The local store is verified in full; the clone is verified with the remote's own objects taken
-    as present. The clone is removed whatever happens."""
+    as present. The clone is removed whatever happens.
+
+    With `seeded` (the workflow step) a remote without a commit is refused: the archive was seeded before the push was
+    switched on, so an empty one was emptied or replaced, and starting a new archive there would hide the loss."""
     workdir = Path(workdir).resolve()
     env = git_env(remote, token)
     if workdir.exists():
@@ -981,6 +1026,10 @@ def push(store, remote, workdir, message, attempts=3, token=None, before_copy=No
         git("clone", "--quiet", "--depth=1", "--no-tags", "--filter=blob:none", "--sparse", str(remote),
             str(workdir), cwd=workdir.parent, env=env)
         empty = git("rev-parse", "--verify", "--quiet", "HEAD", cwd=workdir, check=False, env=env).returncode != 0
+        if empty and seeded:
+            raise SystemExit("refusing to push: the archive repository has no commit on its default branch; it was "
+                             "never seeded, or its history was deleted. Do not re-seed it before looking at the "
+                             "second copy")
         if empty:
             git("symbolic-ref", "HEAD", "refs/heads/main", cwd=workdir, env=env)
         else:
@@ -1103,7 +1152,7 @@ def archive_run(runs, scratch, bundle=None, remote=None, source_repository=None,
 
         checkpoint = environment.get("CHECKPOINT") or "run"
         result["push"] = push(store, remote, scratch / "clone", f"Archive {checkpoint} {run_id or 'local'}",
-                              token=token, before_copy=swept)
+                              token=token, before_copy=swept, seeded=True)
         result["push"].pop("verify", None)
         result["state"] = "archived" if result["run"]["eligible"] else "not_eligible"
         swept_result = result.get("sweep") or {}
@@ -1145,6 +1194,14 @@ def announce_sweep(sweep):
         print(f"NOTICE / archive-push / {action}", flush=True)
         if os.environ.get("GITHUB_ACTIONS") == "true":
             print(f"::warning title=Market Brief archive sweep quarantined an artifact::{action}", flush=True)
+    large = sweep.get("oversize") or []
+    if large:
+        action = (f"the sweep skipped {len(large)} artifact{'s' if len(large) != 1 else ''} over its size limit "
+                  f"({', '.join(large)}); take {'them' if len(large) != 1 else 'it'} by hand from the 30-day artifacts "
+                  "while they exist (docs/run-archive-v2.md)")
+        print(f"NOTICE / archive-push / {action}", flush=True)
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::warning title=Market Brief archive sweep skipped an oversize artifact::{action}", flush=True)
     if sweep.get("unverified"):
         print(f"NOTICE / archive-push / {len(sweep['unverified'])} swept artifact"
               f"{'s' if len(sweep['unverified']) != 1 else ''} accepted without a digest check (GitHub listed none)",

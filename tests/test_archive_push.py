@@ -57,6 +57,13 @@ def bare(path):
     return path
 
 
+def seeded(path):
+    """A bare archive that already holds a store, as step 5 of the activation checklist leaves it."""
+    seed = small_store(path.parent / f"{path.name}-seed", "seed")
+    tool.push(seed, str(bare(path)), path.parent / "seed-work", "Seed")
+    return path
+
+
 def full_clone(remote, target):
     git("clone", "--quiet", str(remote), str(target))
     return target
@@ -399,7 +406,7 @@ def test_the_sweep_adds_earlier_runs_receipts_and_attempt_records_digest_checked
     assert result == dict(listed=9, candidates=2, ingested=2, deferred=0, digest_mismatches=[], download_errors=0,
                           unresolved=0, quarantined=[], newly_quarantined=[], unverified=[], pages=1,
                           watermark=None, covered_through=19, coverage_gap=False, listing_whole=True, pending=0,
-                          expired=[], pending_unreachable=[])
+                          expired=[], pending_unreachable=[], oversize=[])
     rows = {row["kind"]: row for _, _, row in tool.rows(store)}
     assert rows["receipt"]["path"] == "artifacts/2026-12-09_market-brief-receipt-2026-12-09-PREMARKET-500_11.zip"
     assert rows["receipt"]["run_id"] == "500" and rows["receipt"]["origin"] == "workflow-sweep"
@@ -415,7 +422,7 @@ def test_the_sweep_adds_earlier_runs_receipts_and_attempt_records_digest_checked
 
 def test_the_sweep_takes_the_run_and_continuity_artifacts_of_a_run_the_archive_does_not_hold(tmp_path):
     """MI-CHRISTMAS-02: a run whose push failed, or that was not eligible, is recovered by the next push."""
-    remote, actions = bare(tmp_path / "remote.git"), Actions()
+    remote, actions = seeded(tmp_path / "remote.git"), Actions()
 
     def push_run(number, *, published=True, remote_url=remote):
         runs = tmp_path / f"runs-{number}" / "runs"
@@ -445,6 +452,132 @@ def test_the_sweep_takes_the_run_and_continuity_artifacts_of_a_run_the_archive_d
     listing.write_text("".join(json.dumps(entry) + "\n" for entry in actions.entries))
     report = tool.compare(clone, [listing])
     assert report["ok"] and (report["listed"], report["held"], report["held_as_run_files"]) == (10, 4, 6)
+
+
+def rerun_store(tmp_path, *attempts):
+    """A store holding run 205's own files of the given attempts, as the workflow pushes them."""
+    store = tmp_path / ("store-" + "-".join(map(str, attempts)))
+    for attempt in attempts:
+        runs = tmp_path / f"attempt-{attempt}" / "runs"
+        if not runs.exists():
+            run_folder(runs, attempt=False, note=attempt, **ACCEPTED)
+        tool.ingest_run(store, f"run-205-{attempt}", runs, None, "205", str(attempt), require_eligible=True)
+    return store
+
+
+def test_compare_never_lets_one_attempts_files_answer_for_another_attempts_artifact(tmp_path):
+    """MI-CHRISTMAS-02 review 1: attempt 1 archived, attempt 2's push failed; compare said complete."""
+    actions, listing = Actions(), tmp_path / "github.jsonl"
+    actions.add(2050, "market-brief-run-PREMARKET-205", run=205)
+    second = actions.add(2060, "market-brief-run-PREMARKET-205", run=205)
+
+    def report(store, *skip):
+        listing.write_text("".join(json.dumps(e) + "\n" for e in actions.entries if e["id"] not in skip))
+        return tool.compare(store, [listing, listing])                           # listed twice is still one artifact
+
+    first_only = report(rerun_store(tmp_path, 1))
+    assert not first_only["ok"] and first_only["held_as_run_files"] == 0
+    assert ["2050" in p or "2060" in p for p in first_only["problems"]] == [True, True]
+    assert "attempt 1 of run 205 only" in first_only["problems"][0]
+    assert not report(rerun_store(tmp_path, 2))["ok"]                            # attempt 1's evidence is the lost one
+    assert report(rerun_store(tmp_path, 1, 2))["ok"]
+    assert report(rerun_store(tmp_path, 1), 2060)["ok"]                          # no re-run: one artifact, one attempt
+
+    def hold(store, identity, data):
+        folder = tmp_path / f"zips-{identity}"
+        folder.mkdir(exist_ok=True)
+        path = folder / f"2026-12-09_market-brief-run-PREMARKET-205_{identity}.zip"
+        path.write_bytes(data)
+        tool.ingest_artifacts(store, "reconcile", "laptop", [path])
+        return store
+
+    held_first = hold(rerun_store(tmp_path, 1), 2050, actions.blobs[2050])       # attempt 1 held twice, 2 not at all
+    assert "2060" in report(held_first)["problems"][0]
+    assert report(hold(held_first, 2060, second))["ok"]
+
+
+def test_status_names_a_rerun_whose_own_files_are_not_in_the_archive(tmp_path):
+    store, zips = rerun_store(tmp_path, 1), tmp_path / "zips"
+    zips.mkdir()
+    for attempt in (1, 2):
+        (zips / f"2026-12-09_market-brief-receipt-{TUE}-PREMARKET-205_{2050 + attempt}.zip").write_bytes(artifact_zip(
+            "r.json", dict(outcome="published", published=True, session_date=TUE, checkpoint="PREMARKET",
+                           run_id="205", run_attempt=str(attempt))))
+    tool.ingest_artifacts(store, "receipts", "test", [zips])
+    state = tool.status(store)
+    assert not state["ok"] and state["receipts_checked"] == 2
+    assert [(e["run_id"], e["run_attempt"]) for e in state["published_or_accepted_without_run"]] == [("205", "2")]
+    runs = tmp_path / "attempt-2" / "runs"
+    run_folder(runs, attempt=False, **ACCEPTED)
+    tool.ingest_run(store, "run-205-2", runs, None, "205", "2", require_eligible=True)
+    assert tool.status(store)["ok"]
+
+
+def test_the_workflow_step_refuses_an_archive_that_was_emptied_or_never_seeded(tmp_path, monkeypatch, capsys):
+    """MI-CHRISTMAS-02 review 3: with `main` deleted the next push started a new archive and said `archived`."""
+    remote, runs = seeded(tmp_path / "archive.git"), tmp_path / "runs"
+    run_folder(runs, **ACCEPTED)
+    monkeypatch.setenv("GITHUB_RUN_ID", "600")
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    step = ["archive-run", "--runs", str(runs), "--scratch", str(tmp_path / "scratch"), "--remote", f"file://{remote}"]
+    assert tool.main(step) == 0
+    git("update-ref", "-d", "refs/heads/main", cwd=remote)
+    capsys.readouterr()
+    assert tool.main(step) == 1
+    printed = capsys.readouterr().out
+    assert "ALARM / archive-push / refusing to push: the archive repository has no commit" in printed
+    assert git("for-each-ref", cwd=remote) == ""                                 # nothing was started in its place
+    # Seeding stays possible, through the command that is for it.
+    assert tool.push(small_store(tmp_path / "again"), str(remote), tmp_path / "w", "Seed")["pushed"]
+
+
+def test_the_weekly_second_copy_refuses_a_rewritten_a_restarted_and_a_deleted_history(tmp_path):
+    guide = (ROOT / "docs/run-archive-v2.md").read_text()
+    command = "git -C archive-second.git fetch origin main:main"
+    assert command in guide and "at least once a week" in guide
+    remote = seeded(tmp_path / "remote.git")
+    second = tmp_path / "archive-second.git"
+    git("clone", "--quiet", "--bare", str(remote), str(second))
+    tool.push(small_store(tmp_path / "s1", "one"), str(remote), tmp_path / "w", "one")
+    fetch = ["-C", str(second), *command.split()[3:]]
+    git(*fetch)
+    kept = git("rev-parse", "main", cwd=second)
+    assert kept == git("rev-parse", "main", cwd=remote)
+
+    def refused():
+        assert subprocess.run([REAL_GIT, *fetch], capture_output=True).returncode != 0
+        assert git("rev-parse", "main", cwd=second) == kept
+
+    git("update-ref", "refs/heads/main", "main~1", cwd=remote)                   # dropped, then built on
+    tool.push(small_store(tmp_path / "s2", "two"), str(remote), tmp_path / "w", "two")
+    refused()
+    git("update-ref", "-d", "refs/heads/main", cwd=remote)
+    refused()
+    tool.push(small_store(tmp_path / "s3", "three"), str(remote), tmp_path / "w", "new")
+    refused()
+
+
+def test_an_artifact_over_the_size_limit_is_named_by_the_sweep(tmp_path, monkeypatch, capsys):
+    actions = Actions()
+    actions.add(80, "market-brief-run-PREMARKET-800", run=800)
+    actions.add(81, "market-brief-run-OPEN_1M-801", run=801, expired=True)
+    actions.add(82, "github-pages", run=802)
+    actions.add(83, "market-brief-receipt-2026-12-09-PREMARKET-800", run=800)
+    for entry in actions.entries[:3]:
+        entry["size_in_bytes"] = 5_000_001
+    name = "2026-12-09_market-brief-run-PREMARKET-800_80.zip"
+    result = sweep(tmp_path / "store", actions)
+    assert result["oversize"] == [name]
+    assert (result["ingested"], result["unresolved"]) == (1, 0)
+    assert sweep(tmp_path / "store", actions)["oversize"] == [name]              # named for as long as it is listed
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    tool.announce_sweep(result)
+    printed = capsys.readouterr().out
+    assert "NOTICE / archive-push / the sweep skipped 1 artifact over its size limit (" + name in printed
+    assert "::warning title=Market Brief archive sweep skipped an oversize artifact::" in printed
+    monkeypatch.delenv("GITHUB_ACTIONS")
+    tool.announce_sweep(sweep(tmp_path / "other", Actions()))
+    assert capsys.readouterr().out == ""
 
 
 def test_a_pending_run_artifact_stays_owed_after_a_rerun_pushed_the_runs_own_files(tmp_path):
@@ -555,7 +688,7 @@ def test_a_malformed_listing_is_an_error(tmp_path):
 
 
 def test_one_push_carries_the_run_its_bundle_and_the_earlier_accounting_and_restores_byte_for_byte(tmp_path):
-    remote = bare(tmp_path / "archive.git")
+    remote = seeded(tmp_path / "archive.git")
     url = f"file://{remote}"
     actions = Actions()
     environment = dict(GITHUB_RUN_ID="600", GITHUB_RUN_ATTEMPT="1", CHECKPOINT="PREMARKET")
@@ -603,7 +736,7 @@ def test_one_push_carries_the_run_its_bundle_and_the_earlier_accounting_and_rest
 
 
 def test_a_sweep_that_cannot_list_still_pushes_the_run_and_is_reported(tmp_path):
-    remote = bare(tmp_path / "archive.git")
+    remote = seeded(tmp_path / "archive.git")
     runs = tmp_path / "runs"
     run_folder(runs, **ACCEPTED)
 

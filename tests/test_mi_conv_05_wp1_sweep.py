@@ -18,10 +18,10 @@ from test_archive_push import (
     SOURCE,
     TUE,
     Actions,
-    bare,
     content_rows,
     full_clone,
     run_folder,
+    seeded,
     sweep,
     tool,
 )
@@ -201,7 +201,7 @@ def archive(tmp_path, actions, remote, run_id):
 
 
 def test_a_quarantined_artifact_is_reported_apart_and_the_push_is_green_from_the_third_attempt(tmp_path):
-    remote, actions = bare(tmp_path / "archive.git"), bad_actions()
+    remote, actions = seeded(tmp_path / "archive.git"), bad_actions()
     states = []
     for run_id in ("600", "601", "602", "603"):
         runs, environment, result = archive(tmp_path, actions, remote, run_id)
@@ -216,7 +216,7 @@ def test_a_quarantined_artifact_is_reported_apart_and_the_push_is_green_from_the
 
 
 def test_the_step_prints_a_notice_and_leaves_the_result_file_for_the_receipt(tmp_path, monkeypatch, capsys):
-    remote, actions = bare(tmp_path / "archive.git"), bad_actions()
+    remote, actions = seeded(tmp_path / "archive.git"), bad_actions()
     for run_id in ("600", "601"):
         archive(tmp_path, actions, remote, run_id)
     monkeypatch.setattr(tool, "gh_api", lambda args, binary=False, timeout=60: (
@@ -365,7 +365,7 @@ def test_attempt_rows_that_name_a_failed_download_do_not_count(tmp_path):
 
 
 def test_through_the_step_an_outage_is_sweep_incomplete_on_every_push_then_clears(tmp_path):
-    remote, actions = bare(tmp_path / "archive.git"), outage_actions(6)
+    remote, actions = seeded(tmp_path / "archive.git"), outage_actions(6)
     for run_id in ("600", "601", "602", "603", "604"):
         _, _, result = archive(tmp_path, actions, remote, run_id)
         assert result["state"] == "sweep_incomplete" and result["sweep"]["unresolved"] == 6, run_id

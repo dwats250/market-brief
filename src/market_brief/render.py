@@ -60,6 +60,7 @@ from .curve import (
 from .distribution_gate import ADJUSTED, WITHHELD_NOTE, adjustment_label
 from .evidence import (
     ET,
+    FED_STATEMENT,
     NEAR_CLOSE_WINDOW,
     PLACEHOLDER,
     ROOT,
@@ -70,6 +71,7 @@ from .evidence import (
     read_json,
     timestamp,
 )
+from .fed_decision import UNIT as TARGET_UNIT
 from .metrics import rank_by_spread
 from .schedule import CHECKPOINT_KINDS, VANCOUVER_LABEL, checkpoint_kind, next_checkpoint, session_relation
 from .session_timeline import for_packet as timeline_view
@@ -143,6 +145,10 @@ RELEASE_LINES = (("Payrolls", ("nonfarm payroll change",)), ("Unemployment", ("u
                  ("CPI", ("CPI-U all items, monthly change", "CPI-U all items, 12-month change")),
                  ("Core CPI", ("CPI-U all items less food and energy, monthly change",
                                "CPI-U all items less food and energy, 12-month change")),
+                 ("PPI", ("PPI final demand, monthly change", "PPI final demand, 12-month change")),
+                 ("PPI less foods, energy, trade",
+                  ("PPI final demand less foods, energy and trade services, monthly change",
+                   "PPI final demand less foods, energy and trade services, 12-month change")),
                  ("Job openings", ("job openings level",)), ("Openings rate", ("job openings rate",)),
                  ("Labor productivity", ("nonfarm business labor productivity",)),
                  ("Unit labor costs", ("nonfarm business unit labor costs",)))
@@ -663,6 +669,8 @@ def formatted(row):
     value, unit = row["value"], row["unit"]
     if unit in RATE_UNITS:
         return rate_display(value, unit)
+    if unit == TARGET_UNIT:
+        return f"{value:.2f}%"
     if unit in RELEASE_UNITS:
         return release_display(value, unit)
     if unit in ISSUER_UNITS:
@@ -1153,7 +1161,7 @@ def rates_chart(points):
                          f"{short_date(points[0]['date'])} to {short_date(points[-1]['date'])}."))
 
 
-def funding_view(funding, run_date):
+def funding_view(funding, run_date, decided=None):
     """SOFR, EFFR and their spread, each dated; a funding rate more than five days old shows its level only."""
     if not funding or not (funding.get("sofr") or funding.get("effr")):
         return None
@@ -1189,8 +1197,12 @@ def funding_view(funding, run_date):
                       f"{short_date(trend[-1]['date'])}), SOFR ranged {min(sofr):.2f}–{max(sofr):.2f}% and "
                       f"SOFR minus EFFR {min(t['spread_bp'] for t in trend)} to "
                       f"{max(t['spread_bp'] for t in trend)} bp.")
-    return dict(rows=rows, spread=spread_line, trend=trend_text, explainer=funding["explainer"],
-                target=f"FOMC target range {target[0]:.2f}–{target[1]:.2f}%" if target else "")
+    text = f"FOMC target range {target[0]:.2f}–{target[1]:.2f}%" if target else ""
+    if text and decided and list(target) != decided:
+        # EFFR's range is the one in force on its own date; a newer decision is on this page.
+        text += (f" on {short_date(funding['effr']['date'])}, before the decision to "
+                 f"{decided[0]:.2f}–{decided[1]:.2f}%")
+    return dict(rows=rows, spread=spread_line, trend=trend_text, explainer=funding["explainer"], target=text)
 
 
 def rates_panel(packet, catalog):
@@ -1256,7 +1268,10 @@ def rates_panel(packet, catalog):
         elif v:
             vol = dict(text=f"Not enough history: {v['changes']} daily changes, {v['window']} needed.",
                        explainer=VOL_EXPLAINER)
-    funding = funding_view(record.get("funding"), run_date)
+    limits = {row["id"]: row["value"] for row in packet["observations"]
+              if row["source_id"] == FED_STATEMENT and row["status"] in USABLE}
+    decided = [limits.get("fed-target-lower"), limits.get("fed-target-upper")]
+    funding = funding_view(record.get("funding"), run_date, decided if None not in decided else None)
     if funding:
         ids += [i for i in ("nyfed-sofr", "nyfed-sofr-change", "nyfed-effr", "nyfed-effr-change", "nyfed-sofr-effr")
                 if i in catalog]
@@ -1269,7 +1284,29 @@ def rates_panel(packet, catalog):
                 caveat=PANEL_CAVEAT if rows else "", proof_ids=ids)
 
 
-def release_cards(rows, events, sources=(), unpublished=()):
+def prior_line(members):
+    """The previous month's change beside the new one (`CPI −0.1%`), from rows that carry it: the figure this release
+    gives now, which can differ from the one first published, so the label says so."""
+    names = {metrics[0]: label for label, metrics in RELEASE_LINES}
+    rows = [row for row in members if row.get("prior_period") and row["metric"] in names]
+    if not rows:
+        return None
+    return dict(label=f"{SHORT_MONTH_NAMES[int(rows[0]['prior_period'][5:]) - 1]}, as now restated",
+                values=[f"{names[row['metric']]} {formatted(dict(row, value=row['prior_value']))} m/m" for row in rows])
+
+
+def decision_lines(members):
+    """The FOMC decision: the range now, and what changed from the range before."""
+    rows = {row["id"]: row for row in members}
+    lower, upper, change = (rows.get(f"fed-target-{name}") for name in ("lower", "upper", "change"))
+    if not (lower and upper and change):
+        return []
+    before = f"{lower['prior_value']:.2f}–{upper['prior_value']:.2f}%"
+    return [dict(label="Target range", values=[f"{lower['value']:.2f}–{upper['value']:.2f}%"]),
+            dict(label="Decision", values=[f"{formatted(change)} from {before}" if change["value"] else "no change"])]
+
+
+def release_cards(rows, events, sources=(), unpublished=(), session=None):
     """One card per admitted release, from this run's rows (the observed clock): its official time, family, reference
     month and values, and the IDs of the calendar events it has now happened for, which leave What matters next.
     `unpublished` holds the rows of measures the release itself states are unavailable; each is named on the card of its
@@ -1282,7 +1319,11 @@ def release_cards(rows, events, sources=(), unpublished=()):
         by_metric = {row["metric"]: row for row in members}
         absent = {row["metric"] for row in unpublished
                   if (row["observed_at"], row["topic"], row.get("reference_period")) == (released, title, period)}
-        lines = []
+        decision = members[0]["source_id"] == FED_STATEMENT
+        lines = decision_lines(members) if decision else []
+        unread = any(source.get("status") == "DEGRADED" for source in sources
+                     if source["id"] in {row["source_id"] for row in members})
+        partial = unread and title == FAMILIES["ppi"]["title"]  # each half of a pair that was not read is named
         for label, metrics in RELEASE_LINES:
             parts = []
             for metric in metrics:
@@ -1291,19 +1332,24 @@ def release_cards(rows, events, sources=(), unpublished=()):
                     parts.append(f"{formatted(by_metric[metric])} {word}" if word else formatted(by_metric[metric]))
                 elif metric in absent:
                     parts.append(f"{word} unavailable" if word else "unavailable")
+                elif partial and metric.startswith("PPI "):
+                    parts.append(f"{word} not read")
             if parts:
                 lines.append(dict(label=label, values=[" · ".join(parts)]))
         for label, metric in (("Canadian employment change", "Canadian employment change"),
                               ("Canadian unemployment", "Canadian unemployment rate")):
             if metric in by_metric:
                 lines.append(dict(label=label, values=[formatted(by_metric[metric])]))
+        earlier = prior_line(members)
+        if earlier:
+            lines.append(earlier)
         revisions = sorted((row for row in members if row["metric"] in
                             (REVISION, JOLTS_REVISION, PRODUCTIVITY_REVISION)),
                            key=lambda row: row.get("revised_period", row.get("revised_month", "")))
         combined = [row for row in members if row["metric"] == COMBINED]
-        unread = any(source.get("status") == "DEGRADED" for source in sources
-                     if source["id"] in {row["source_id"] for row in members})
-        if unread and not (revisions or combined):
+        if partial:
+            lines.append(dict(label="Incomplete", values=["part of the release was not read"]))
+        elif unread and not (revisions or combined):
             # The release states revisions that did not read cleanly; the card says so instead of looking complete.
             lines.append(dict(label="Revisions", values=["not read from the release"]))
         if revisions or combined:
@@ -1325,7 +1371,9 @@ def release_cards(rows, events, sources=(), unpublished=()):
                         (EVENT_TITLE.fullmatch(event.get("title") or "") or [None, None])[1]) == title_family
                          or title == "Statistics Canada Labour Force Survey"
                          and event.get("title", "").startswith(title + " for "))]
-        cards.append(dict(time=pacific_time(released), title=title, period=period_name(period), lines=lines,
+        # A decision is carried into the next sessions, so its card is dated in any session but its own.
+        clock = release_clock(members[0], session) if decision else pacific_time(released)
+        cards.append(dict(time=clock, title=title, period=period_name(period), lines=lines,
                           ids=[row["id"] for row in members], events=happened))
     return cards
 
@@ -2062,7 +2110,8 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
     # A release whose official values are admitted has happened: its card in Macro & rates is its one home, so it is no
     # longer listed among the events that matter next.
     cards = [dict(card, proof=refs(card["ids"], catalog))
-             for card in release_cards(releases, packet["events"], packet["sources"], unpublished)]
+             for card in release_cards(releases, packet["events"], packet["sources"], unpublished,
+                                       packet["run"]["session"])]
     happened = {ident for card in cards for ident in card["events"]}
     # An event whose scheduled time has passed without admitted values (Real Earnings; a release the collector
     # does not read) is no longer ahead: report only that the scheduled time passed and values were not collected.

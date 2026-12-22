@@ -28,7 +28,10 @@ NEAR_CLOSE_WINDOW = timedelta(minutes=15)
 NEAR_CLOSE_GRACE = timedelta(minutes=90)
 # An official release value (`actuals.py`) also names the month it measures, and a payroll revision the month it revises
 # and that month's previous and revised estimates. Only release rows carry these fields.
-RELEASE_FIELDS = ("reference_period", "revised_month", "revised_period", "revised_from", "revised_to")
+# (`prior_value`, `prior_period`): what the same source states for the period before, on the readers that read it.
+RELEASE_FIELDS = ("reference_period", "revised_month", "revised_period", "revised_from", "revised_to", "prior_value",
+                  "prior_period")
+FED_STATEMENT = "fed-statement"  # `fed_decision.py`: the one release source current for the two-day context window
 REFERENCE_PERIOD = re.compile(r"\d{4}-(?:(?:0[1-9]|1[0-2])|Q[1-4])")
 # An issuer's reported result (`issuer.py`) names its fiscal quarter and accounting basis instead of a reference month,
 # and the context item (the official release) it was read from. Only issuer result rows carry these fields.
@@ -271,12 +274,19 @@ def normalize_observation(raw, now, near_close=None, session_close=None):
             observed = timestamp(row["observed_at"])
             if observed > now or observed > retrieved:
                 return reject("INVALID", "release published after collection")
-            if observed.astimezone(ET).date() != now.astimezone(ET).date():
+            if row["source_id"] == FED_STATEMENT:
+                # An afternoon decision first reaches the analyst the next morning, dated by its own clock, for as long
+                # as the statement itself is carried as context.
+                if now - observed > CONTEXT_WINDOW:
+                    return reject("STALE", "FOMC decision older than the two-day context window")
+            elif observed.astimezone(ET).date() != now.astimezone(ET).date():
                 return reject("STALE", "release published in an earlier session")
             fields = {key: raw[key] for key in RELEASE_FIELDS if raw.get(key) is not None}
             if not REFERENCE_PERIOD.fullmatch(str(fields.get("reference_period", ""))):
                 return reject("INVALID", "release without a reference month")
-            if (not all(finite(fields[key]) for key in ("revised_from", "revised_to") if key in fields)
+            if (not all(finite(fields[key]) for key in ("revised_from", "revised_to", "prior_value")
+                        if key in fields)
+                    or (fields.get("prior_period") and not REFERENCE_PERIOD.fullmatch(str(fields["prior_period"])))
                     or (fields.get("revised_month") and not re.fullmatch(r"\d{4}-(?:0[1-9]|1[0-2])",
                                                                           str(fields["revised_month"])))
                     or (fields.get("revised_period") and not REFERENCE_PERIOD.fullmatch(

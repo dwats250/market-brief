@@ -1,0 +1,41 @@
+# When something beneath or beside the index earns space: rules `beneath.v1`
+Fixed Dec 22 2026, 14:27:02 MST, before any figure of the second half was run through them.
+
+**What I had seen.** The opening records of Oct 7 to Nov 13 (24 sessions, with their midday and closing records), and the closing and 10:00 error of the weight file over all dates.
+**Not clean:** the lane's reading list already told me whole-period counts for *other* thresholds (a RSP gap of 0.5 points fires on 24 of 49; TLT moves of 0.4% were right on 19 of 20; Dec 22, 18, 17 and 7 are known interesting days), and I had read another lane's selector with its limits (gap 0.75, size 2, link 0.5). So the second half is a fair test of these exact rules, not a blind one.
+
+## Clock and scale
+- Judged once a session, at the opening analysis (10:00 New York). Later editions only follow a record; they never start one.
+- **Size** = today's move divided by the standard deviation of that instrument's last 20 completed daily moves (known payout days left out). Half an hour is compared with full days on purpose: it makes every limit hard to reach.
+- An instrument is silent when its print is missing or older than 20 minutes, its previous close is not the last session's, it holds fewer than 20 completed moves, or a payout is due, possible or simply not known for that day.
+
+## The rules
+| Key | Fires when | Why it may take space |
+|---|---|---|
+| `P1` participation against the index | SPY moved 0.25% or more; the equal-weight fund RSP is at zero or on the other side; the gap between them is at least 1 typical daily gap (own 20 sessions) | contradicts the index figure printed at the top |
+| `P2` a quiet index over a broad move | SPY moved less than 0.25%; RSP moved 0.50% or more; the gap is at least 1 typical daily gap | the printed index figure hides it |
+| `M` a large company the page does not print | Broadcom, AMD, Micron or Tesla: size 3 or more **and** an estimated pull on SPY of 0.10 points or more | extreme on its own history, and absent from the page |
+| `B1` long Treasuries, unusual | TLT size 2 or more | extreme on its own history |
+| `B2` long Treasuries against the printed curve | the page's official 30-year change is 3 bp or more; TLT moved 0.40% or more **and** size 1 or more, in the direction that would undo it | limits the printed curve, which is the previous day's |
+| `O` oil, unusual | USO size 2 or more | extreme, and no crude figure is on the page |
+
+- Theory for the limits: one typical day in half an hour is a lot for a gap, and P also needs a disagreement in direction; two for a single market; three for a single company, because four are watched and companies report news one at a time.
+- **A check on P:** where the Lab's count of about 500 stocks exists, P1 is withheld if the median stock moved 0.10% or more the *same* way as SPY, P2 if the median moved 0.10% or more against RSP.
+- **Contribution never fires by itself.** "A few companies made most of the move" is the ordinary state (62% of sessions in the earlier study). It explains a P or M record, marked as an estimate.
+- **Gold does not fire** (its unusual days are already printed and named by the analysis). **HYG, LQD, IEF, UUP, IWM do not fire:** no 10:00 history is held for the first four, so nothing could be replayed; IWM repeats RSP. They are measured rows only.
+- Words never used: spreading, contagion, risk-off, rotation, because, yield (for a fund).
+
+## One record or two
+1. P and M are one subject, always.
+2. B joins P when TLT moved the same way as RSP (both on one side, the index not with them). Otherwise they are two.
+3. If a first-rank scheduled release (consumer prices, jobs, a Fed statement) came out since the previous close, everything that fired is one record that names the release as the same morning, never as the cause.
+4. Otherwise two findings are one only if their daily moves had a correlation of 0.5 or more (either sign, matching today's directions) over the last 60 sessions.
+5. Everything else stays separate. Order: P, M, B, O. Choosing how many are shown is the page's rule, not this one.
+
+## How the replay is judged (fixed now)
+- **Held at the close (16:05 record):** P1, SPY and RSP still on opposite sides or one of them flat (within 0.05); P2, RSP on the same side with a gap of the same sign and 1 typical gap or more; M and O, same direction and size 2 or more; B, TLT same direction and the official 30-year change of that day agreeing (or zero).
+- **Would have misled:** the part said to go its own way ended on the other side by more than 0.10%: P1, RSP ended in SPY's opening direction; P2, RSP reversed; M, O, B, the instrument reversed; B also when the official 30-year yield moved 2 bp or more the other way.
+- **Budget:** all rules together on at most about a third of sessions. A rule that breaks the budget, or misleads as often as it holds, is reported and left out, not re-tuned.
+
+## First half, for the record
+8 of 24 sessions: P1 Oct 15, 19, 22, 29, Nov 6; P2 Oct 20; M Nov 5; B1 Oct 15; B2 Oct 20; O Nov 2.

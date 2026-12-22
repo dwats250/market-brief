@@ -16,7 +16,8 @@ its `admitted_at`, so a date added later cannot change an edition already publis
 Two consumers, each behind its own switch in `config/experiments.json`, both off:
 - `analysis.distribution_context`: `analyst()`, a `distributions` record in the analyst's saved context;
 - `flags.distribution_note`: `reader()` and `GUIDE_ENTRY`, on the Amon Hen Brief only, for sessions from
-  `distribution_note.from_session` on. Without a valid date there the switch does nothing.
+  `distribution_note.from_session` on. Without a valid date there the switch does nothing. Its pages carry no
+  country-fund line, and Brief's own page labels that line itself, so the table does not list those funds.
 """
 
 import json
@@ -36,9 +37,9 @@ ANALYST_NOTE = (
     "price drops by about the payout whatever the market does. For the funds listed, the print on ex_date, the daily "
     "return dated ex_date, any longer return spanning it and the distance from an average all include that drop. Part "
     "or all of such a fund's fall, of its lag against another instrument, or of a reversal of an earlier gain may be "
-    "the payout, so that return alone is not evidence of selling or rotation. The amounts are not known and cannot be "
-    "estimated from this input. `scheduled` dates are from the issuer's schedule; `possible` and `unconfirmed` dates "
-    "may not have applied. The list is not complete: a fund absent from it is not known to be free of a payout.")
+    "the payout, so that return alone is not evidence of selling or rotation. The amounts are not supplied and must "
+    "not be inferred from this input. `scheduled` dates are from the issuer's schedule; `possible` and `unconfirmed` "
+    "dates may not have applied. The list is not complete: a fund absent from it is not known to be free of a payout.")
 
 GUIDE_ENTRY = (
     "Payouts",
@@ -78,17 +79,17 @@ def _adjusted(packet):
 
 
 def _listed(records, day, as_of, symbols):
-    """`{status: [symbols]}` for the records of `day` this run may use, restricted to `symbols`."""
+    """`{status: {symbol: source}}` for the records of `day` this run may use, restricted to `symbols`."""
     found = {}
     for row in records:
         if row["ex_date"] == day and timestamp(row["admitted_at"]) <= as_of:
             for symbol in row["symbols"]:
-                if symbol in symbols and symbol not in found.setdefault(row["status"], []):
-                    found[row["status"]].append(symbol)
+                if symbol in symbols:
+                    found.setdefault(row["status"], {}).setdefault(symbol, row["source"])
     # A date the issuer schedules outranks a weaker record of the same fund and day.
     taken, out = set(), {}
     for status in STATUSES:
-        kept = [symbol for symbol in found.get(status, []) if symbol not in taken]
+        kept = {symbol: source for symbol, source in found.get(status, {}).items() if symbol not in taken}
         taken.update(kept)
         if kept:
             out[status] = kept
@@ -107,7 +108,7 @@ def analyst(packet, topics, path=None):
     funds = []
     for day in dict.fromkeys(day for day in days if day):
         supplied = set(topics) - (_adjusted(packet) if day == session.get("date") else set())
-        funds += [dict(symbols=symbols, ex_date=day, status=status)
+        funds += [dict(symbols=list(symbols), ex_date=day, status=status)
                   for status, symbols in _listed(records, day, as_of, supplied).items()]
     return dict(funds=funds, note=ANALYST_NOTE) if funds else None
 
@@ -140,42 +141,75 @@ def _names(symbols):
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
-def reader(packet, path=None):
-    """The note for one Amon Hen page: `text`, and `sectors` ("are", "may be" or None) for the pointer under
-    the sector table. None unless the switch and its start date allow it, the session is a trading day with a listed
-    ex-date, and the page shows a print from that session for the fund. Without such a print (a premarket page) the
-    moves shown are an earlier day's and hold no payout of today's."""
+def _printed(packet, day):
+    """Funds with a usable print of this session, `day`."""
+    return {row["topic"] for row in packet.get("observations", [])
+            if row.get("frequency") == "intraday" and row.get("status") in USABLE and row.get("observed_at")
+            and timestamp(row["observed_at"]).astimezone(ET).date().isoformat() == day} - _adjusted(packet)
+
+
+def _daily_shown(view, day):
+    """Funds whose daily change of `day` the page shows: in a table's Change column, a figure, or cited by its text. A
+    table's `daily` cell, its exact-value list (`proof`) and the evidence ledgers hold every fund and do not count."""
+    found, stack = set(), [value for key, value in view.items() if not key.startswith(("evidence", "interpretation"))]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            ident = str(item.get("id") or "")
+            if ident.endswith("-daily") and str(item.get("observed_at") or "")[:10] == day:
+                found.add(ident.removesuffix("-daily"))
+            stack += [value for key, value in item.items() if key not in ("daily", "proof")]
+        elif isinstance(item, (list, tuple)):
+            stack += item
+    return found
+
+
+def _sentences(listed, day, changes):
+    """The note for one ex-date. `changes` is how the page's own moves of that day are called: "changes", or the dated
+    form on the next morning's page."""
+    on, parts = f"{date.fromisoformat(day):%b} {date.fromisoformat(day).day}", []
+    if sure := listed.get("scheduled"):
+        one, issuers = len(sure) == 1, len(set(sure.values()))
+        parts.append(f"On {on}, by the {'issuer’s schedule' if issuers == 1 else 'issuers’ schedules'}, {_names(sure)} "
+                     f"began trading without a payout due to {'its' if one else 'their'} holders, which lowers "
+                     f"{'its price' if one else 'their prices'} whatever the market does; the "
+                     f"{changes(on, one)} shown here {'is' if one else 'are'} not adjusted for it, and its size is not "
+                     "given here.")
+    for status, why in (("possible", "the issuer lists the date only as possible"),
+                        ("unconfirmed", "data vendors list the date, but we have not confirmed it with the issuer")):
+        if maybe := listed.get(status):
+            one, names = len(maybe) == 1, _names(maybe)
+            names = names[0].upper() + names[1:]
+            parts.append(f"{names} may have done the same: {why}." if parts else
+                         f"{names} may have begun trading without a payout on {on}, which would lower "
+                         f"{'its price' if one else 'their prices'} whatever the market does: {why}, and the "
+                         f"{changes(on, one)} shown here {'is' if one else 'are'} not adjusted for it.")
+    return parts
+
+
+def reader(packet, view, path=None):
+    """The note for one Amon Hen page: `text`, and `sectors` ("are", "may be" or None) for the pointer under the sector
+    table. None unless the switch and its start date allow it, the session is a trading day and the page shows a move
+    that a listed ex-date lowered: a print of this session on its ex-date, or, on the premarket page of the session
+    after, the ex-date's own daily change. `view` is the page's template view."""
     if not reader_applies(packet):
         return None
     session = packet["run"]["session"]
     if not session.get("trading_day"):
         return None
-    day = session["date"]
-    shown = {row["topic"] for row in packet.get("observations", [])
-             if row.get("frequency") == "intraday" and row.get("status") in USABLE and row.get("observed_at")
-             and timestamp(row["observed_at"]).astimezone(ET).date().isoformat() == day} - _adjusted(packet)
     records, _ = load(path)
-    listed = _listed(records, day, timestamp(packet["run"]["target_time"]), shown)
-    if not listed:
+    as_of, today, before = timestamp(packet["run"]["target_time"]), session["date"], session.get("previous_session")
+    now, then = _listed(records, today, as_of, _printed(packet, today)), {}
+    parts = _sentences(now, today, lambda on, one: "change" if one else "changes")
+    if packet["run"].get("checkpoint") == "PREMARKET" and before and before != today:
+        then = _listed(records, before, as_of, _daily_shown(view, before))
+        parts += _sentences(then, before, lambda on, one: f"{on} change" if one else f"{on} changes")
+    if not parts:
         return None
-    on = f"{date.fromisoformat(day):%b} {date.fromisoformat(day).day}"
-    parts = []
-    if sure := listed.get("scheduled"):
-        one = len(sure) == 1
-        parts.append(f"On {on}, by the issuer’s schedule, {_names(sure)} began trading without a payout due to "
-                     f"{'its' if one else 'their'} holders, which lowers {'its price' if one else 'their prices'} "
-                     f"whatever the market does; the {'change' if one else 'changes'} shown here "
-                     f"{'is' if one else 'are'} not adjusted for it, and we do not have its size.")
-    for status, why in (("possible", "the issuer lists the date only as possible"),
-                        ("unconfirmed", "data vendors list the date, but we have not confirmed it with the issuer")):
-        if maybe := listed.get(status):
-            names = _names(maybe)
-            names = names[0].upper() + names[1:]
-            parts.append(f"{names} may have done the same: {why}." if parts else
-                         f"{names} may have begun trading without a payout on {on}, which would lower "
-                         f"{'its price' if len(maybe) == 1 else 'their prices'} whatever the market does: {why}, and "
-                         f"the {'change' if len(maybe) == 1 else 'changes'} shown here "
-                         f"{'is' if len(maybe) == 1 else 'are'} not adjusted for it.")
-    sectors = ("are" if SECTOR_FUNDS & set(sure or ()) else
-               "may be" if SECTOR_FUNDS & {s for v in listed.values() for s in v} else None)
-    return dict(text=" ".join(parts), sectors=sectors)
+    # The pointer speaks for the table's own Change column, whichever day it shows.
+    column = {}
+    for row in (view.get("sectors") or {}).get("rows") or []:
+        ident = str((row.get("today") or {}).get("id") or "")
+        listed = now if ident.endswith("-intraday") else then if ident.endswith("-daily") else {}
+        column |= {status: True for status, symbols in listed.items() if row["symbol"] in symbols}
+    return dict(text=" ".join(parts), sectors="are" if "scheduled" in column else "may be" if column else None)

@@ -56,6 +56,18 @@ def packet(day, previous, symbols=("SPY", "QQQ", *SECTORS, "GDX"), trading=True,
 MONDAY = ("2026-12-21", "2026-12-18")
 
 
+def table_view(kind="intraday", day="2026-12-21", cited=()):
+    """A page view: the sector table's Change column, a cited daily row or two, and the ledger that holds everything."""
+    def cell(symbol, kind):
+        return dict(id=f"{symbol}-{kind}", observed_at=day)
+    return dict(sectors=dict(rows=[dict(symbol=s, today=cell(s, kind), daily=cell(s, "daily")) for s in SECTORS]),
+                summary=[dict(refs=[cell(s, "daily") for s in cited])],
+                evidence=[cell(s, "daily") for s in ("SPY", "QQQ", "GDX", *SECTORS)])
+
+
+VIEW = table_view()
+
+
 # --- the committed table and switches ---
 
 def test_both_switches_are_off_as_committed_and_the_committed_table_is_valid():
@@ -65,7 +77,8 @@ def test_both_switches_are_off_as_committed_and_the_committed_table_is_valid():
     records, sources = ex_dates.load()
     assert sources["ssga-schedule-2026"]["sha256"].startswith("7453b14ef380")
     scheduled = {r["ex_date"]: r["symbols"] for r in records if r["status"] == "scheduled"}
-    assert scheduled == {"2026-12-18": ["SPY"], "2026-12-21": SECTORS}
+    assert scheduled == {"2026-12-18": ["SPY"], "2026-12-21": ["GDX"]}  # the last Dec 21 record; both are checked next
+    assert [r["symbols"] for r in records if r["ex_date"] == "2026-12-21"] == [SECTORS, ["GDX"], ["QQQ"]]
     text = (ROOT / "config/ex_dates.json").read_text()
     assert "amount" not in json.dumps(records) and "$" not in text
 
@@ -89,28 +102,28 @@ def test_an_unreadable_table_never_fails_an_edition(tmp_path, monkeypatch, switc
     for text in ("", "[]", "{}", '{"schema": "mb-ex-dates/1", "records": [3], "sources": {}}'):
         (tmp_path / "broken.json").write_text(text)
         monkeypatch.setattr(ex_dates, "CONFIG", tmp_path / "broken.json")
-        assert ex_dates.reader(packet(*MONDAY)) is None and ex_dates.analyst(packet(*MONDAY), SECTORS) is None
+        assert ex_dates.reader(packet(*MONDAY), VIEW) is None and ex_dates.analyst(packet(*MONDAY), SECTORS) is None
 
 
 # --- the reader ---
 
 def test_reader_on_the_ex_date(table, switches):
     switches(reader=True)
-    assert ex_dates.reader(packet(*MONDAY)) == dict(sectors="are", text=(
+    assert ex_dates.reader(packet(*MONDAY), VIEW) == dict(sectors="are", text=(
         "On Dec 21, by the issuer’s schedule, all eleven sector funds began trading without a payout due to their "
         "holders, which lowers their prices whatever the market does; the changes shown here are not adjusted for it, "
-        "and we do not have its size. The Nasdaq-100 fund QQQ may have done the same: data vendors list the date, but "
-        "we have not confirmed it with the issuer."))
-    friday = ex_dates.reader(packet("2026-12-18", "2026-12-17"))
+        "and its size is not given here. The Nasdaq-100 fund QQQ may have done the same: data vendors list the date, "
+        "but we have not confirmed it with the issuer."))
+    friday = ex_dates.reader(packet("2026-12-18", "2026-12-17"), VIEW)
     assert friday == dict(sectors=None, text=(
         "On Dec 18, by the issuer’s schedule, the S&P 500 fund SPY began trading without a payout due to its holders, "
-        "which lowers its price whatever the market does; the change shown here is not adjusted for it, and we do not "
-        "have its size."))
+        "which lowers its price whatever the market does; the change shown here is not adjusted for it, and its size "
+        "is not given here."))
 
 
 def test_reader_on_a_date_the_issuer_lists_only_as_possible(table, switches):
     switches(reader=True)
-    assert ex_dates.reader(packet("2026-12-31", "2026-12-30")) == dict(sectors="may be", text=(
+    assert ex_dates.reader(packet("2026-12-31", "2026-12-30"), VIEW) == dict(sectors="may be", text=(
         "The S&P 500 fund SPY and all eleven sector funds may have begun trading without a payout on Dec 31, which "
         "would lower their prices whatever the market does: the issuer lists the date only as possible, and the "
         "changes shown here are not adjusted for it."))
@@ -119,27 +132,69 @@ def test_reader_on_a_date_the_issuer_lists_only_as_possible(table, switches):
 @pytest.mark.parametrize("day,previous", [("2026-12-17", "2026-12-16"), ("2026-12-22", "2026-12-21")])
 def test_reader_says_nothing_the_day_before_or_after(table, switches, day, previous):
     switches(reader=True)
-    assert ex_dates.reader(packet(day, previous)) is None
+    assert ex_dates.reader(packet(day, previous), VIEW) is None
+
+
+def test_reader_next_premarket_page_names_the_ex_date_when_it_shows_its_moves(table, switches):
+    switches(reader=True)
+    tuesday = packet("2026-12-22", "2026-12-21")
+    assert ex_dates.reader(tuesday, table_view("daily")) is None  # only the premarket page
+    tuesday["run"]["checkpoint"] = "PREMARKET"
+    assert ex_dates.reader(tuesday, table_view("daily")) == dict(sectors="are", text=(
+        "On Dec 21, by the issuer’s schedule, all eleven sector funds began trading without a payout due to their "
+        "holders, which lowers their prices whatever the market does; the Dec 21 changes shown here are not adjusted "
+        "for it, and its size is not given here."))
+    # A table on today's prints shows none of Monday's moves; the ledger and the background cells do not count.
+    assert ex_dates.reader(tuesday, table_view("intraday")) is None
+    cited = ex_dates.reader(tuesday, table_view("intraday", cited=["XLU"]))
+    assert "the Utilities sector fund XLU" in cited["text"] and "the Dec 21 change shown here is" in cited["text"]
+    assert cited["sectors"] is None
+    assert ex_dates.reader(tuesday, table_view("daily", day="2026-12-18")) is None  # an older bar
+    switches(reader=True, start="2026-12-23")
+    assert ex_dates.reader(tuesday, table_view("daily")) is None
+
+
+def test_reader_after_a_possible_date(table, switches):
+    switches(reader=True)
+    monday = packet("2027-01-04", "2026-12-31")
+    monday["run"]["checkpoint"] = "PREMARKET"
+    note = ex_dates.reader(monday, table_view("daily", day="2026-12-31"))
+    assert note["sectors"] == "may be" and note["text"].endswith(
+        "lists the date only as possible, and the Dec 31 changes shown here are not adjusted for it.")
+
+
+def test_two_issuers_are_named_as_two(table, switches):
+    switches(reader=True)
+    table([RECORDS[1], record(["GDX"], "2026-12-21") | dict(source="other")],
+          sources=SOURCES | dict(other=dict(kind="issuer_schedule")))
+    assert ex_dates.reader(packet(*MONDAY), VIEW)["text"].startswith(
+        "On Dec 21, by the issuers’ schedules, the gold-miners fund GDX and all eleven sector funds began trading")
+
+
+def test_no_sentence_or_note_claims_the_amount_is_unknown(table, switches):
+    switches(reader=True)
+    said = " ".join([ex_dates.reader(packet(*MONDAY), VIEW)["text"], ex_dates.ANALYST_NOTE, ex_dates.GUIDE_ENTRY[1]])
+    assert not re.search(r"not known (?!to be)|do not have|unknown", said) and "$" not in said
 
 
 def test_reader_names_only_funds_the_page_shows_today(table, switches):
     switches(reader=True)
-    note = ex_dates.reader(packet(*MONDAY, symbols=("XLF", "GDX")))
+    note = ex_dates.reader(packet(*MONDAY, symbols=("XLF", "GDX")), VIEW)
     assert "the Financials sector fund XLF began trading without a payout due to its holders" in note["text"]
     assert "eleven" not in note["text"]
-    assert ex_dates.reader(packet(*MONDAY, symbols=("GDX", "NVDA"))) is None  # unknown to the table
+    assert ex_dates.reader(packet(*MONDAY, symbols=("GDX", "NVDA")), VIEW) is None  # unknown to the table
     # A premarket page whose only moves are Friday's: they hold no payout of Monday's.
-    assert ex_dates.reader(packet(*MONDAY, printed="2026-12-18")) is None
+    assert ex_dates.reader(packet(*MONDAY, printed="2026-12-18"), VIEW) is None
 
 
 def test_reader_is_silent_on_a_holiday(table, switches):
     switches(reader=True)
-    assert ex_dates.reader(packet("2026-12-25", "2026-12-24", trading=False)) is None
+    assert ex_dates.reader(packet("2026-12-25", "2026-12-24", trading=False), VIEW) is None
 
 
 def test_reader_leaves_out_a_move_already_adjusted(table, switches):
     switches(reader=True)
-    assert ex_dates.reader(packet(*MONDAY, symbols=SECTORS, adjustment="split_dividend")) is None
+    assert ex_dates.reader(packet(*MONDAY, symbols=SECTORS, adjustment="split_dividend"), VIEW) is None
 
 
 @pytest.mark.parametrize("start,shown", [("2026-12-21", True), ("2026-12-22", False), (None, False), ("soon", False),
@@ -147,14 +202,14 @@ def test_reader_leaves_out_a_move_already_adjusted(table, switches):
 def test_reader_needs_a_valid_start_date_and_never_reaches_an_earlier_session(table, switches, start, shown):
     switches(reader=True, start=start)
     assert ex_dates.reader_applies(packet(*MONDAY)) is shown
-    assert (ex_dates.reader(packet(*MONDAY)) is not None) is shown
+    assert (ex_dates.reader(packet(*MONDAY), VIEW) is not None) is shown
 
 
 def test_a_record_admitted_after_the_run_is_never_used(table, switches):
     switches(reader=True, analyst=True)
     late = (timestamp("2026-12-21T15:02:30+00:00") + timedelta(seconds=1)).isoformat()
     table([record(SECTORS, "2026-12-21", admitted=late)])
-    assert ex_dates.reader(packet(*MONDAY)) is None and ex_dates.analyst(packet(*MONDAY), SECTORS) is None
+    assert ex_dates.reader(packet(*MONDAY), VIEW) is None and ex_dates.analyst(packet(*MONDAY), SECTORS) is None
 
 
 def test_the_guide_does_not_claim_a_complete_list():
@@ -181,7 +236,7 @@ def test_analyst_reads_this_session_and_the_one_before(table, switches):
 
 def test_analyst_note_gives_no_amount_and_claims_no_completeness():
     assert not re.search(r"\d", ex_dates.ANALYST_NOTE)
-    assert "not complete" in ex_dates.ANALYST_NOTE and "cannot be estimated" in ex_dates.ANALYST_NOTE
+    assert "not complete" in ex_dates.ANALYST_NOTE and "must not be inferred" in ex_dates.ANALYST_NOTE
 
 
 # --- through the real context and page ---

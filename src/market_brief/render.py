@@ -1215,12 +1215,13 @@ def rates_panel(packet, catalog):
 
 
 def prior_line(members):
-    """The previous month's change beside the new one (`CPI −0.1%`), from rows that carry it."""
+    """The previous month's change beside the new one (`CPI −0.1%`), from rows that carry it: the figure this release
+    gives now, which can differ from the one first published, so the label says so."""
     names = {metrics[0]: label for label, metrics in RELEASE_LINES}
     rows = [row for row in members if row.get("prior_period") and row["metric"] in names]
     if not rows:
         return None
-    return dict(label=f"{SHORT_MONTH_NAMES[int(rows[0]['prior_period'][5:]) - 1]}, for comparison",
+    return dict(label=f"{SHORT_MONTH_NAMES[int(rows[0]['prior_period'][5:]) - 1]}, as now restated",
                 values=[f"{names[row['metric']]} {formatted(dict(row, value=row['prior_value']))} m/m" for row in rows])
 
 
@@ -1250,6 +1251,9 @@ def release_cards(rows, events, sources=(), unpublished=(), session=None):
                   if (row["observed_at"], row["topic"], row.get("reference_period")) == (released, title, period)}
         decision = members[0]["source_id"] == FED_STATEMENT
         lines = decision_lines(members) if decision else []
+        unread = any(source.get("status") == "DEGRADED" for source in sources
+                     if source["id"] in {row["source_id"] for row in members})
+        partial = unread and title == FAMILIES["ppi"]["title"]  # each half of a pair that was not read is named
         for label, metrics in RELEASE_LINES:
             parts = []
             for metric in metrics:
@@ -1258,6 +1262,8 @@ def release_cards(rows, events, sources=(), unpublished=(), session=None):
                     parts.append(f"{formatted(by_metric[metric])} {word}" if word else formatted(by_metric[metric]))
                 elif metric in absent:
                     parts.append(f"{word} unavailable" if word else "unavailable")
+                elif partial and metric.startswith("PPI "):
+                    parts.append(f"{word} not read")
             if parts:
                 lines.append(dict(label=label, values=[" · ".join(parts)]))
         for label, metric in (("Canadian employment change", "Canadian employment change"),
@@ -1271,9 +1277,7 @@ def release_cards(rows, events, sources=(), unpublished=(), session=None):
                             (REVISION, JOLTS_REVISION, PRODUCTIVITY_REVISION)),
                            key=lambda row: row.get("revised_period", row.get("revised_month", "")))
         combined = [row for row in members if row["metric"] == COMBINED]
-        unread = any(source.get("status") == "DEGRADED" for source in sources
-                     if source["id"] in {row["source_id"] for row in members})
-        if unread and title == FAMILIES["ppi"]["title"]:
+        if partial:
             lines.append(dict(label="Incomplete", values=["part of the release was not read"]))
         elif unread and not (revisions or combined):
             # The release states revisions that did not read cleanly; the card says so instead of looking complete.

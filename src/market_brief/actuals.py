@@ -118,9 +118,11 @@ CPI_OCTOBER_2026_UNAVAILABLE = (
 
 # The evidence rows each release yields: (value key, evidence ID, metric, unit, baseline).
 JOBS, PERCENT, CHANGE = "thousand jobs", "percent", "percent change"
-PPI_MONTHLY = ("change from the previous month, seasonally adjusted; prior_value is the previous month as this release "
-               "now states it")
+PPI_MONTHLY = "change from the previous month, seasonally adjusted"
 PPI_YEARLY = "change over the past 12 months, not seasonally adjusted"
+# Added to the baseline of each row that carries a `prior_value`, and of no other.
+PRIOR_BASIS = ("prior_value is the previous month as this release now restates it, which can differ from the change "
+               "first published")
 MEASURES = {
     "empsit": (
         ("payrolls", "bls-empsit-payrolls", "nonfarm payroll change", JOBS,
@@ -610,12 +612,17 @@ PPI_HEADING = re.compile(
     rf"\bPRODUCER PRICE INDEXES (?:-{{1,2}}|\u2013) ({'|'.join(m.upper() for m in MONTHS)}) (\d{{4}})\b")
 PPI_MONTH = re.compile(rf"The Producer Price Index for final demand {PPI_MOVE} in {MONTH}, seasonally adjusted")
 PPI_PRIOR = re.compile(rf"(?:Final demand prices|The index for final demand) {PPI_MOVE} in {MONTH}\b")
-PPI_YEAR = re.compile(
-    rf"On an unadjusted basis, (?:the index for final demand|final demand prices) {PPI_MOVE} (?:for|over|during) the "
-    rf"12 months ended (?:in )?{MONTH}\b")
+PPI_UNADJUSTED = (r"On an unadjusted basis, (?:the index for final demand|the final demand index|final demand prices) "
+                  + PPI_MOVE)
+PPI_YEAR = re.compile(rf"{PPI_UNADJUSTED} (?:for|over|during) the 12 months ended (?:in )?{MONTH}\b")
 PPI_CORE_MONTH = re.compile(rf"{PPI_CORE} {PPI_MOVE} in {MONTH}\b")
 PPI_CORE_YEAR = (re.compile(rf"{PPI_CORE} {PPI_MOVE} (?:for|over|during) the 12 months ended (?:in )?{MONTH}\b"),
-                 re.compile(rf"For the 12 months ended (?:in )?(?P<month>{MONTH[1:-1]}), {PPI_CORE} {PPI_MOVE}"))
+                 re.compile(rf"For the 12 months ended (?:in )?(?P<span>{MONTH[1:-1]}), {PPI_CORE} {PPI_MOVE}"))
+# December's release gives the 12-month change as the calendar year's: "rose 3.0 percent in 2025 after moving up 3.5
+# percent in 2024" (BLS's December releases of 2020 to 2025). Read only for a December, and only for its own year.
+PPI_DECEMBER = re.compile(rf"{PPI_UNADJUSTED} in (\d{{4}})\b")
+PPI_CORE_DECEMBER = (re.compile(rf"{PPI_CORE} {PPI_MOVE} in (\d{{4}})\b"),
+                     re.compile(rf"\bIn (?P<span>\d{{4}}), {PPI_CORE} {PPI_MOVE}"))
 UNREAD_PPI = "not read cleanly: "
 
 
@@ -624,8 +631,9 @@ def ppi_change(verb, percent, unchanged):
 
 
 def ppi_release(text):
-    """The PPI's headline changes, required, and its narrower measure and the prior month's change, each left out and
-    named in `note` when its sentence does not read. The page's own release time and month are required."""
+    """The PPI's monthly headline change, required, and its 12-month change, its narrower measure and the prior month's
+    change, each left out and named in `note` when its sentence does not read. The page's own release time and month are
+    required."""
     embargo, headings = PPI_EMBARGO.findall(text), PPI_HEADING.findall(text)
     if len(embargo) != 1 or not PPI_NUMBER.search(text) or len(headings) != 1:
         raise ReleaseError("the PPI page lacks one verifiable embargo time and reference month")
@@ -634,23 +642,27 @@ def ppi_release(text):
     month, before = MONTHS[int(period[5:]) - 1], MONTHS[int(shifted(period, -1)[5:]) - 1]
 
     def read(patterns, wanted, name):
-        # A sentence about another month is not this one; two that disagree read as none (`agree`).
+        # A sentence about another month or year is not this one; two that disagree read as none (`agree`).
         found = []
         for pattern in patterns:
             for match in pattern.finditer(text):
                 groups = match.groups()
-                named, move = (groups[0], groups[1:]) if "month" in pattern.groupindex else (groups[-1], groups[:3])
-                if named == wanted:
+                named, move = (groups[0], groups[1:]) if "span" in pattern.groupindex else (groups[-1], groups[:3])
+                if named in wanted:
                     found.append(ppi_change(*move))
         return agree(name, found)
 
-    values = {key: bounded(read([pattern], month, READER_NAMES[key]), key)
-              for key, pattern in (("final_demand_mm", PPI_MONTH), ("final_demand_yy", PPI_YEAR))}
+    yearly, core_yearly, spans = [PPI_YEAR], PPI_CORE_YEAR, {month}
+    if month == "December":
+        yearly, core_yearly, spans = [PPI_YEAR, PPI_DECEMBER], PPI_CORE_YEAR + PPI_CORE_DECEMBER, {month, period[:4]}
+    headline = READER_NAMES["final_demand_mm"]
+    values = dict(final_demand_mm=bounded(read([PPI_MONTH], {month}, headline), "final_demand_mm"))
     prior, unread = {}, []
     for target, key, patterns, wanted, name in (
-            (values, "final_core_mm", [PPI_CORE_MONTH], month, READER_NAMES["final_core_mm"]),
-            (values, "final_core_yy", PPI_CORE_YEAR, month, READER_NAMES["final_core_yy"]),
-            (prior, "final_demand_mm", [PPI_PRIOR], before, "prior month's PPI change")):
+            (values, "final_demand_yy", yearly, spans, READER_NAMES["final_demand_yy"]),
+            (values, "final_core_mm", [PPI_CORE_MONTH], {month}, READER_NAMES["final_core_mm"]),
+            (values, "final_core_yy", core_yearly, spans, READER_NAMES["final_core_yy"]),
+            (prior, "final_demand_mm", [PPI_PRIOR], {before}, "prior month's PPI change")):
         try:
             target[key] = bounded(read(patterns, wanted, name), key)
         except ReleaseError:
@@ -811,7 +823,8 @@ def release_rows(release, retrieved):
     unavailable = release.get("unavailable", {})
     # `prior` (the previous month's change, as this release states it) is carried only by the readers that read it.
     prior = release.get("prior", {})
-    rows = [dict(common, id=ident, metric=metric, value=release["values"][key], unit=unit, baseline=baseline,
+    rows = [dict(common, id=ident, metric=metric, value=release["values"][key], unit=unit,
+                 baseline=f"{baseline}; {PRIOR_BASIS}" if key in prior else baseline,
                  **(dict(status="UNAVAILABLE", reason=unavailable[key]) if key in unavailable else {}),
                  **(dict(prior_value=prior[key], prior_period=shifted(release["period"], -1)) if key in prior else {}))
             for key, ident, metric, unit, baseline in MEASURES[release["family"]] if key in release["values"]]

@@ -113,6 +113,11 @@ unavailable. Optional failures are visible and do not invite invented facts.
   Windows-1252 and says so), `cpi_prior_month` (the previous month beside the
   CPI's monthly changes) and `fed_target_range` (the range the FOMC statement
   sets, from the statement page the press feed names, for two days).
+  The PPI's monthly headline is required; a 12-month change, narrower measure or
+  prior month that does not read is left out and named. December's release gives
+  the 12-month change as the calendar year's ("rose 3.0 percent in 2025"), read
+  only for a December and its own year. A prior month is always the figure as the
+  new release restates it, and is labelled so on the page and to the analyst.
   [BLS iCal](https://www.bls.gov/help/hlpiCAL.htm),
   [BLS robot policy](https://www.bls.gov/bls/pss.htm),
   [BEA schedule](https://www.bea.gov/news/schedule),

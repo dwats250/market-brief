@@ -2,7 +2,7 @@
 
 `release_page_encoding` (a BLS release page that is not valid UTF-8), `cpi_prior_month`, `fed_target_range` in
 config/sources.json, and the `ppi` family in config/economic_actuals.json. The three Fed pages are excerpts of real
-statements; the PPI page is reconstructed (its header says from what), so these tests prove the reader, not the page.
+statements; the PPI page is BLS's sentences in a reconstructed frame (its header says how they were read).
 """
 
 import json
@@ -14,10 +14,19 @@ import pytest
 from test_bls_calendar import collected, network
 
 from market_brief import collect
-from market_brief.actuals import FAMILIES, ReleaseError, due_releases, read_release, release_rows
+from market_brief.actuals import FAMILIES, PRIOR_BASIS, ReleaseError, due_releases, read_release, release_rows
 from market_brief.collect import FED, SOURCES_CONFIG, SourceError, collect_live, optional_source_on, release_actuals
-from market_brief.evidence import FED_STATEMENT, ROOT, normalize_observation, normalize_packet, read_json
+from market_brief.context import analyst_context, edition_profile
+from market_brief.evidence import (
+    FED_STATEMENT,
+    ROOT,
+    finalize_coverage,
+    normalize_observation,
+    normalize_packet,
+    read_json,
+)
 from market_brief.fed_decision import FedDecisionError, decision_rows, latest_statement, rate, read_statement
+from market_brief.metrics import derive
 from market_brief.render import formatted, funding_view, release_cards
 
 FIXTURES = ROOT / "tests/fixtures"
@@ -173,6 +182,12 @@ def test_the_cpi_carries_its_prior_month_only_when_asked():
     headline = rows["bls-cpi-all-items-mm"]
     assert (headline["prior_value"], headline["prior_period"]) == (0.6, "2026-09")
     assert rows["bls-cpi-core-mm"]["prior_value"] == 0.3 and "prior_value" not in rows["bls-cpi-core-yy"]
+    # The analyst is told whose month that is, on the rows that carry it and on no other.
+    for ident, row in rows.items():
+        before = next(r["baseline"] for r in plain if r["id"] == ident)
+        assert row["baseline"] == before + ("; " + PRIOR_BASIS if "prior_value" in row else "")
+    card, = release_cards([r for r in rows.values() if r["status"] == "AVAILABLE"], [])
+    assert dict(label="Sep, as now restated", values=["CPI +0.6% m/m", "Core CPI +0.3% m/m"]) in card["lines"]
     kept = normalize_observation(headline, utc("2026-11-10T14:03:00Z"))
     assert (kept["status"], kept["prior_value"], kept["prior_period"]) == ("AVAILABLE", 0.6, "2026-09")
 
@@ -203,11 +218,10 @@ def test_the_ppi_reads_bls_other_wordings(old, new, values, prior):
     ("fell 0.1 percent in November, seas", "slumped 0.1 percent in November, seas", "no monthly PPI change"),
     ("fell 0.1 percent in November, seas", "fell 0.1 percent in October, seas", "no monthly PPI change"),
     ("fell 0.1 percent in November, seas", "fell 10.1 percent in November, seas", "implausible"),
-    ("rose 5.7 percent for the 12", "rose by a lot for the 12", "no 12-month PPI change"),
     ("2026 M11 Results", "2026 M10 Results", "different months"),
     ("<h1>Producer Price Index News Release summary", "<h1>Something else", "not the Producer Price Index"),
     ("Tuesday, December 15", "Monday, December 15", "weekday does not match"),
-    ("USDL 26-0001", "", "lacks one verifiable"),
+    ("USDL 26-1858", "", "lacks one verifiable"),
 ])
 def test_a_changed_ppi_page_shows_no_value(old, new, reason):
     assert PPI.count(old) == 1
@@ -227,6 +241,138 @@ def test_an_unread_narrower_measure_is_named_and_never_filled(monkeypatch):
     assert record["status"] == "DEGRADED" and "monthly core PPI change, prior month's PPI change" in record["reason"]
     card, = release_cards(rows, [scheduled], [record])
     assert dict(label="Incomplete", values=["part of the release was not read"]) in card["lines"]
+
+
+def ppi_run(monkeypatch, page, at="2026-12-15T14:02:00Z"):
+    now = frozen(monkeypatch, at)
+    scheduled = event("Producer Price Index", at.replace("14:02:00Z", "13:30:00+00:00"))
+    rows, (record,) = release_actuals([scheduled], now, time.monotonic() + 30, lambda url, deadline: page, ["ppi"])
+    return rows, record, scheduled
+
+
+@pytest.mark.parametrize("old,new", [
+    ("increased 5.7 percent for the 12", "increased by a lot for the 12"),
+    ("increased 5.7 percent for the 12", "increased 57.0 percent for the 12"),  # implausible
+    ("ended in\nNovember", "ended in\nOctober"),
+])
+def test_an_unread_12_month_change_keeps_the_monthly_headline_and_says_so(monkeypatch, old, new):
+    assert PPI.count(old) == 1
+    rows, record, scheduled = ppi_run(monkeypatch, PPI.replace(old, new))
+    assert {row["id"]: row["value"] for row in rows} == {
+        "bls-ppi-final-demand-mm": -0.1, "bls-ppi-core-mm": 0.4, "bls-ppi-core-yy": 4.9}
+    assert (record["status"], record["reason"]) == ("DEGRADED", "not read cleanly: 12-month PPI change")
+    assert scheduled["status"] == "RELEASED"
+    card, = release_cards(rows, [scheduled], [record])
+    assert card["lines"][0] == dict(label="PPI", values=["−0.1% m/m · y/y not read"])
+    assert dict(label="Incomplete", values=["part of the release was not read"]) in card["lines"]
+
+
+def test_the_analyst_is_told_what_the_prior_month_is_and_what_was_not_read(monkeypatch):
+    now = utc("2026-12-15T14:02:00Z")
+    page = PPI.replace("increased 5.7 percent for the 12", "increased by a lot for the 12")
+    rows, record, _ = ppi_run(monkeypatch, page)
+    raw = dict(mode="LIVE", sources=[record], observations=rows, history=[], events=[], context_items=[])
+    packet = finalize_coverage(derive(normalize_packet(raw, now, "LIVE", "PREMARKET"),
+                                      read_json(ROOT / "config/universe.json")))
+    told = json.dumps(analyst_context(packet, edition_profile("PREMARKET")))
+    assert told.count(PRIOR_BASIS) == 1 and "first published" in PRIOR_BASIS and "restates" in PRIOR_BASIS
+    assert "not read cleanly: 12-month PPI change" in told
+
+
+# --- December: BLS states the calendar year, not "the 12 months ended in December" ------------------------------------
+
+# BLS's own sentences, from its archived releases (news.release/archives/ppi_MMDDYYYY.htm), read on 2026-12-22.
+DECEMBERS = {
+    2025: ("The Producer Price Index for final demand increased 0.5 percent in December",
+           "Final demand prices advanced 0.2 percent in November and 0.1 percent in October.",
+           "the index for final demand rose 3.0 percent in 2025 after moving up 3.5 percent in 2024.",
+           "The index for final demand less foods, energy, and trade services moved up 0.4 percent in December, the "
+           "eighth consecutive increase. Prices for final demand less foods, energy, and trade services rose 3.5 "
+           "percent in 2025 following a 3.6-percent advance in 2024.", (0.5, 3.0, 0.4, 3.5), 0.2),
+    2024: ("The Producer Price Index for final demand advanced 0.2 percent in December",
+           "Final demand prices rose 0.4 percent in November and 0.2 percent in October.",
+           "the index for final demand increased 3.3 percent in 2024 after moving up 1.1 percent in 2023.",
+           "The index for final demand less foods, energy, and trade services edged up 0.1 percent in December, the "
+           "same as in November. Prices for final demand less foods, energy, and trade services rose 3.3 percent in "
+           "2024 after advancing 2.7 percent in 2023.", (0.2, 3.3, 0.1, 3.3), 0.4),
+    2023: ("The Producer Price Index for final demand fell 0.1 percent in December",
+           "Final demand prices moved down 0.1 percent in November and 0.4 percent in October.",
+           "the index for final demand rose 1.0 percent in 2023 after increasing 6.4 percent in 2022.",
+           "The index for final demand less foods, energy, and trade services rose 0.2 percent in December after "
+           "edging up 0.1 percent in both November and October. Prices for final demand less foods, energy, and trade "
+           "services climbed 2.5 percent in 2023 following a 4.7-percent increase in 2022.",
+           (-0.1, 1.0, 0.2, 2.5), -0.1),
+    2022: ("The Producer Price Index for final demand declined 0.5 percent in December",
+           "Final demand prices advanced 0.2 percent in November and 0.4 percent in October.",
+           "the index for final demand increased 6.2 percent in 2022 after rising 10.0 percent in 2021.",
+           "Prices for final demand less foods, energy, and trade services edged up 0.1 percent in December after "
+           "increasing 0.3 percent in November. The index for final demand less foods, energy, and trade services "
+           "advanced 4.6 percent in 2022 following a 7.0-percent rise in 2021.", (-0.5, 6.2, 0.1, 4.6), 0.2),
+    2021: ("The Producer Price Index for final demand increased 0.2 percent in December",
+           "This rise followed advances of 1.0 percent in November and 0.6 percent in October.",
+           "final demand prices moved up 9.7 percent in 2021, the largest calendar-year increase since data were first "
+           "calculated in 2010.",
+           "Prices for final demand less foods, energy, and trade services rose 0.4 percent in December following a "
+           "0.8-percent increase in November. In 2021, the index for final demand less foods, energy, and trade "
+           "services moved up 6.9 percent, following a 1.3-percent advance in 2020.", (0.2, 9.7, 0.4, 6.9), None),
+    2020: ("The Producer Price Index for final demand increased 0.3 percent in December",
+           "This rise followed advances of 0.1 percent in November and 0.3 percent in October.",
+           "the final demand index moved up 0.8 percent in 2020, after increasing 1.4 percent in 2019.",
+           "Prices for final demand less foods, energy, and trade services rose 0.4 percent in December, the eighth "
+           "consecutive advance. In 2020, the index for final demand less foods, energy, and trade services moved up "
+           "1.1 percent, following a 1.5-percent increase in 2019.", (0.3, 0.8, 0.4, 1.1), None),
+}
+RELEASED = {2025: "Friday, January 30, 2026", 2024: "Tuesday, January 14, 2025", 2023: "Friday, January 12, 2024",
+            2022: "Wednesday, January 18, 2023", 2021: "Thursday, January 13, 2022", 2020: "Friday, January 15, 2021"}
+
+
+def december(year):
+    """That December's sentences in the November fixture's frame."""
+    month, before, annual, core, _, _ = DECEMBERS[year]
+    summary = (f"{month}, seasonally adjusted, the U.S. Bureau of Labor Statistics reported today. {before} "
+               f"(See table A.) On an unadjusted basis, {annual}\n\n{core}\n\n")
+    page = PPI.replace("2026 M11", f"{year} M12").replace("NOVEMBER 2026", f"DECEMBER {year}")
+    page = page.replace("Tuesday, December 15, 2026", RELEASED[year])
+    return page[:page.index("The Producer Price Index for final demand fell")] + summary + page[page.index("</PRE>"):]
+
+
+@pytest.mark.parametrize("year", DECEMBERS)
+def test_decembers_calendar_year_change_is_its_12_month_change(year):
+    release = read_release("ppi", december(year))
+    names = ("final_demand_mm", "final_demand_yy", "final_core_mm", "final_core_yy")
+    assert release["period"] == f"{year}-12" and release["values"] == dict(zip(names, DECEMBERS[year][4], strict=True))
+    prior = DECEMBERS[year][5]
+    # In 2020 and 2021 BLS gave the earlier months as "advances of ...", which is not read and is named.
+    assert release["prior"] == ({} if prior is None else dict(final_demand_mm=prior))
+    assert release["note"] == ("" if prior is not None else "not read cleanly: prior month's PPI change")
+
+
+def test_a_december_release_reaches_the_page(monkeypatch):
+    rows, record, scheduled = ppi_run(monkeypatch, december(2025), "2026-01-30T14:02:00Z")
+    assert record["status"] == "AVAILABLE"
+    card, = release_cards(rows, [scheduled], [record])
+    assert {line["label"]: line["values"] for line in card["lines"]} == {
+        "PPI": ["+0.5% m/m · +3.0% y/y"], "PPI less foods, energy, trade": ["+0.4% m/m · +3.5% y/y"],
+        "Nov, as now restated": ["PPI +0.2% m/m"]}
+
+
+def test_a_calendar_year_change_is_read_for_no_other_month_or_year():
+    lost = "not read cleanly: 12-month PPI change, 12-month core PPI change"
+    wrong_year = december(2025).replace("3.0 percent in 2025", "3.0 percent in 2024")
+    release = read_release("ppi", wrong_year.replace("3.5 percent in 2025", "3.5 percent in 2024"))
+    assert set(release["values"]) == {"final_demand_mm", "final_core_mm"} and release["note"] == lost
+    november = december(2025).replace("2025 M12", "2025 M11").replace("DECEMBER 2025", "NOVEMBER 2025")
+    november = november.replace("November", "October").replace(" in December", " in November")
+    release = read_release("ppi", november)
+    assert release["period"] == "2025-11" and release["note"].startswith(lost)
+    assert set(release["values"]) == {"final_demand_mm", "final_core_mm"}
+
+
+def test_a_december_page_that_states_two_annual_changes_shows_neither():
+    page = december(2025).replace("(See table A.)", "On an unadjusted basis, the index for final demand rose 3.1 "
+                                  "percent for the 12 months ended in December.")
+    release = read_release("ppi", page)
+    assert "final_demand_yy" not in release["values"] and release["note"] == "not read cleanly: 12-month PPI change"
 
 
 def test_the_ppi_is_read_only_when_listed_and_only_after_its_time():
@@ -250,7 +396,7 @@ def test_the_ppi_card_reads_as_the_release_states_it():
     assert card["events"] == ["bls-event-0"] and card["period"] == "November 2026"
     assert {line["label"]: line["values"] for line in card["lines"]} == {
         "PPI": ["−0.1% m/m · +5.7% y/y"], "PPI less foods, energy, trade": ["+0.4% m/m · +4.9% y/y"],
-        "Oct, for comparison": ["PPI +0.1% m/m"]}
+        "Oct, as now restated": ["PPI +0.1% m/m"]}
 
 
 # --- The FOMC's decision ---------------------------------------------------------------------------------------------

@@ -879,6 +879,10 @@ def run(args):
         metadata["continuity"].update(data_status=state["observed"]["data_status"],
                                       handoff="written" if handoff else handoff_reason,
                                       watches=[w["id"] for w in state["assessment"]["watches"]])
+        if not production:
+            # Said in the record: an accepted run with a handoff beside `advanced: false` reads like a lost one.
+            why = "experiment" if experiment else "commissioning" if commissioning else "sample"
+            metadata["continuity"]["not_advanced"] = f"{why} run: the stored state is not touched"
         if production and packet["coverage"]["status"] in {"READY", "PARTIAL"}:
             pointer = RUN_ROOT / "runs/latest-success.json"
             if pointer.is_symlink():

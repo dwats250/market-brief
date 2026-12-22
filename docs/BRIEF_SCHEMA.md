@@ -105,9 +105,13 @@ contradicts: `strengthened` though it was not fully met, or any other verdict th
 `carried_id`, `assessment`, `status` (`met`, `not_met`), `session`, `facts` (the instruments that decide it) and `text`,
 the sentence printed under the verdict on this page and on every refresh that carries the analysis. The verdict, its
 reason and the analyst's request are never changed, and no analysis is refused. A test is read only when every word of
-it is in the grammar of `market_brief.verdict_check`; anything else, a result within 0.05 points of the line, and a day
-with a listed payout, or outside the `covered` period of `config/ex_dates.json` (for an average, any of its fifty
-sessions), are left without a word, so the absence of an entry does not mean that a verdict was found right.
+it is in the grammar of `market_brief.verdict_check`. Anything else is left without a word, and so is a result nearer to
+the line than the SMALL magnitude of `config/magnitude.json` (0.25 points), a session outside the `covered` period of
+`config/ex_dates.json`, and a result that a payout could have made. A payout can only lower a fund's price, so a fund
+that closed above a line, or ahead of an instrument that made no payout, did so whatever the payout was; that it closed
+below or behind decides nothing. A fund may have made one when a record of any status lists it, when the table does not
+keep it (individual shares), or, for an average, when its fifty sessions reach outside the period. The absence of an
+entry does not mean that a verdict was found right.
 Pages print the stored `text`, so turning the flag off never changes an edition already written. A reader that does not
 know the key ignores it and shows the verdict alone.
 

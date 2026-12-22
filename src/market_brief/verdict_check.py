@@ -7,12 +7,16 @@ changes the analyst's words or verdict and never raises: a finding is stored bes
 the page prints it under the verdict as a fact about the test.
 
 Silence is the default. No finding is made for: a test with any word outside the grammar ("holds most of its gain",
-"near", "sharply", "further"); a session, or for an average any of its fifty sessions, outside the period the payout
-table (`config/ex_dates.json`, `covered`) is kept for, so that a payout nobody listed decides nothing; a watch still
-running, or whose horizon is not a regular close; a missing daily row; a value nearer
-than `MARGIN` to the line, or a daily row and horizon print that disagree; a fund listed for a payout on that day (for
-an average, inside its fifty sessions). The contradiction is not read: "weakened" and "reversed" are the analyst's
+"near", "sharply", "further"); a session outside the period the payout table (`config/ex_dates.json`, `covered`) is
+kept for; a watch still running, or whose horizon is not a regular close; a missing daily row; a value nearer to the
+line than the project's SMALL magnitude (`config/magnitude.json`), or a daily row and horizon print that disagree; a
+result a payout could have made (below). The contradiction is not read: "weakened" and "reversed" are the analyst's
 choice of strength. Silence therefore never means that a verdict was found right.
+
+A payout can only lower a price from its ex-date on, so counting it can only raise a return, and, because it lowers
+the earlier closes an average is made of, only raise the distance from that average. A fund that may have made one
+(`_may_have_paid`) is therefore still above a line it closed above, and still ahead of an instrument that made none;
+that it closed below, or behind, decides nothing. Between two funds that may both have made one, nothing is decided.
 """
 
 import json
@@ -22,12 +26,13 @@ from datetime import date
 import exchange_calendars as xcals
 
 from . import ex_dates, experiments
-from .evidence import SECTOR_ETFS, USABLE, timestamp
+from .evidence import ROOT, SECTOR_ETFS, USABLE, read_json, timestamp
 
 FLAG = "verdict_check"
-MARGIN = 0.05  # percentage points: a nearer result is not one a reader would call met or missed
 MINUS = "\u2212"
 CLOSING_HORIZONS = ("SESSION", "NEXT_CLOSE")
+# Trusts that hold metal and pay nothing out. Any other instrument the payout table does not list may have paid.
+NO_PAYOUTS = frozenset(("GLD", "SLV"))
 NAMES = {"nvidia": "NVDA", "microsoft": "MSFT", "apple": "AAPL", "meta": "META"}
 
 _ONE = r"(?:[A-Z]{2,5}|Nvidia|NVIDIA|Microsoft|Apple|Meta)"
@@ -49,6 +54,9 @@ _LEG = re.compile(
     rf"(?P<relverb>beats?|outperforms?|outpaces?|trails?|lags?)) (?P<whom>{_LIST})"
     rf"|{_VERB} (?P<rank>atop sector returns|the (?:top|strongest|weakest) sectors?)"
     rf"){_TIME}")
+# "QQQ and XLK turn positive alongside XLC": the companions do the same. Nothing but a time or "while" may follow them,
+# so that "with XLK and XLU negative" is never read as XLK being positive.
+_BESIDE = re.compile(rf" (?:alongside|along with|together with|with) (?P<others>{_LIST}){_TIME}(?=$| while )")
 _JOIN = re.compile(r" (?:while|as|with|and) ")
 _UP = {"positive", "higher", "above", "ahead of", "stronger than", "beat", "beats", "outperform", "outperforms",
        "outpace", "outpaces"}
@@ -63,7 +71,9 @@ def read_test(text):
 
     A clause is `dict(kind, who, up, whom, path)`: `sign` (against the prior close), `average` (against the 50-session
     average), `relative` (each of `who` against each of `whom`) or `rank` (`who` are the strongest, or weakest, of the
-    eleven sector funds). `path` marks "through the session", which a closing price can refute but not prove."""
+    eleven sector funds). `path` marks "through the session", which a closing price can refute but not prove. `beside`
+    marks the companions of the clause before it ("alongside XLC"): the test is met only if they did the same, but it is
+    not said to have failed on their account."""
     text, at, clauses = (text or "").strip().removesuffix("."), 0, []
     while True:
         match = _LEG.match(text, at)
@@ -83,8 +93,12 @@ def read_test(text):
         clauses.append(dict(kind=kind, who=_symbols(match["who"]), whom=_symbols(match["whom"] or ""),
                             line=bool(side or match["reclaim"]),
                             up="weakest" not in match["rank"] if match["rank"] else word in _UP,
-                            path="through" in (match["time"] or "")))
+                            path="through" in (match["time"] or ""), beside=False))
         at = match.end()
+        if match["sign"] and (beside := _BESIDE.match(text, at)):
+            clauses[-1]["path"] |= "through" in (beside["time"] or "")
+            clauses.append(dict(clauses[-1], who=_symbols(beside["others"]), beside=True))
+            at = beside.end()
         if at == len(text):
             return [{key: value for key, value in clause.items() if key != "line"} for clause in clauses]
         joined = _JOIN.match(text, at)
@@ -93,21 +107,26 @@ def read_test(text):
         at = joined.end()
 
 
-def _sided(difference):
-    return None if abs(difference) < MARGIN else difference > 0
+def _sided(difference, small, may_rise=False, may_fall=False):
+    """Whether `difference` is above zero, or None when it is not decided: it is smaller than `small`, or counting a
+    possible payout (`may_rise`: of the first instrument, `may_fall`: of the one it is compared with) could undo it."""
+    if abs(difference) < small or (may_fall if difference > 0 else may_rise):
+        return None
+    return difference > 0
 
 
-def _holds(clause, returns, averages):
-    """`{symbol: True, False or None}` for each named instrument of one clause; None is not decided."""
+def _holds(clause, returns, averages, small, paid=frozenset(), paid_in_average=frozenset()):
+    """`{symbol: True, False or None}` for each named instrument of one clause; None is not decided. `paid` may have
+    made a payout on the day, `paid_in_average` inside the average's fifty sessions."""
     who, up = clause["who"], clause["up"]
 
-    def sided(value):
-        above = None if value is None else _sided(value)
+    def sided(value, *may):
+        above = None if value is None else _sided(value, small, *may)
         return None if above is None else above == up
 
     if clause["kind"] in ("sign", "average"):
-        values = returns if clause["kind"] == "sign" else averages
-        return {symbol: sided(values.get(symbol)) for symbol in who}
+        values, payers = (returns, paid) if clause["kind"] == "sign" else (averages, paid_in_average)
+        return {symbol: sided(values.get(symbol), symbol in payers) for symbol in who}
     if clause["kind"] == "relative":
         others = clause["whom"]
     else:
@@ -116,8 +135,8 @@ def _holds(clause, returns, averages):
         others = sorted(SECTOR_ETFS - set(who))
     found = {}
     for symbol in who:
-        each = [sided(returns[symbol] - returns[other]) if symbol in returns and other in returns else None
-                for other in others]
+        each = [sided(returns[symbol] - returns[other], symbol in paid, other in paid)
+                if symbol in returns and other in returns else None for other in others]
         found[symbol] = False if False in each else None if None in each else True
     return found
 
@@ -144,12 +163,27 @@ def _covered(first, day):
         return False
 
 
-def _payout(symbols, day, as_of, sessions=1):
-    """Whether one of `symbols` is listed for a payout in the `sessions` sessions ending on `day`."""
-    records, _ = ex_dates.load()
+def _may_have_paid(symbols, day, as_of, sessions=1):
+    """Those of `symbols` that may have made a payout in the `sessions` sessions ending on `day`: listed for one, with
+    any status; not in the table at all, as individual shares are not; or any, when a session is outside its period."""
+    records = [row for row in ex_dates.load()[0] if timestamp(row["admitted_at"]) <= as_of]
     first = _first_session(day, sessions)
-    return any(first <= row["ex_date"] <= day and set(row["symbols"]) & set(symbols)
-               and timestamp(row["admitted_at"]) <= as_of for row in records)
+    kept = {symbol for row in records for symbol in row["symbols"]} if _covered(first, day) else set()
+    listed = {symbol for row in records if first <= row["ex_date"] <= day for symbol in row["symbols"]}
+    return {symbol for symbol in symbols if symbol not in NO_PAYOUTS and (symbol in listed or symbol not in kept)}
+
+
+def _agreed(clause, daily, prints, averages, small, *payers):
+    """`_holds` where the completed bars and the last prints before the close, which the analyst was shown, give the
+    same answer. Where they differ, neither is held against its verdict."""
+    found, shown = (_holds(clause, returns, averages, small, *payers) for returns in (daily, {**daily, **prints}))
+    return {symbol: value if value == shown[symbol] else None for symbol, value in found.items()}
+
+
+def _answer(clause, found):
+    """One clause's part in the test: what a closing price cannot prove, or a companion cannot refute, is None."""
+    met = _together(found.values())
+    return None if (met and clause["path"]) or (met is False and clause["beside"]) else met
 
 
 def judge(watch, packet, prior_rows):
@@ -174,29 +208,26 @@ def judge(watch, packet, prior_rows):
     named = {symbol for clause in clauses for symbol in [*clause["who"], *clause["whom"]]}
     if any(clause["kind"] == "rank" for clause in clauses):
         named |= SECTOR_ETFS
-    if (_payout(named, day, as_of) or
-            _payout([s for c in clauses if c["kind"] == "average" for s in c["who"]], day, as_of, 50)):
-        return dict(status="payout", session=day)
-    sessions = 50 if any(clause["kind"] == "average" for clause in clauses) else 1
-    if not _covered(_first_session(day, sessions), day):
+    if not _covered(day, day):
         return dict(status="uncovered", session=day)
-    results, facts = [], []
+    small = read_json(ROOT / "config/magnitude.json")["%"]["SMALL"]
+    averaged = {symbol for clause in clauses if clause["kind"] == "average" for symbol in clause["who"]}
+    payers = _may_have_paid(named, day, as_of), _may_have_paid(averaged, day, as_of, 50)
+    results, on_price, facts = [], [], []
     for clause in clauses:
-        found = _holds(clause, daily, averages)
-        # The analyst was shown the last prints before the close. Where they and the completed bar differ, neither is
-        # held against its verdict.
-        shown = _holds(clause, {**daily, **prints}, averages)
-        found = {symbol: value if value == shown[symbol] else None for symbol, value in found.items()}
-        met = _together(found.values())
-        results.append(None if met and clause["path"] else met)
+        found = _agreed(clause, daily, prints, averages, small, *payers)
+        results.append(_answer(clause, found))
+        on_price.append(_answer(clause, _agreed(clause, daily, prints, averages, small)))
         kind = "dma50" if clause["kind"] == "average" else "daily"
+        # A companion's miss is not what refuted the test, so it is not given as a reason.
         facts += [dict(symbol=symbol, holds=value, test=clause["kind"], up=clause["up"],
                        than=[dict(symbol=other, value=daily[other]) for other in clause["whom"] if other in daily],
                        value=rows[f"{symbol}-{kind}"]["value"], ref=f"{symbol}-{kind}")
-                  for symbol, value in found.items() if f"{symbol}-{kind}" in rows]
+                  for symbol, value in found.items() if f"{symbol}-{kind}" in rows
+                  and (value or not clause["beside"])]
     result = _together(results)
     if result is None:
-        return dict(status="undecided", session=day)
+        return dict(status="undecided" if _together(on_price) is None else "payout", session=day)
     return dict(status="met" if result else "not_met", session=day,
                 facts=[fact for fact in facts if fact["holds"] is result])
 

@@ -147,7 +147,8 @@ of the test, never about the idea or the analyst.
 
 The edition state keeps the record without `groups` (`observed.watch_outcomes`), so a later page never works it out
 again. A page without an analysis stores no state, and the next edition settles the same bars again. The record is in
-neither the interpretation record nor the analyst's context.
+neither the interpretation record nor the analyst's context; both change only in `evidence_hash`, the seal of the
+evidence they were made from.
 
 ### A verdict the closing prices contradict
 

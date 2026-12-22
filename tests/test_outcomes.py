@@ -14,9 +14,11 @@ from test_data_only_recovery import rejecting
 from test_first_analysis import FRI, OPENING
 
 from market_brief import ex_dates, experiments, outcomes
+from market_brief.context import analyst_context, edition_profile
 from market_brief.continuity import BUNDLE_SCHEMA, CONTINUITY_SCHEMA, _hashed, empty_bundle
 from market_brief.evidence import ET, SECTOR_ETFS, digest
 from market_brief.render import render
+from market_brief.synthesize import construct_prompt
 
 MON, TUES, WED = "2026-12-14", "2026-12-15", "2026-12-16"
 CLOCKS = dict(PREMARKET="09:02", OPEN_1M="09:31", OPEN_30M="10:02", HOURLY_1100="11:00", HOURLY_1200="12:00",
@@ -506,6 +508,21 @@ def test_a_data_only_morning_says_how_fridays_watches_ended(friday):
     assert "How Friday’s watches ended" not in friday.page("HOURLY_1100")
     context = (friday.folder("OPEN_30M") / "analyst_context.json").read_text()
     assert "watch_outcomes" not in context and "Confirmation met" not in context
+
+
+def test_the_request_is_the_same_but_for_the_seal_of_the_evidence(friday):
+    assert friday.run(f"{TUE}T13:01:00+00:00", "PREMARKET") == 0
+    context = json.loads((friday.folder("PREMARKET") / "analyst_context.json").read_text())
+    packet = json.loads((friday.folder("PREMARKET") / "evidence.json").read_text())
+    plain = copy.deepcopy(packet)
+    assert plain["continuity"].pop("watch_outcomes")["groups"]
+    system, user = construct_prompt(packet, context=context)
+    assert context["evidence_hash"] == digest(packet) and (system + user).count(digest(packet)) == 1
+    assert construct_prompt(plain, context=dict(context, evidence_hash=digest(plain))) == (
+        system, user.replace(digest(packet), digest(plain)))
+    bare = analyst_context(plain, edition_profile("PREMARKET"), [], {})
+    full = analyst_context(packet, edition_profile("PREMARKET"), [], {})
+    assert dict(full, evidence_hash="") == dict(bare, evidence_hash="")
 
 
 def test_the_page_prints_the_stored_words_on_every_surface_and_nothing_else_moves(friday, monkeypatch):

@@ -23,8 +23,8 @@ Every accepted watch is followed, also one the limit of three carried watches dr
 `first_analysis` does: in the evidence (`continuity.watch_outcomes`), which the page prints as stored, and in the
 edition state (`observed.watch_outcomes`), so no later page works it out again. The state of a data-only page is not
 kept, so after a rejected premarket the next edition settles the same bars again. It is not in the interpretation
-record, which Amon Hen works out again itself, and never in the analyst's request. Any fault leaves the edition as it is
-without the switch.
+record, which Amon Hen works out again itself, and never in the analyst's request; of both only `evidence_hash`, the
+seal of the evidence, is another. Any fault leaves the edition as it is without the switch.
 """
 
 import re

@@ -36,7 +36,7 @@ FLAGS = ("source_health_gate", "session_handoff_line", "continuity_line", "sessi
          # previous session's calls were not reviewed (`continuity.first_analysis`). No request or record changes.
          "first_analysis_wording",
          # MI-CHRISTMAS-03: how each watch's own two tests ended, settled from the edition's prices whether or not an
-         # analysis was accepted (`outcomes`). Stored in the evidence and the edition state; no request changes.
+         # analysis was accepted (`outcomes`). Stored in the evidence and the edition state; the analyst gets nothing.
          "watch_outcomes")
 
 

@@ -285,31 +285,48 @@ def _day(day):
     return f"{date.fromisoformat(day):%b} {date.fromisoformat(day).day}"
 
 
+def _told(items):
+    """The watches something can be said of: a result, a figure or a reason other than words no rule reads."""
+    return [item for item in items if item["level"] != "not_decided" or item["confirmation"]["why"] != "words"
+            or item["confirmation"]["evidence"] or item["contradiction"]["state"] == "partly_met"]
+
+
+def _lines(items):
+    """One line a watch; those nothing can be said of are only counted, at the end."""
+    said = [item["reader"] for item in _told(items)]
+    if left := len(items) - len(said):
+        more = "other " if said else ""
+        said.append(dict(label="Not decided", text=f"{left} {more}{'watch' if left == 1 else 'watches'}: "
+                         + ("not a test a rule can read." if left == 1 else "not tests a rule can read.")))
+    return said
+
+
 def groups(record, packet):
     """What the page prints, in its order: a heading, one line a watch, and which prices were used."""
     from .render import pacific_time
     found = []
     if previous := record.get("previous"):
-        note = f"On completed closing prices of {_day(previous['session'])}"
-        if any(item["basis"] != "completed_bars" for item in previous["items"]):
+        told, note = _told(previous["items"]), f"On completed closing prices of {_day(previous['session'])}"
+        if any(item["basis"] != "completed_bars" for item in told):
             note = (f"On completed closing prices of {_day(previous['session'])} where held, otherwise on the last "
                     "trades before the close")
-        found.append((f"How {date.fromisoformat(previous['session']):%A}’s watches ended", previous["items"], [note]))
+        found.append((f"How {date.fromisoformat(previous['session']):%A}’s watches ended", previous["items"],
+                      [note] if told else []))
     if items := record.get("today"):
-        notes = []
-        rows = [row for item in items if item["basis"] == "closing_prints" for row in _rows(item)]
-        if any(item["basis"] == "closing_prints" for item in items):
+        notes, told = [], _told(items)
+        rows = [row for item in told if item["basis"] == "closing_prints" for row in _rows(item)]
+        if any(item["basis"] == "closing_prints" for item in told):
             delayed = " (delayed)" if any(row["status"] != "AVAILABLE" for row in rows) else ""
             notes.append(f"Close: the last trades before it{delayed}, not official closing prices")
-        if hour := next((item for item in items if item["basis"] == "either_side" and item.get("clocks")), None):
+        if hour := next((item for item in told if item["basis"] == "either_side" and item.get("clocks")), None):
             first, last = (pacific_time(clock).split(" Vancouver")[0] for clock in hour["clocks"])
             notes.append(f"Opening hour: prices at {first} and {last} Vancouver time, either side of its end")
-        if any(item["basis"] == "edition" for item in items):
+        if any(item["basis"] == "edition" for item in told):
             notes.append("Other horizons: the first prices collected after them")
         done = checkpoint_kind(packet["run"]["checkpoint"]) == "close"
         found.append(("How this session’s watches ended" if done else "This session’s watches that have ended",
                       items, notes))
-    return [dict(heading=heading, lines=[item["reader"] for item in items],
+    return [dict(heading=heading, lines=_lines(items),
                  note=". ".join([*notes, "This is about each stated test, not the idea behind it"]) + ".")
             for heading, items, notes in found]
 

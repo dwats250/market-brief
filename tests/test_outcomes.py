@@ -223,6 +223,20 @@ def test_figures_without_a_result_only_where_a_days_move_is_what_the_words_are_a
         assert line["text"].endswith("not a test a rule can read.")
 
 
+def test_watches_nothing_can_be_said_of_are_counted_in_one_line():
+    unread = [written(f"{s} opens higher alongside SPY", "", ordinal=i) for i, s in enumerate(("GLD", "SLV"), 2)]
+    packet, held = day_of([written("SPY closes higher", ""), *unread], dict(SPY=1.0, GLD=1.0, SLV=1.0))
+    record = settled(packet, held)
+    assert [line["label"] for line in record["groups"][0]["lines"]] == ["Confirmation met", "Not decided"]
+    assert record["groups"][0]["lines"][1]["text"] == "2 other watches: not tests a rule can read."
+    assert len(record["today"]) == 3  # the record names them all
+    packet, held = day_of(unread[:1], dict(SPY=1.0))
+    assert settled(packet, held)["groups"][0]["lines"] == [
+        dict(label="Not decided", text="1 watch: not a test a rule can read.")]
+    assert packet["continuity"]["watch_outcomes"]["groups"][0]["note"] == (
+        "This is about each stated test, not the idea behind it.")  # no price is named that no line rests on
+
+
 def test_quoted_values_are_those_the_author_saw():
     watch = written("SPY closes above {{SPY-sma50}}", values={"SPY-sma50": dict(value=601.5, unit="USD")})
     packet, held = day_of([watch], dict(SPY=1.0))

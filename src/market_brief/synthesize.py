@@ -598,7 +598,9 @@ def withhold_record(narrative, reason, check):
     (key, rest, repair), = found
     if points_at(rest, key):
         return None
-    print(f"Record withheld ({OPTIONAL_RECORD}): {repair['path']}: {reason}", flush=True)
+    # The run log is public and `reason` can quote the analyst, line breaks included: the place only. The run's warning
+    # gives the reason in fixed words (`continuity.withheld_records`), and `repairs` keeps it whole.
+    print(f"Record withheld ({OPTIONAL_RECORD}): {repair['path']}", flush=True)
     return rest, repair
 
 

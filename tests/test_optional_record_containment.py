@@ -270,6 +270,15 @@ def test_the_same_day_with_the_committed_configuration_is_rejected_as_before(day
     assert "repairs" not in metadata and "withheld" not in day.page("PREMARKET")
 
 
+def test_the_public_run_log_never_repeats_the_analysts_words(setup, capsys):
+    quoted = "QQQ\n::error title=quoted::the analyst's words"
+    value = with_fault("attention", dict(opening()["attention"][0], id=quoted))
+    accepted, withheld = admit(value, setup)
+    printed = capsys.readouterr().out
+    assert quoted in withheld[0]["reason"]  # kept with the run
+    assert printed == f"Record withheld ({OPTIONAL_RECORD}): {withheld[0]['path']}\n"
+
+
 def test_a_rejection_that_is_not_contained_archives_the_response_as_returned(setup, monkeypatch):
     monkeypatch.setattr(synthesize, "enabled_repairs", lambda config=None: ON)
     value = refused()["a faulty record and a core fault"]

@@ -2108,8 +2108,8 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
         limitations.append("Not in this edition: " + ", ".join(omitted))
     withheld = interpretation.get("withheld") or []
     limitations += [f"One {WITHHELD_LABELS.get(w['path'].split('[')[0], 'record')} in this analysis was withheld "
-                    f"because it failed an evidence check ({w['reason']}). The rest passed every check and is shown as "
-                    "the analyst wrote it" for w in withheld]
+                    f"because it failed an evidence check ({w['reason']}). The rest of the analysis was accepted"
+                    for w in withheld]
     if cuttingboard.get("status") == "AVAILABLE":
         cuttingboard_line = "Cuttingboard: " + (" · ".join(
             f"{label} {cuttingboard[key]}" for key, label in

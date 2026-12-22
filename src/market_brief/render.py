@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from . import amon_macro, editorial, ex_dates, experiments, payouts
+from . import amon_macro, editorial, ex_dates, experiments, official_rates, payouts
 from .actuals import CHANGE as PERCENT_CHANGE
 from .actuals import (
     COMBINED,
@@ -1293,6 +1293,9 @@ def rates_panel(packet, catalog):
     decided = [limits.get("fed-target-lower"), limits.get("fed-target-upper")]
     funding = funding_view(record.get("funding"), run_date, decided if None not in decided else None)
     if funding:
+        trend = (record["funding"].get("trend") or []) if funding["trend"] else []
+        if trend and (line := official_rates.target_line(packet, trend[0]["date"], trend[-1]["date"])):
+            funding["target_change"] = line
         ids += [i for i in ("nyfed-sofr", "nyfed-sofr-change", "nyfed-effr", "nyfed-effr-change", "nyfed-sofr-effr")
                 if i in catalog]
     if not (rows or funding):
@@ -2265,7 +2268,8 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
         omitted.append("Sector view")
     if not mega_rows and not narrative["sections"]["equities"] and not equity:
         omitted.append("Equity structure")
-    limitations = [reader_limitation(item) for item in packet["coverage"]["limitations"]]
+    limitations = official_rates.name_absent(
+        [reader_limitation(item) for item in packet["coverage"]["limitations"]], packet)
     if omitted:
         limitations.append("Not in this edition: " + ", ".join(omitted))
     withheld = interpretation.get("withheld") or []
@@ -2467,6 +2471,8 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
         cuttingboard_section=dict(visible=cuttingboard_visible,
                                   paragraphs=[paragraph(p) for p in narrative["sections"]["cuttingboard"]]),
         sources=sources, unavailable_sources=sum(1 for s in sources if s["unavailable"]),
+        nyfed_notice=official_rates.notice(packet, (*catalog.values(), *frozen.values()),
+                                           "Amon Hen" if native else "Market Brief"),
         interpretation_groups=interpretation_groups,
         cuttingboard=cuttingboard,
         evidence=evidence_rows, evidence_groups=evidence_groups, context_items=packet["context_items"])
@@ -2813,6 +2819,8 @@ def markdown(view):
     for s in view["sources"]:
         lines += [f"- [{esc(s['name'])}](<{s['url']}>) · {esc(s['kind'])} · {esc(s['status'])} "
                   f"· retrieved {esc(s['retrieved_at'])}"]
+    if notice := view["nyfed_notice"]:
+        lines += ["", f"{esc(notice['before'])} [{esc(notice['link'])}](<{notice['url']}>) {esc(notice['after'])}"]
     lines += ["", "### Evidence ledger", ""]
     if view["interpretation_groups"]:
         lines += [f"**Evidence at analysis · {esc(view['interpretation_clock'])}**", ""]
@@ -2962,7 +2970,7 @@ def define_tickers(page):
 
 
 # The views a reading desk may hand the native page (MI-CONVERGENCE-05). Each is None unless its flag is on.
-DESK_VIEWS = ("analysis_depth", "participation_view", "breadth_line")
+DESK_VIEWS = ("analysis_depth", "participation_view", "breadth_line", "official_background")
 
 
 def render(packet, narrative=None, context=None, interpretation=None, glance=None, repairs=None, degraded=None,

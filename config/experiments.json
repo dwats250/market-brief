@@ -17,7 +17,11 @@
     "distribution_adjusted_proxies": false,
     "distribution_note": false,
     "breadth_line": false,
-    "verdict_check": false
+    "verdict_check": false,
+    "target_range_line": false,
+    "nyfed_notice": false,
+    "absent_credit_liquidity": false,
+    "official_background": false
   },
   "analysis": {
     "context_projection": false,
@@ -36,6 +40,18 @@
     "from_session": null
   },
   "breadth_line": {
+    "from_session": null
+  },
+  "target_range_line": {
+    "from_session": null
+  },
+  "nyfed_notice": {
+    "from_session": null
+  },
+  "absent_credit_liquidity": {
+    "from_session": null
+  },
+  "official_background": {
     "from_session": null
   }
 }

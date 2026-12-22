@@ -11,7 +11,7 @@ import webbrowser
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from . import __version__, editorial, experiments, glance, payouts, run_archive
+from . import __version__, editorial, experiments, glance, official_background, payouts, run_archive
 from . import audit as receipt_audit
 from .collect import ALPACA_UNIVERSE, SourceError, alpaca_probe, collect_live, cuttingboard_record
 from .context import analyst_context, edition_profile
@@ -912,6 +912,9 @@ def run(args):
     outcome = ("degraded to refresh" if degraded else "validated" if kind == "synthesis"
                else "refreshed" if published else "recorded")
     print(f"{mode} / {packet['coverage']['status']} / {outcome}: {folder / 'brief.html'}")
+    if mode == "LIVE" and not experiment:
+        # Last, with the edition finished and its record on disk: optional, page-only, bounded, off by default.
+        official_background.keep(folder, packet)
     return 0
 
 

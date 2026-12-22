@@ -1,0 +1,62 @@
+{
+ "schema": "mb-payouts/1",
+ "note": "What funds paid their holders, dollars a share (DB-01, `market_brief.payouts`), for the values shown beside price returns; it adjusts no price. Add a record only from the issuer's own per-share document: keep its bytes privately, put its hash and retrieval time under `sources`, and set known_at to the later retrieval of the record's two documents, never earlier, whatever date the issuer or a vendor gives. amount is the sum of every part the document states (income and capital gains). nav is the issuer's own net asset value a share, in whole dollars, from its fund data for a day in the two weeks before ex_date, on the share the amount was paid on; no value is calculated from it, and it only shows a share split: when a run's close of that day is not near it, the shares were split since, the amount is not counted, and the comparison stays on price. Never write a vendor's price in this file, nor a percentage of one. After a split of a listed fund, add a new record with the amount and the nav both restated for the new share, read from the issuer's documents of that time. A run uses a record only when it began at or after known_at. Never edit or remove one: a correction is a new record of the same fund and ex-date with a later known_at. calendar: between these dates every ex-date of `funds` is either here or in ex_dates.json; extend `through` only from the issuer's schedule for the new period. After a date listed there as possible, add the amount, or \"0.000000\" once the issuer's document shows that nothing was paid; until then comparisons spanning it stay on price. A malformed record switches the whole table off.",
+ "funds": [
+  "SPY",
+  "XLB",
+  "XLC",
+  "XLE",
+  "XLF",
+  "XLI",
+  "XLK",
+  "XLP",
+  "XLRE",
+  "XLU",
+  "XLV",
+  "XLY"
+ ],
+ "calendar": {
+  "from": "2026-09-22",
+  "through": "2026-12-31"
+ },
+ "sources": {
+  "ssga-distributions-20261222": {
+   "kind": "issuer_per_share",
+   "issuer": "State Street Investment Management (ssga.com)",
+   "document": "SPDR ETF historical distributions workbook",
+   "url": "https://www.ssga.com/library-content/products/fund-data/etfs/us/spdr-etf-historical-distributions.xlsx",
+   "retrieved_at": "2026-12-22T02:35:35+00:00",
+   "sha256": "b1d13279834db87ba8967129f388c6f81f21ae330fd98ca7dd5616f30154cd1c"
+  },
+  "ssga-fund-data-20261218": {
+   "kind": "issuer_fund_data",
+   "issuer": "State Street Investment Management (ssga.com)",
+   "document": "SPDR ETF product data workbook, values of 2026-12-16",
+   "url": "https://www.ssga.com/library-content/products/fund-data/etfs/us/spdr-product-data-us-en.xlsx",
+   "retrieved_at": "2026-12-18T03:47:16+00:00",
+   "sha256": "27ed48367d8b744c72ca02bf84f2d1e76b63ddb1e40f8e1cc6588b11036e1a92"
+  },
+  "ssga-fund-data-20261222": {
+   "kind": "issuer_fund_data",
+   "issuer": "State Street Investment Management (ssga.com)",
+   "document": "SPDR ETF product data workbook, values of 2026-12-18",
+   "url": "https://www.ssga.com/library-content/products/fund-data/etfs/us/spdr-product-data-us-en.xlsx",
+   "retrieved_at": "2026-12-22T02:35:37+00:00",
+   "sha256": "365201f85d3b48d3e42866f762fe0c40bf53afa83e3dcacd6756078354dac1a0"
+  }
+ },
+ "records": [
+  {"symbol": "SPY", "ex_date": "2026-12-18", "amount": "2.336525", "known_at": "2026-12-22T02:35:37+00:00", "source": "ssga-distributions-20261222", "nav": {"dollars": "697", "date": "2026-12-16", "source": "ssga-fund-data-20261218"}},
+  {"symbol": "XLB", "ex_date": "2026-12-21", "amount": "0.401158", "known_at": "2026-12-22T02:35:37+00:00", "source": "ssga-distributions-20261222", "nav": {"dollars": "49", "date": "2026-12-18", "source": "ssga-fund-data-20261222"}},
+  {"symbol": "XLC", "ex_date": "2026-12-21", "amount": "0.369000", "known_at": "2026-12-22T02:35:37+00:00", "source": "ssga-distributions-20261222", "nav": {"dollars": "114", "date": "2026-12-18", "source": "ssga-fund-data-20261222"}},
+  {"symbol": "XLE", "ex_date": "2026-12-21", "amount": "0.398053", "known_at": "2026-12-22T02:35:37+00:00", "source": "ssga-distributions-20261222", "nav": {"dollars": "60", "date": "2026-12-18", "source": "ssga-fund-data-20261222"}},
+  {"symbol": "XLF", "ex_date": "2026-12-21", "amount": "0.212602", "known_at": "2026-12-22T02:35:37+00:00", "source": "ssga-distributions-20261222", "nav": {"dollars": "55", "date": "2026-12-18", "source": "ssga-fund-data-20261222"}},
+  {"symbol": "XLI", "ex_date": "2026-12-21", "amount": "0.545043", "known_at": "2026-12-22T02:35:37+00:00", "source": "ssga-distributions-20261222", "nav": {"dollars": "166", "date": "2026-12-18", "source": "ssga-fund-data-20261222"}},
+  {"symbol": "XLK", "ex_date": "2026-12-21", "amount": "0.255526", "known_at": "2026-12-22T02:35:37+00:00", "source": "ssga-distributions-20261222", "nav": {"dollars": "168", "date": "2026-12-18", "source": "ssga-fund-data-20261222"}},
+  {"symbol": "XLP", "ex_date": "2026-12-21", "amount": "0.891237", "known_at": "2026-12-22T02:35:37+00:00", "source": "ssga-distributions-20261222", "nav": {"dollars": "89", "date": "2026-12-18", "source": "ssga-fund-data-20261222"}},
+  {"symbol": "XLRE", "ex_date": "2026-12-21", "amount": "0.426975", "known_at": "2026-12-22T02:35:37+00:00", "source": "ssga-distributions-20261222", "nav": {"dollars": "44", "date": "2026-12-18", "source": "ssga-fund-data-20261222"}},
+  {"symbol": "XLU", "ex_date": "2026-12-21", "amount": "0.350029", "known_at": "2026-12-22T02:35:37+00:00", "source": "ssga-distributions-20261222", "nav": {"dollars": "43", "date": "2026-12-18", "source": "ssga-fund-data-20261222"}},
+  {"symbol": "XLV", "ex_date": "2026-12-21", "amount": "0.714422", "known_at": "2026-12-22T02:35:37+00:00", "source": "ssga-distributions-20261222", "nav": {"dollars": "178", "date": "2026-12-18", "source": "ssga-fund-data-20261222"}},
+  {"symbol": "XLY", "ex_date": "2026-12-21", "amount": "0.272232", "known_at": "2026-12-22T02:35:37+00:00", "source": "ssga-distributions-20261222", "nav": {"dollars": "118", "date": "2026-12-18", "source": "ssga-fund-data-20261222"}}
+ ]
+}

@@ -55,7 +55,10 @@ ANALYSIS_FLAGS = ("context_projection", "usage_record", "session_basis_labels", 
                   "distribution_context",
                   # MI-CHRISTMAS-02: an edition over its input budget is sent, up to `input_limit_raised_bytes`, instead
                   # of refused. A request within the budget is unchanged.
-                  "raised_input_limit")
+                  "raised_input_limit",
+                  # MI-CHRISTMAS-02 (DB-01): returns with payouts counted, beside the price rows; funds are compared on
+                  # them (`payouts`). It reaches the page too, because one ranking serves both.
+                  "payout_companion")
 
 
 def analysis_enabled(name, path=None):

@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from . import amon_macro, editorial, ex_dates, experiments
+from . import amon_macro, editorial, ex_dates, experiments, payouts
 from .actuals import CHANGE as PERCENT_CHANGE
 from .actuals import (
     COMBINED,
@@ -771,6 +771,61 @@ def table_notes(rows, change_label, packet, session):
     return notes
 
 
+def _withheld_notes(packet):
+    """Why a comparison holding a known payout is on price alone: the funds whose payout could not be counted."""
+    held, groups = payouts.withheld(packet), {}
+    for name, words in (("prints", "today’s changes"), ("daily", "the changes at the last close"),
+                        ("spreads", "the 20-session returns, the spreads and the order")):
+        if name in held:
+            groups.setdefault(tuple(held[name].items()), []).append(words)
+    dates = {}
+    for row in (packet.get("payouts") or {}).get("missing", []):
+        day = date.fromisoformat(row["ex_date"])
+        dates.setdefault((row["symbol"], row["reason"]), []).append(f"{day:%b} {day.day}")
+    notes = []
+    for funds, words in groups.items():
+        why = []
+        for reason, text in ((payouts.NO_AMOUNT, "we do not have the issuer’s amount for the payout listed for {}"),
+                             (payouts.NEW_SHARES, "the price history no longer matches the share the payout was made "
+                                                  "on, as after a share split, for {}"),
+                             (payouts.UNKNOWN, "the payout inside the change could not be worked out for {}")):
+            named = [symbol + (f" ({', '.join(dates[symbol, reason])})" if (symbol, reason) in dates else "")
+                     for symbol, found in funds if found == reason]
+            if named:
+                why.append(text.format(", ".join(named)))
+        notes.append(f"Payouts are not counted for any fund in {', nor in '.join(words)}: {'; '.join(why)}. "
+                     "Part of a gap between two funds there may be a payout.")
+    return notes
+
+
+def count_payouts(rows, packet):
+    """Set the value with payouts counted beside each price cell that has one (`payouts`), and the notes that say so.
+    Without companions in the packet the rows and the notes are untouched."""
+    held = payouts.companions(packet)
+    for row in rows:
+        for name, unit in (("intraday", "%"), ("daily", "%"), ("r20", "%"), ("relative", "pp")):
+            if companion := held.get(row[name].get("id")):
+                row[name] = dict(row[name], with_payout=formatted(dict(value=companion["with_payout"], unit=unit)))
+    notes = _withheld_notes(packet)
+    # SPY is in no row of the table and may be the only fund counted (its own ex-date): its line below still stands.
+    if any(cell.get("with_payout") for row in rows for cell in row.values() if isinstance(cell, dict)):
+        notes.insert(0, "In brackets: the same return with the fund’s payout to its holders added back, from the "
+                        "issuer’s own figures. The main figures are price alone, and so is the distance from the "
+                        "50-day average, which still includes the drop a payout causes.")
+        if payouts.ranking(packet):
+            notes[0] += " The order follows the bracketed spreads, which count payouts on both sides."
+        if up := payouts.up_counts(packet):
+            notes.append(f"Sector funds up today: {up['price']} of {up['of']} on price, {up['with_payout']} of "
+                         f"{up['of']} with payouts counted.")
+    for name, words in (("intraday", "today"), ("daily", "at the last close")):
+        row = next((row for field in ("observations", "derived") for row in packet[field]
+                    if row["id"] == f"{payouts.BENCHMARK}-{name}" and row["id"] in held), None)
+        if row:
+            notes.append(f"SPY {words}: {formatted(row)} on price, "
+                         f"{formatted(dict(value=held[row['id']]['with_payout'], unit='%'))} with its payout.")
+    return notes
+
+
 def change_column(rows, allow_daily_today=True, session=None):
     """Settle one table's change column: one shared intraday clock with per-row exceptions, or one daily date.
 
@@ -1373,7 +1428,9 @@ def state_notice(interpretation, packet, carried, refs, catalog):
                 measures=measures,
                 note=(f"Counts are of the {before['n']} sector ETFs held at both clocks"
                       + (f" (of {len(SECTOR_ETFS)})" if before["n"] < len(SECTOR_ETFS) else "")
-                      + ", not S&P 500 breadth. Each row keeps its own clock."),
+                      + ", not S&P 500 breadth. Each row keeps its own clock."
+                      + (" These moves count the payouts due that day; the rows behind them are price alone."
+                         if result.get("payouts_counted") else "")),
                 refs=[*earlier, *later], current_ids=[row["id"] for row in later],
                 opening_ids=[row["id"] for row in opening], ledger=ledger,
                 opening_clock=pacific_time(before["last"].isoformat()), kind=result["kind"], direction=word,
@@ -1896,12 +1953,14 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
     # Tables: mega-caps, sectors ranked by the labeled twenty-session spread, metals structure.
     mega_rows = compact_equity_rows(facts, MEGACAPS, daily_today)
     mega_change, mega_asof = change_column(mega_rows, daily_today, session)
-    sector_rows = rank_by_spread(compact_equity_rows(facts, list(SECTOR_LABELS), daily_today), list(SECTOR_LABELS))
+    sector_rows = rank_by_spread(compact_equity_rows(facts, list(SECTOR_LABELS), daily_today), list(SECTOR_LABELS),
+                                 payouts.ranking(packet))
+    payout_notes = count_payouts(sector_rows, packet)
     sector_change, sector_asof = change_column(sector_rows, daily_today, session)
     metal_rows = compact_equity_rows(facts, METALS, daily_today)
     metal_change, metal_asof = change_column(metal_rows, daily_today, session)
     mega_notes = table_notes(mega_rows, mega_change, packet, session)
-    sector_notes = table_notes(sector_rows, sector_change, packet, session)
+    sector_notes = table_notes(sector_rows, sector_change, packet, session) + payout_notes
     metal_notes = table_notes(metal_rows, metal_change, packet, session)
     module = rates_module(packet, treasuries, catalog)
     panel = rates_panel(packet, catalog)
@@ -1953,7 +2012,7 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
             contradiction=expand(watch.get("contradiction") or "", creation),
             phrase=watch["horizon"].get("phrase", ""), lifecycle=watch["lifecycle"],
             expired=watch["lifecycle"] == "expired" or (bool(expires) and timestamp(expires) <= target),
-            evaluability=watch["evaluability"],
+            evaluability=watch["evaluability"], payout_decides=watch.get("payout_decides", []),
             assessment=update["assessment"] if update else "",
             reason=expand(update["reason"]) if update else "",
             evidence_ids=update["evidence_ids"] if update else watch["evidence_refs"],
@@ -2014,7 +2073,8 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
         return {i for i in ids if ":" not in i}
 
     ranked = [[dict(kind="watch", text=c["hypothesis"], assessment=c["assessment"], reason=c["reason"],
-                    evidence_ids=c["evidence_ids"], refs=c["refs"]) for c in verdicts],
+                    payout_decides=c["payout_decides"], evidence_ids=c["evidence_ids"], refs=c["refs"])
+               for c in verdicts],
               [dict(kind="relationship", text=expand(r["statement"]), assessment=r["assessment"],
                     reason=expand(r["reason"]), evidence_ids=r["evidence_ids"], refs=refs(r["evidence_ids"]))
                for r in narrative.get("relationships", [])
@@ -2407,6 +2467,9 @@ def markdown(view):
             blocks.append(f"Could also be: {esc(p['alternative'])}")
         return "\n\n".join(blocks)
 
+    def both(cell):
+        return cell["display"] + (f" ({cell['with_payout']})" if cell.get("with_payout") else "")
+
     header = " · ".join(filter(None, (view["status_line"], view["masthead_date"])))
     lines = [f"# {esc(view['banner']['title'])}", "", esc(header), ""]
     lines += [f"- {clock['label']} · {esc(clock['text'])}" for clock in view["clocks"]]  # labels are constants
@@ -2450,6 +2513,8 @@ def markdown(view):
                 judged = f" {item['role']}: {esc(item['judged'])}" if item["judged"] else ""
                 lines.append(f"- **{item['assessment'].capitalize()}** — {esc(item['observed'])}{judged} "
                              f"{refs(item['evidence_ids'])}")
+            if item.get("payout_decides"):
+                lines.append(f"  - The payout decides this: {esc('; '.join(item['payout_decides']))}.")
             for move in item.get("moves", []):
                 # Before → after, with its window: two measurements, never a path.
                 lines.append(f"  - {esc(move['label'])} · {move['earlier']['display']} → "
@@ -2477,6 +2542,8 @@ def markdown(view):
             text = f"{text.rstrip()} Confirm: {esc(c['confirmation'])}"
         if c["contradiction"]:
             text = f"{text.rstrip()} Changes it: {esc(c['contradiction'])}"
+        if c.get("payout_decides"):
+            text = f"{text.rstrip()} The payout decides this: {esc('; '.join(c['payout_decides']))}."
         creation_refs = " ".join(f"[evidence](#{r['anchor_id']})" for r in c["refs"] if r["anchor"])
         lines.append(f"- **FROM AN EARLIER READ{status} · {esc(c['phrase'])}{passed}{pointer}** — "
                      f"{text} {creation_refs}")
@@ -2593,8 +2660,8 @@ def markdown(view):
                   "| Sector | vs SPY | 20D | Change | vs 50DMA |",
                   "|---|---:|---:|---:|---:|"]
         for row in sec["rows"]:
-            lines.append(f"| {esc(row['label'])} ({row['symbol']}) | {row['relative']['display']} | "
-                         f"{row['r20']['display']} | {row['today']['display']} | {row['dma']['display']} |")
+            lines.append(f"| {esc(row['label'])} ({row['symbol']}) | {both(row['relative'])} | "
+                         f"{both(row['r20'])} | {both(row['today'])} | {row['dma']['display']} |")
         lines += ["", *(text for note in sec["notes"] for text in (esc(note), "")), LEDGER_NOTE, ""]
     eq = view["equities"]
     if eq["paragraphs"] or eq["rows"]:
@@ -2821,7 +2888,8 @@ def render(packet, narrative=None, context=None, interpretation=None, glance=Non
         # Which moves may include a payout (DB-01, `ex_dates`): off by default, never before its start date.
         if ex_dates.reader_applies(packet):
             view = dict(view, distribution_note=ex_dates.reader(packet, view),
-                        guide=dict(view["guide"], entries=(*view["guide"]["entries"], ex_dates.GUIDE_ENTRY)))
+                        guide=dict(view["guide"], entries=(*view["guide"]["entries"], (
+                            ex_dates.GUIDE_ENTRY_COUNTED if payouts.companions(packet) else ex_dates.GUIDE_ENTRY))))
         # MI-BRIEF-COMPOSITION-01: off by default; the key is then None and the page is unchanged.
         if experiments.enabled("brief_composition"):
             from . import amon_composition

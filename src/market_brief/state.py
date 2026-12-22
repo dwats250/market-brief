@@ -34,6 +34,7 @@ import re
 from datetime import timedelta
 from statistics import median
 
+from . import payouts
 from .evidence import SECTOR_ETFS, finite, timestamp
 
 RULE = "market-state.v1"
@@ -77,7 +78,13 @@ def snapshot(packet):
         if not opening <= observed <= closing or prior is None or row["topic"] in rows:
             continue
         rows[row["topic"]] = dict({key: row[key] for key in ROW_FIELDS if key in row}, prior_close=prior)
-    return dict(rule=RULE, session_date=session["date"], target_time=packet["run"]["target_time"], rows=rows)
+    result = dict(rule=RULE, session_date=session["date"], target_time=packet["run"]["target_time"], rows=rows)
+    if payouts.prints_counted(packet):
+        # Absent unless this run counted today's payouts (`payouts`); the rows themselves keep their price values.
+        held = payouts.companions(packet)
+        result["with_payout"] = {row["topic"]: held[row["id"]]["with_payout"] for row in rows.values()
+                                 if row["id"] in held}
+    return result
 
 
 def _snapshot_reason(state):
@@ -95,12 +102,13 @@ def _snapshot_reason(state):
     return ""
 
 
-def _measures(state, cohort):
-    rows = state["rows"]
-    values = [rows[symbol]["value"] for symbol in cohort]
+def _measures(state, cohort, counted=False):
+    """`counted`: moves with the day's payouts counted, only ever for both snapshots of one comparison."""
+    rows, paid = state["rows"], state["with_payout"] if counted else {}
+    values = [paid.get(symbol, rows[symbol]["value"]) for symbol in cohort]
     clocks = sorted(timestamp(row["observed_at"]) for row in rows.values())
     return dict(n=len(values), up=sum(v > 0 for v in values), down=sum(v < 0 for v in values),
-                median=median(values), spy=rows[BENCHMARK]["value"],
+                median=median(values), spy=paid.get(BENCHMARK, rows[BENCHMARK]["value"]),
                 prior_close=next(iter(rows.values()))["prior_close"], first=clocks[0], last=clocks[-1])
 
 
@@ -141,7 +149,9 @@ def divergence(opening, current):
     if len(cohort) < SECTOR_FLOOR:
         return dict(status="insufficient", reason=f"{len(cohort)} sector ETFs held at both clocks "
                                                   f"(needs {SECTOR_FLOOR})")
-    before, after = _measures(opening, cohort), _measures(current, cohort)
+    # Both sides or neither: an analysis written before the amounts were known is compared on price.
+    counted = "with_payout" in opening and "with_payout" in current
+    before, after = _measures(opening, cohort, counted), _measures(current, cohort, counted)
     if before["prior_close"] != after["prior_close"]:
         return dict(status="insufficient", reason="the two snapshots measure against different prior closes")
     if after["first"] - before["last"] < MIN_SEPARATION:
@@ -159,4 +169,5 @@ def divergence(opening, current):
                 and math.copysign(1, before["median"]) != math.copysign(1, after["median"]))
     return dict(status="shown", reason="", direction="lower" if sign < 0 else "higher",
                 kind="reversal" if reversal else "broadening", side=side, cohort=cohort, before=before,
-                after=after, opening_rows=opening["rows"], current_rows=current["rows"])
+                after=after, opening_rows=opening["rows"], current_rows=current["rows"],
+                **(dict(payouts_counted=True) if counted else {}))

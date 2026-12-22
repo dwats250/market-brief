@@ -1,10 +1,11 @@
-"""Dates on which a fund begins trading without a payout to its holders (DB-01, disclosure only; MI-CHRISTMAS-01).
+"""Dates on which a fund is listed to begin trading without a payout to its holders (DB-01, disclosure only).
 
 Every move the Brief shows is a price change. On its ex-date a fund's price drops by about the payout whatever the
 market does, so that day's move holds both. This module only says so. It changes no number, fetches nothing, holds no
 amount and is separate from the adjustment (`distribution_gate`, its switches and its admission file).
 
-`config/ex_dates.json` lists the dates with their sources. `status` is what the source supports:
+`config/ex_dates.json` lists the dates with their sources. `status` is what the source supports,
+and none of them shows that the payout took place:
 
 - `scheduled`: the fund issuer's own schedule lists the date;
 - `possible`: the issuer's schedule lists it as a date that may be used;
@@ -28,36 +29,41 @@ from .evidence import ET, ROOT, USABLE, timestamp
 
 CONFIG = ROOT / "config/ex_dates.json"
 SCHEMA = "mb-ex-dates/1"
+KINDS = ("issuer_schedule", "vendor")
 STATUSES = ("scheduled", "possible", "unconfirmed")
 SECTOR_FUNDS = frozenset(("XLK", "XLF", "XLE", "XLI", "XLY", "XLP", "XLV", "XLU", "XLB", "XLRE", "XLC"))
 
-# Stated as facts, not orders: the analyst's prompt treats everything supplied as data.
+# Stated as facts, not orders: the analyst's prompt treats everything supplied as data. A listed date shows that a
+# payout was due, or may have been; nothing here shows that it took place, and no wording below may say that it did.
 ANALYST_NOTE = (
-    "Every return supplied is price-only. On its ex_date a fund starts trading without a payout to its holders, so its "
-    "price drops by about the payout whatever the market does. For the funds listed, the print on ex_date, the daily "
-    "return dated ex_date, any longer return spanning it and the distance from an average all include that drop. Part "
-    "or all of such a fund's fall, of its lag against another instrument, or of a reversal of an earlier gain may be "
-    "the payout, so that return alone is not evidence of selling or rotation. The amounts are not supplied and must "
-    "not be inferred from this input. `scheduled` dates are from the issuer's schedule; `possible` and `unconfirmed` "
-    "dates may not have applied. The list is not complete: a fund absent from it is not known to be free of a payout.")
+    "Every return supplied is price-only. On the day a fund starts trading without a payout to its holders, its price "
+    "drops by about the payout whatever the market does. The funds listed were due, or may have been due, to do so on "
+    "ex_date: a `scheduled` date is on the issuer's schedule, a `possible` date is one the issuer says may be used and "
+    "an `unconfirmed` date comes from data vendors only. None of them shows that it happened. If it did, the print on "
+    "ex_date, the daily return dated ex_date, any longer return spanning it and the distance from an average all "
+    "include that drop, and part or all of such a fund's fall, of its lag against another instrument, or of a reversal "
+    "of an earlier gain may be the payout. So that return alone is not evidence of selling or rotation, and this list "
+    "alone is not evidence that a payout caused it. The amounts are not supplied and must not be inferred from this "
+    "input. The list is not complete: a fund absent from it is not known to be free of a payout.")
 
 GUIDE_ENTRY = (
     "Payouts",
     "Every change on this page compares prices alone. When a fund or a share makes a payout, its price drops by about "
-    "that amount on the day it begins trading without it. The page says so on the dates we hold, but we do not hold "
-    "them for every fund or share, so a change on a day without that note may still be lowered by a payout.")
+    "that amount on the day it begins trading without it. The page names the dates we hold on which a payout was due "
+    "or possible, but we do not hold them for every fund or share, so a change on a day without that note may still "
+    "be lowered by a payout.")
 
 
 def _valid(row, sources):
-    try:
-        ex_date, admitted = date.fromisoformat(row["ex_date"]), timestamp(row["admitted_at"])
-        return (row["status"] in STATUSES and row["source"] in sources and admitted.tzinfo is not None
-                and ex_date.isoformat() == row["ex_date"] and bool(row["symbols"])
-                and all(isinstance(symbol, str) and symbol for symbol in row["symbols"])
-                # Only the issuer's own document can support more than `unconfirmed`.
-                and (row["status"] == "unconfirmed") == (sources[row["source"]]["kind"] != "issuer_schedule"))
-    except (AttributeError, KeyError, TypeError, ValueError):
-        return False
+    """Whether one record is well formed. It may raise on a malformed one; `load` treats that as invalid."""
+    timestamp(row["admitted_at"])  # raises without a time zone, or outside the range a UTC time can hold
+    kind, symbols = sources[row["source"]]["kind"], row["symbols"]
+    return (row["status"] in STATUSES and kind in KINDS
+            and date.fromisoformat(row["ex_date"]).isoformat() == row["ex_date"]
+            and isinstance(symbols, list) and bool(symbols)
+            and all(isinstance(symbol, str) and symbol for symbol in symbols)
+            # Only the issuer's own document can support more than `unconfirmed`.
+            and (row["status"] == "unconfirmed") == (kind != "issuer_schedule"))
 
 
 def load(path=None):
@@ -66,11 +72,12 @@ def load(path=None):
     try:
         table = json.loads((path or CONFIG).read_text())
         records, sources = table["records"], table["sources"]
-        if table["schema"] != SCHEMA or not all(_valid(row, sources) for row in records):
-            return [], {}
-    except (OSError, ValueError, KeyError, TypeError):
-        return [], {}
-    return records, sources
+        if (table["schema"] == SCHEMA and isinstance(records, list) and isinstance(sources, dict)
+                and all(_valid(row, sources) for row in records)):
+            return records, sources
+    except Exception:  # any at all: a disclosure table must never cost an edition
+        pass
+    return [], {}
 
 
 def _adjusted(packet):
@@ -171,16 +178,17 @@ def _sentences(listed, day, changes):
     if sure := listed.get("scheduled"):
         one, issuers = len(sure) == 1, len(set(sure.values()))
         parts.append(f"On {on}, by the {'issuer’s schedule' if issuers == 1 else 'issuers’ schedules'}, {_names(sure)} "
-                     f"began trading without a payout due to {'its' if one else 'their'} holders, which lowers "
-                     f"{'its price' if one else 'their prices'} whatever the market does; the "
-                     f"{changes(on, one)} shown here {'is' if one else 'are'} not adjusted for it, and its size is not "
-                     "given here.")
+                     f"{'was' if one else 'were'} due to begin trading without a payout to {'its' if one else 'their'} "
+                     f"holders, which would lower {'its price' if one else 'their prices'} whatever the market does; "
+                     f"the {changes(on, one)} shown here {'is' if one else 'are'} not adjusted for it, and its size is "
+                     "not given here.")
     for status, why in (("possible", "the issuer lists the date only as possible"),
                         ("unconfirmed", "data vendors list the date, but we have not confirmed it with the issuer")):
         if maybe := listed.get(status):
             one, names = len(maybe) == 1, _names(maybe)
             names = names[0].upper() + names[1:]
-            parts.append(f"{names} may have done the same: {why}." if parts else
+            parts.append(f"{names} may also have been due to begin trading without a payout that day: {why}."
+                         if parts else
                          f"{names} may have begun trading without a payout on {on}, which would lower "
                          f"{'its price' if one else 'their prices'} whatever the market does: {why}, and the "
                          f"{changes(on, one)} shown here {'is' if one else 'are'} not adjusted for it.")
@@ -188,10 +196,10 @@ def _sentences(listed, day, changes):
 
 
 def reader(packet, view, path=None):
-    """The note for one Amon Hen page: `text`, and `sectors` ("are", "may be" or None) for the pointer under the sector
+    """The note for one Amon Hen page: `text`, and `sectors`, whether the pointer belongs under the sector
     table. None unless the switch and its start date allow it, the session is a trading day and the page shows a move
-    that a listed ex-date lowered: a print of this session on its ex-date, or, on the premarket page of the session
-    after, the ex-date's own daily change. `view` is the page's template view."""
+    that a listed ex-date may have lowered: a print of this session on its ex-date, or, on the premarket page of the
+    session after, the ex-date's own daily change. `view` is the page's template view."""
     if not reader_applies(packet):
         return None
     session = packet["run"]["session"]
@@ -206,10 +214,10 @@ def reader(packet, view, path=None):
         parts += _sentences(then, before, lambda on, one: f"{on} change" if one else f"{on} changes")
     if not parts:
         return None
-    # The pointer speaks for the table's own Change column, whichever day it shows.
-    column = {}
-    for row in (view.get("sectors") or {}).get("rows") or []:
-        ident = str((row.get("today") or {}).get("id") or "")
-        listed = now if ident.endswith("-intraday") else then if ident.endswith("-daily") else {}
-        column |= {status: True for status, symbols in listed.items() if row["symbol"] in symbols}
-    return dict(text=" ".join(parts), sectors="are" if "scheduled" in column else "may be" if column else None)
+    # The pointer belongs there when at least one row's own Change, whichever day it shows, is of a fund listed for it.
+    # Its wording ("some", "may") holds however many rows that is and whatever the status of their dates.
+    named = {kind: {symbol for symbols in listed.values() for symbol in symbols}
+             for kind, listed in (("intraday", now), ("daily", then))}
+    sectors = any(row["symbol"] in named.get(str((row.get("today") or {}).get("id") or "").rpartition("-")[2], ())
+                  for row in (view.get("sectors") or {}).get("rows") or [])
+    return dict(text=" ".join(parts), sectors=sectors)

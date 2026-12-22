@@ -2809,7 +2809,7 @@ def render(packet, narrative=None, context=None, interpretation=None, glance=Non
                     native=True, native_clocks=native_clocks(view, packet, recorded),
                     edition_status=edition_status(view, packet, recorded, view["session_timeline"]),
                     review_flags=experiments.active(), **{name: (desk or {}).get(name) for name in DESK_VIEWS})
-        # Which moves include a payout (DB-01, `ex_dates`): off by default, never before its start date.
+        # Which moves may include a payout (DB-01, `ex_dates`): off by default, never before its start date.
         if ex_dates.reader_applies(packet):
             view = dict(view, distribution_note=ex_dates.reader(packet, view),
                         guide=dict(view["guide"], entries=(*view["guide"]["entries"], ex_dates.GUIDE_ENTRY)))

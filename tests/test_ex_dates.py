@@ -1,4 +1,4 @@
-"""DB-01 disclosure (MI-CHRISTMAS-01): which moves include a payout, told to the analyst and to the reader, both off."""
+"""DB-01 disclosure (MI-CHRISTMAS-01): which moves may include a payout, told to analyst and reader, both off."""
 import json
 import re
 from datetime import datetime, timedelta
@@ -97,33 +97,77 @@ def test_one_malformed_record_switches_the_table_off(table, bad):
     assert ex_dates.load() == ([], {})
 
 
-def test_an_unreadable_table_never_fails_an_edition(tmp_path, monkeypatch, switches):
+GOOD = dict(schema=ex_dates.SCHEMA, sources=SOURCES, records=[RECORDS[0]])
+WRONG = (None, True, 7, 1.5, "", "x", [], ["x"], [None], {}, {"x": 1}, [[]], [{}])
+
+
+def _malformed():
+    """`(name, text)`: every level of a good table replaced by each wrong type or removed, then other bad files."""
+    for value in WRONG:
+        yield f"table={value!r}", json.dumps(value)
+        for key in GOOD:
+            if (key, value) != ("records", []):  # an empty list is a good table with nothing in it
+                yield f"{key}={value!r}", json.dumps(GOOD | {key: value})
+        yield f"record={value!r}", json.dumps(GOOD | dict(records=[RECORDS[0], value]))
+        for key in RECORDS[0]:
+            if (key, value) != ("symbols", ["x"]):  # a well-formed symbol
+                yield f"record.{key}={value!r}", json.dumps(GOOD | dict(records=[RECORDS[0] | {key: value}]))
+        yield f"source={value!r}", json.dumps(GOOD | dict(sources=dict(issuer=value)))
+        yield f"source.kind={value!r}", json.dumps(GOOD | dict(sources=dict(issuer=dict(kind=value))))
+    for key in GOOD:
+        yield f"no {key}", json.dumps({k: v for k, v in GOOD.items() if k != key})
+    for key in RECORDS[0]:
+        yield f"no record.{key}", json.dumps(GOOD | dict(records=[{k: v for k, v in RECORDS[0].items() if k != key}]))
+    for key, value in (("admitted_at", "0001-01-01T00:00:00+01:00"), ("admitted_at", "9999-12-31T23:59:59-01:00"),
+                       ("admitted_at", "2026-12-17T00:00:00"), ("ex_date", "2026-02-30"), ("ex_date", "20261221"),
+                       ("ex_date", "0000-01-01"), ("symbols", "SPY"), ("symbols", {"SPY": 1}), ("symbols", ["SPY", 1])):
+        yield f"record.{key}={value!r}", json.dumps(GOOD | dict(records=[RECORDS[0] | {key: value}]))
+    yield "an empty file", ""
+    yield "cut short", json.dumps(GOOD)[:-5]
+    yield "nested too deeply", "[" * 200_000
+    yield "a number too long", '{"schema": ' + "9" * 5000 + "}"
+    yield "not UTF-8", b"\xff\xfe{}"
+
+
+@pytest.mark.parametrize("text", [pytest.param(text, id=name) for name, text in _malformed()])
+def test_a_malformed_table_gives_nothing_and_never_raises(tmp_path, monkeypatch, switches, text):
+    path = tmp_path / "bad.json"
+    path.write_bytes(text if isinstance(text, bytes) else text.encode())
+    monkeypatch.setattr(ex_dates, "CONFIG", path)
     switches(reader=True, analyst=True)
-    for text in ("", "[]", "{}", '{"schema": "mb-ex-dates/1", "records": [3], "sources": {}}'):
-        (tmp_path / "broken.json").write_text(text)
-        monkeypatch.setattr(ex_dates, "CONFIG", tmp_path / "broken.json")
-        assert ex_dates.reader(packet(*MONDAY), VIEW) is None and ex_dates.analyst(packet(*MONDAY), SECTORS) is None
+    assert ex_dates.load() == ([], {})
+    friday = packet("2026-12-18", "2026-12-17")
+    assert ex_dates.reader(friday, VIEW) is None and ex_dates.analyst(friday, ["SPY"]) is None
+
+
+def test_a_missing_table_or_a_folder_in_its_place_gives_nothing(tmp_path):
+    assert ex_dates.load(tmp_path / "none.json") == ([], {}) == ex_dates.load(tmp_path)
+
+
+def test_the_table_the_malformed_ones_are_made_from_is_good(table):
+    table([RECORDS[0]])
+    assert ex_dates.load() == ([RECORDS[0]], SOURCES)
 
 
 # --- the reader ---
 
 def test_reader_on_the_ex_date(table, switches):
     switches(reader=True)
-    assert ex_dates.reader(packet(*MONDAY), VIEW) == dict(sectors="are", text=(
-        "On Dec 21, by the issuer’s schedule, all eleven sector funds began trading without a payout due to their "
-        "holders, which lowers their prices whatever the market does; the changes shown here are not adjusted for it, "
-        "and its size is not given here. The Nasdaq-100 fund QQQ may have done the same: data vendors list the date, "
-        "but we have not confirmed it with the issuer."))
+    assert ex_dates.reader(packet(*MONDAY), VIEW) == dict(sectors=True, text=(
+        "On Dec 21, by the issuer’s schedule, all eleven sector funds were due to begin trading without a payout to "
+        "their holders, which would lower their prices whatever the market does; the changes shown here are not "
+        "adjusted for it, and its size is not given here. The Nasdaq-100 fund QQQ may also have been due to begin "
+        "trading without a payout that day: data vendors list the date, but we have not confirmed it with the issuer."))
     friday = ex_dates.reader(packet("2026-12-18", "2026-12-17"), VIEW)
-    assert friday == dict(sectors=None, text=(
-        "On Dec 18, by the issuer’s schedule, the S&P 500 fund SPY began trading without a payout due to its holders, "
-        "which lowers its price whatever the market does; the change shown here is not adjusted for it, and its size "
-        "is not given here."))
+    assert friday == dict(sectors=False, text=(
+        "On Dec 18, by the issuer’s schedule, the S&P 500 fund SPY was due to begin trading without a payout to its "
+        "holders, which would lower its price whatever the market does; the change shown here is not adjusted for it, "
+        "and its size is not given here."))
 
 
 def test_reader_on_a_date_the_issuer_lists_only_as_possible(table, switches):
     switches(reader=True)
-    assert ex_dates.reader(packet("2026-12-31", "2026-12-30"), VIEW) == dict(sectors="may be", text=(
+    assert ex_dates.reader(packet("2026-12-31", "2026-12-30"), VIEW) == dict(sectors=True, text=(
         "The S&P 500 fund SPY and all eleven sector funds may have begun trading without a payout on Dec 31, which "
         "would lower their prices whatever the market does: the issuer lists the date only as possible, and the "
         "changes shown here are not adjusted for it."))
@@ -140,15 +184,15 @@ def test_reader_next_premarket_page_names_the_ex_date_when_it_shows_its_moves(ta
     tuesday = packet("2026-12-22", "2026-12-21")
     assert ex_dates.reader(tuesday, table_view("daily")) is None  # only the premarket page
     tuesday["run"]["checkpoint"] = "PREMARKET"
-    assert ex_dates.reader(tuesday, table_view("daily")) == dict(sectors="are", text=(
-        "On Dec 21, by the issuer’s schedule, all eleven sector funds began trading without a payout due to their "
-        "holders, which lowers their prices whatever the market does; the Dec 21 changes shown here are not adjusted "
-        "for it, and its size is not given here."))
+    assert ex_dates.reader(tuesday, table_view("daily")) == dict(sectors=True, text=(
+        "On Dec 21, by the issuer’s schedule, all eleven sector funds were due to begin trading without a payout to "
+        "their holders, which would lower their prices whatever the market does; the Dec 21 changes shown here are not "
+        "adjusted for it, and its size is not given here."))
     # A table on today's prints shows none of Monday's moves; the ledger and the background cells do not count.
     assert ex_dates.reader(tuesday, table_view("intraday")) is None
     cited = ex_dates.reader(tuesday, table_view("intraday", cited=["XLU"]))
     assert "the Utilities sector fund XLU" in cited["text"] and "the Dec 21 change shown here is" in cited["text"]
-    assert cited["sectors"] is None
+    assert cited["sectors"] is False
     assert ex_dates.reader(tuesday, table_view("daily", day="2026-12-18")) is None  # an older bar
     switches(reader=True, start="2026-12-23")
     assert ex_dates.reader(tuesday, table_view("daily")) is None
@@ -159,7 +203,7 @@ def test_reader_after_a_possible_date(table, switches):
     monday = packet("2027-01-04", "2026-12-31")
     monday["run"]["checkpoint"] = "PREMARKET"
     note = ex_dates.reader(monday, table_view("daily", day="2026-12-31"))
-    assert note["sectors"] == "may be" and note["text"].endswith(
+    assert note["sectors"] is True and note["text"].endswith(
         "lists the date only as possible, and the Dec 31 changes shown here are not adjusted for it.")
 
 
@@ -168,7 +212,7 @@ def test_two_issuers_are_named_as_two(table, switches):
     table([RECORDS[1], record(["GDX"], "2026-12-21") | dict(source="other")],
           sources=SOURCES | dict(other=dict(kind="issuer_schedule")))
     assert ex_dates.reader(packet(*MONDAY), VIEW)["text"].startswith(
-        "On Dec 21, by the issuers’ schedules, the gold-miners fund GDX and all eleven sector funds began trading")
+        "On Dec 21, by the issuers’ schedules, the gold-miners fund GDX and all eleven sector funds were due to begin")
 
 
 def test_no_sentence_or_note_claims_the_amount_is_unknown(table, switches):
@@ -177,10 +221,39 @@ def test_no_sentence_or_note_claims_the_amount_is_unknown(table, switches):
     assert not re.search(r"not known (?!to be)|do not have|unknown", said) and "$" not in said
 
 
+def test_nothing_says_that_a_payout_happened(table, switches):
+    """A schedule shows that a payout was due, not that it took place (review finding A1)."""
+    switches(reader=True)
+    tuesday = packet("2026-12-22", "2026-12-21")
+    tuesday["run"]["checkpoint"] = "PREMARKET"
+    pages = [ex_dates.reader(packet(*MONDAY), VIEW), ex_dates.reader(packet("2026-12-18", "2026-12-17"), VIEW),
+             ex_dates.reader(packet("2026-12-31", "2026-12-30"), VIEW), ex_dates.reader(tuesday, table_view("daily"))]
+    for said in [page["text"] for page in pages]:
+        assert not re.search(r"(?<!have )(?<!to )beg[au]n trading|which lowers|lowered", said), said
+        assert "would lower" in said
+    assert "None of them shows that it happened. If it did," in ex_dates.ANALYST_NOTE
+    assert "a payout was due or possible" in ex_dates.GUIDE_ENTRY[1]
+
+
+def test_the_sector_pointer_needs_one_affected_row_and_fits_any_number(table, switches):
+    """Review finding A3: one fund of eleven, mixed statuses and none."""
+    switches(reader=True)
+    table([record(["XLK"], "2026-12-21")])
+    assert ex_dates.reader(packet(*MONDAY), VIEW)["sectors"] is True
+    table([record(["XLK"], "2026-12-21"), record(["XLF"], "2026-12-21", "possible")])
+    assert ex_dates.reader(packet(*MONDAY), VIEW)["sectors"] is True
+    table([record(["GDX"], "2026-12-21")])
+    assert ex_dates.reader(packet(*MONDAY), VIEW)["sectors"] is False
+    for name in ("_amon_composed.html.j2", "brief.html.j2"):
+        text = (ROOT / "templates" / name).read_text()
+        assert text.count('Some of these changes may be lowered by a payout: <a href="#payout-note">') == 1
+        assert "distribution_note.sectors }}" not in text  # one wording, never chosen from the rows
+
+
 def test_reader_names_only_funds_the_page_shows_today(table, switches):
     switches(reader=True)
     note = ex_dates.reader(packet(*MONDAY, symbols=("XLF", "GDX")), VIEW)
-    assert "the Financials sector fund XLF began trading without a payout due to its holders" in note["text"]
+    assert "the Financials sector fund XLF was due to begin trading without a payout to its holders" in note["text"]
     assert "eleven" not in note["text"]
     assert ex_dates.reader(packet(*MONDAY, symbols=("GDX", "NVDA")), VIEW) is None  # unknown to the table
     # A premarket page whose only moves are Friday's: they hold no payout of Monday's.

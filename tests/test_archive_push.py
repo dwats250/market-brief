@@ -1098,10 +1098,23 @@ def test_the_push_outcome_reaches_the_receipt_step():
     assert "RECEIPT_ARCHIVE_PUSH_RESULT: ${{ steps.archive_push.outputs.result }}" in receipt
 
 
+# DB-25 pinned what this workflow installs. Exactly those edits are undone before the comparison below, so the baseline
+# stands and every other change to the workflow still fails it.
+DB25_EDITS = {
+    "python -m pip install -c constraints.txt -e .": "python -m pip install -e .",
+}
+
+
+def without_db25_pins(text):
+    for pinned, before in DB25_EDITS.items():
+        text = text.replace(pinned, before)
+    return text
+
+
 def test_with_the_archive_off_nothing_but_the_gated_step_and_two_receipt_inputs_was_added():
     """Against the workflow this change started from: removing the gated step and the two receipt inputs gives it
     back line for line, so a run with MB_ARCHIVE_PUSH unset executes exactly the steps it executed before."""
-    text = (ROOT / ".github/workflows/schedule.yml").read_text()
+    text = without_db25_pins((ROOT / ".github/workflows/schedule.yml").read_text())
     start = text.index(f"      - name: {PUSH}\n")
     end = text.index("      - name: Name this run's paid synthesis attempt\n")
     without = text[:start] + text[end:]

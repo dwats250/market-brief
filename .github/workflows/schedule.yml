@@ -84,7 +84,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install Market Brief
-        run: python -m pip install -e .
+        run: python -m pip install -c constraints.txt -e .
       - name: Restore continuity bundle from the last accepted production run
         env:
           GH_TOKEN: ${{ github.token }}
@@ -115,7 +115,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install Market Brief
-        run: python -m pip install -e .
+        run: python -m pip install -c constraints.txt -e .
       - name: Resolve checkpoint
         id: checkpoint
         env:

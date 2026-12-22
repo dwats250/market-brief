@@ -40,7 +40,16 @@ from .continuity import (
     withheld_records,
     write_bundle,
 )
-from .evidence import ROOT, USABLE, digest, finalize_coverage, normalize_packet, read_json, timestamp
+from .evidence import (
+    ROOT,
+    USABLE,
+    digest,
+    finalize_coverage,
+    normalize_packet,
+    read_json,
+    session_info,
+    timestamp,
+)
 from .memory import MEMORY_FILE, eligible, session_memory
 from .metrics import annotate_magnitude, derive
 from .receipts import build_receipt, source_health, write_receipt
@@ -577,12 +586,28 @@ def sample_interpretation(packet, prior, comparisons):
     return interpretation_record(packet, narrative, context, __version__, digest(context), origin)
 
 
+def before_the_close(started):
+    """Why a production close may not start yet, or None.
+
+    A close sent by hand during the session was stored as the session's close, and the real one was then skipped as
+    already completed: the next morning compared with midday prices named the previous close. The exchange calendar
+    decides, never a fixed 16:00: the session ends at 13:00 New York on a day like Dec 24."""
+    closing = timestamp(session_info(started, "CLOSE_1M")["close"])
+    if started >= closing:
+        return None
+    local = closing.astimezone(ET)
+    return f"the session of {local:%Y-%m-%d} closes at {local:%-I:%M %p} New York time"
+
+
 def run(args):
     started = datetime.now(timezone.utc)
     mode = "SAMPLE" if args.replay else "LIVE"
     commissioning = bool(getattr(args, "commissioning", False))
     experiment = bool(getattr(args, "experiment", False))
     production = mode == "LIVE" and not experiment and not commissioning
+    if production and args.checkpoint == "CLOSE_1M" and (early := before_the_close(started)):
+        print(f"NOT RUN / CLOSE_1M / {early}; nothing was collected or written", file=sys.stderr)
+        return 2
     full = bool(getattr(args, "full_packet", False))
     if args.replay:
         raw = read_json(args.input or ROOT / "tests/fixtures/evidence.sample.json")

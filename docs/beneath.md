@@ -16,11 +16,17 @@ Display only. Twelve more funds and companies on the run's own two price request
 
 ## What cannot happen
 - **The analyst's request cannot change.** The extras never enter the packet, the evidence file or the context.
-- **The page cannot lose its prices.** The wider request has ten seconds; any refusal, odd shape or second page falls back to the plain request.
+- **The page cannot lose its prices to the extras.** The wider request has ten seconds; any refusal, odd shape, second page, or answer that lacks one of the page's own symbols is followed by the plain request. A page symbol that is present but wrong is judged by the page's own checks, as before.
+- **One bad extra cannot silence the others.** A null or damaged row makes that symbol silent and no other.
 - **A defect cannot cost an edition.** `resolve`, `write`, `read` and `desk` catch everything and record a quiet state.
 
 ## When a measure is silent
 No print within the page's own freshness limit; fewer than 20 completed moves; prints of SPY and RSP more than five minutes apart; weights more than 190 days old; or a payout day. **Payouts:** the provider's prices are not reduced on a fund's ex-date, so the payout looks like a fall. `config/beneath.json` lists each fund's dates; the fund is silent on them and those days leave its history. Where dates are not known (RSP after Dec 28 2026, UUP in late December) it is silent on every possible day. A single company's payout is at most 0.3% and is not guarded.
+
+## What it can cost in time
+- **The two wider requests:** up to ten seconds each before the plain one is made.
+- **At the close there is a second lookup.** At 4:01 PM many latest trades are after-hours, which a page may not use, so the last regular trade is asked for: at most seven requests (RSP, TLT, USO, Broadcom, AMD, Micron, Tesla: what a rule can name), 8 seconds in all, before the closing page is built. It is kept because the closing page is where a turned index must be told. The other five funds stay silent there. `close_lookups` in `beneath.json` says how many were asked, how many answered and how long it took.
+- **With the estimate on,** daily bars are asked for from a week before the weight filing's day when that is earlier than the page's own 120 days; the added days are taken off again before the page reads its part.
 
 ## Weights (`config/index_weights.json`)
 Shares behind one SPY unit, from the trust's own SEC filing (Form N-PORT). Weight today = those shares, times the company's previous close, over SPY's. Always marked `estimated`, with the filing's date and the share of the index covered. Rebuild when a new quarter is public (late February, May, August, November):
@@ -36,9 +42,11 @@ Shares behind one SPY unit, from the trust's own SEC filing (Form N-PORT). Weigh
 | `links.why` | why they are one record |
 | `estimate` | our estimate, kept out of `figure` so measured and estimated never share one drawing |
 | `count` | about 500 stocks, from the desk's kept Lab figures, only when they name the same previous close |
-| `base_rate`, `history_line` | how often the rule fired in the replay, frozen with the run |
-| `followed[].now` | on a later page: `holds`, `faded` or `reversed`, with the numbers then and now. The opening record is not rewritten. |
+| `history`, `history_line` | how often the rule fired in a test on past mornings, frozen with the run and called a test. What stood at the close is not given to a page: on so few mornings it would read as a hit rate. |
+| `followed[].now` | on a later page: `state` (`turned`, `reversed`, `faded`, `holds`), its `sentence`, one sentence per part in `parts`, and `rows` with the numbers then and now. The opening record is not rewritten. |
+
+**A page that draws `records` must draw `followed` on the session's later pages**, with `now.sentence` in view: `turned` means the index has gone the other way since the opening reading. It is given even when the other print is missing. A test refuses a template that draws the one without the other.
 
 ## Upkeep
-- Weights stop on Apr 8 2027 unless rebuilt. A share split is refused by the price check; new shares or a changed index enter only with a rebuild.
+- Weights stop on Apr 8 2027 unless rebuilt. A share split since the filing takes that company out of the estimate, however much it has risen, and stays out until a rebuild; new shares or a changed index enter only with a rebuild.
 - The iShares dates run to June 2028. RSP's and SPY's 2027 dates must be added; until then both are silent on every possible day.

@@ -1,4 +1,4 @@
-"""Beneath and beside the index: what a few extra funds and companies add to the page's own figures (`beneath.v1`).
+"""Beneath and beside the index: what a few extra funds and companies add to the page's own figures (`beneath.v2`).
 
 Display only. Nothing here enters the evidence packet, continuity or the analyst's context; nothing here may fail a run.
 The extra symbols ride on the run's own price requests (`collect.alpaca_collect`), are taken out of the answer before
@@ -13,7 +13,7 @@ Four measures and one judge, each behind its own switch in `config/experiments.j
 - `beneath_markets`: which markets moved unusually, each at its own clock, and the long-Treasury fund beside the dated
   Treasury curve. A fund's price is never called a yield, and nothing is called spreading;
 - `beneath_records`: the rules of `docs/beneath-rules.md`, which decide whether any of it earns space. They were fixed
-  before the replay; a change of a limit is a new version and a new replay, never an edit.
+  before the replay; a change is a new version and a new replay, never an edit.
 
 A payout lowers a fund's price whatever the market does. On a day it is due, possible or simply not known
 (`config/beneath.json`), the fund is silent.
@@ -29,7 +29,7 @@ from . import experiments
 from .evidence import ET, ROOT, USABLE, normalize_observation, timestamp
 
 SCHEMA = "mb-beneath/1"
-RULE = "beneath.v1"
+RULE = "beneath.v2"
 RECORD_SCHEMA = "subject.v1"
 FILE = "beneath.json"
 CONFIG = ROOT / "config/beneath.json"
@@ -40,7 +40,7 @@ EXTRAS = ("RSP", "IWM", "AVGO", "AMD", "MU", "TSLA", "TLT", "IEF", "HYG", "LQD",
 FUNDS = ("SPY", "RSP", "IWM", "TLT", "IEF", "HYG", "LQD", "USO", "UUP", "GLD", "SLV", "GDX")
 UNPRINTED = ("AVGO", "AMD", "MU", "TSLA")  # large companies no table of the page prints
 NAMES = {
-    "SPY": "S&P 500 fund", "RSP": "Average company", "IWM": "Small companies", "TLT": "Long Treasuries",
+    "SPY": "S&P 500 fund", "RSP": "Equal-weight fund", "IWM": "Small companies", "TLT": "Long Treasuries",
     "IEF": "7 to 10 year Treasuries", "HYG": "High-yield bonds", "LQD": "Investment-grade bonds", "USO": "Oil",
     "UUP": "US dollar", "GLD": "Gold", "SLV": "Silver", "GDX": "Gold miners", "NVDA": "Nvidia", "AAPL": "Apple",
     "MSFT": "Microsoft", "AMZN": "Amazon", "GOOG": "Alphabet", "META": "Meta", "AVGO": "Broadcom", "TSLA": "Tesla",
@@ -48,16 +48,21 @@ NAMES = {
 
 SESSIONS = 20      # completed daily moves an instrument is compared with
 LINK_SESSIONS = 60  # and the sessions two of them are compared over
-# The limits of `beneath.v1` (docs/beneath-rules.md). Never edited: a change is a new version with its own replay.
+# The limits of `beneath.v1`, unchanged in v2 (docs/beneath-rules.md). Never edited: a change is a new version with its
+# own replay.
 INDEX_MOVED, QUIET_MOVE, GAP_SIZE, GAP_HIGH = 0.25, 0.50, 1.0, 2.0
 MARKET_SIZE, COMPANY_SIZE, COMPANY_PULL = 2.0, 3.0, 0.10
 CURVE_MOVED, CURVE_UNDONE, CURVE_SIZE = 3, 0.40, 1.0
 COUNT_AGREES, LINKED = 0.10, 0.5
 LEFT_OUT = {"P2": "left out after the replay: it misled as often as it held"}
-SAME_CLOCK = timedelta(minutes=5)  # SPY and RSP are compared only when their prints are this close
-FLAT = 0.05
+SAME_CLOCK = timedelta(minutes=5)  # prints are compared, or drawn in one figure, only when they are this close
+FLAT, TURNED = 0.05, 0.10
+SPLIT_ROOM = 0.05  # a filed weight and the same day's closes agree far closer; the smallest usual split is 1.25
+CLOSE_LOOKUPS = ("RSP", "TLT", "USO", *UNPRINTED)  # what a rule can name, so what a closing page may have to follow
+CLOSE_SECONDS = 8
+FILING_DAYS = timedelta(days=7)  # a quarter can end on a weekend: its last session is at most this far back
 
-HELD = {}  # one run is one process: the extra symbols' part of the run's own price answers
+HELD = {}  # one run is one process: the run's own wider price answers, with the page's symbols and the extra ones
 
 
 # --- 1. Collection ---------------------------------------------------------------------------------------------------
@@ -71,15 +76,29 @@ def extras(symbols):
     return tuple(s for s in EXTRAS if s not in symbols) if on else ()
 
 
-def split(answer, extra, field=None):
-    """`(the answer without the extra symbols, their part)`. An answer that is not whole raises, and the caller then
-    asks for the page's own symbols alone."""
+def widened(params, symbols, extra):
+    """The request for `symbols` and `extra` together. With the estimate on, daily bars reach back to the day of the
+    weight filing, whose closes `contribution` needs; `split` takes the added days off the page's part again."""
+    asked = dict(params, symbols=",".join((*symbols, *extra)))
+    if "start" in params and experiments.enabled("beneath_contribution") and (weights := load_weights()):
+        asked["start"] = min(params["start"], (date.fromisoformat(weights["as_of"]) - FILING_DAYS).isoformat())
+    return asked
+
+
+def split(answer, symbols, field=None, start=None):
+    """`(the answer the page's own request would have had, every row of the wider one)`. An answer that is not whole, or
+    that lacks any of the page's `symbols`, raises, and the caller then asks for those alone. The extra symbols may be
+    absent or damaged: each is judged by itself in `_held_rows`."""
     rows = answer[field] if field else answer
     if not isinstance(rows, dict) or (field and answer.get("next_page_token")):
         raise ValueError("not one whole answer")
-    own = {symbol: row for symbol, row in rows.items() if symbol not in extra}
-    more = {symbol: row for symbol, row in rows.items() if symbol in extra}
-    return (dict(answer, **{field: own}) if field else own), more
+    own = {symbol: row for symbol, row in rows.items() if symbol in symbols}
+    if start:
+        own = {symbol: [bar for bar in row or () if not (isinstance(bar, dict) and str(bar.get("t"))[:10] < start)]
+               for symbol, row in own.items()}
+    if absent := [symbol for symbol in symbols if not own.get(symbol)]:
+        raise ValueError(f"the wider answer lacks {', '.join(absent)}")
+    return (dict(answer, **{field: own}) if field else own), rows
 
 
 # --- 2. Measures -----------------------------------------------------------------------------------------------------
@@ -157,7 +176,7 @@ def participation(rows, histories, session):
     for row in (spy, rsp):
         if row.get("silent") or not finite(row.get("change_pct")):
             return dict(silent=row.get("silent") or "not collected")
-    if abs(timestamp(spy["at"]) - timestamp(rsp["at"])) > SAME_CLOCK:
+    if not near(spy, rsp):
         return dict(silent="the two prints are more than five minutes apart")
     gaps = [histories["RSP"][d] - histories["SPY"][d] for d in sorted(set(histories["RSP"]) & set(histories["SPY"]))
             if d < session][-SESSIONS:]
@@ -194,9 +213,40 @@ def load_weights(path=None):
     return None
 
 
-def contribution(rows, closes, day, weights):
+def near(one, two):
+    """Whether two prints are close enough in time to be compared or drawn together."""
+    return abs(timestamp(one["at"]) - timestamp(two["at"])) <= SAME_CLOCK
+
+
+def filed_closes(bars, as_of):
+    """`{symbol: (date, close)}` of the filing's own day, or of the last session in the week before it. The bars are
+    split-adjusted when they are asked for, so a split since the filing has changed this close, and only this one."""
+    first, out = (date.fromisoformat(as_of) - FILING_DAYS).isoformat(), {}
+    for symbol, rows in (bars or {}).items():
+        try:
+            day, close = max((row["t"][:10], row["c"]) for row in rows if first <= row["t"][:10] <= as_of)
+            if finite(close) and close > 0:
+                out[symbol] = (day, close)
+        except (TypeError, KeyError, ValueError):  # damaged or absent: the company is left out below
+            continue
+    return out
+
+
+def refused(symbol, held, filed):
+    """Why the filing's shares may not be used for `symbol`: they times that day's closes must give the filing's own
+    weight. A company's growth since then is no part of this, so no rise can hide a split."""
+    own, spy = filed.get(symbol), filed.get("SPY")
+    if not own or not spy or own[0] != spy[0]:
+        return "no close held for the day of the filing, so a share split cannot be ruled out"
+    if abs(held["per_1000_units"] / 1000 * own[1] / spy[1] * 100 / held["weight_pct"] - 1) > SPLIT_ROOM:
+        return "its shares no longer fit the filing; a share split is likely"
+    return None
+
+
+def contribution(rows, closes, day, weights, filed=None):
     """Points of SPY's move by company, ESTIMATED: the company's shares behind one SPY unit in the trust's filing,
-    times its previous close over SPY's, times its move. A company without a print is named and left out."""
+    times its previous close over SPY's, times its move. A company without a print, with one more than five minutes from
+    SPY's, or whose shares can no longer be checked against the filing is named and left out."""
     if weights is None:
         return dict(silent="no readable weight file")
     age = (date.fromisoformat(day) - date.fromisoformat(weights["as_of"])).days
@@ -211,16 +261,17 @@ def contribution(rows, closes, day, weights):
         row, close = rows.get(symbol) or {}, closes.get(symbol)
         if row.get("silent") or not finite(row.get("change_pct")) or not finite(close):
             absent[symbol] = row.get("silent") or "not collected"
-            continue
-        weight = held["per_1000_units"] / 1000 * close / closes["SPY"] * 100
-        if not 0.5 <= weight / held["weight_pct"] <= 2:
-            absent[symbol] = "its weight changed too much since the filing; a share split is possible"
-            continue
-        companies.append(dict(symbol=symbol, name=NAMES[symbol], change_pct=row["change_pct"], at=row["at"],
-                              weight_pct=round(weight, 2), points=round(weight * row["change_pct"] / 100, 2),
-                              exact=weight * row["change_pct"] / 100))
+        elif not near(row, spy):
+            absent[symbol] = "its print is more than five minutes from SPY's"
+        elif why := refused(symbol, held, filed or {}):
+            absent[symbol] = why
+        else:
+            weight = held["per_1000_units"] / 1000 * close / closes["SPY"] * 100
+            companies.append(dict(symbol=symbol, name=NAMES[symbol], change_pct=row["change_pct"], at=row["at"],
+                                  weight_pct=round(weight, 2), points=round(weight * row["change_pct"] / 100, 2),
+                                  exact=weight * row["change_pct"] / 100))
     if len(companies) * 2 < len(weights["companies"]):
-        return dict(told, silent="fewer than half of the companies have a price", absent=absent)
+        return dict(told, silent="fewer than half of the companies can be used", absent=absent)
     companies.sort(key=lambda c: -abs(c["exact"]))
     total, pulled = sum(c["exact"] for c in companies), spy["change_pct"]
     with_index = [c for c in companies if c["exact"] * pulled > 0][:5]
@@ -282,16 +333,19 @@ def correlation(one, two, day):
     return round(sum((p - x) * (q - y) for p, q in zip(a, b)) / spread, 2) if spread else None
 
 
-def measure(prints, histories, day, *, closes=None, dated=None, came_out=None, table=None, weights=None):
-    """Everything the switches ask for, from `{symbol: (percent, clock)}`, `{symbol: {date: percent}}` and the previous
-    closes. No request, no clock of its own: the replay and the live run call the same function."""
+def measure(prints, histories, day, *, closes=None, dated=None, came_out=None, table=None, weights=None,
+            filed=None):
+    """Everything the switches ask for, from `{symbol: (percent, clock)}`, `{symbol: {date: percent}}`, the previous
+    closes and those of the weight filing's day (`filed_closes`). No request, no clock of its own: the replay and the
+    live run call the same function."""
     table = load() if table is None else table
     rows = {s: instrument(s, *prints[s], histories.get(s, {}), day, table) for s in NAMES if s in prints}
     found = dict(session=day, rows=rows, release=came_out)
     if experiments.enabled("beneath_participation"):
         found["participation"] = participation(rows, histories, day)
     if experiments.enabled("beneath_contribution"):
-        found["contribution"] = contribution(rows, closes or {}, day, load_weights() if weights is None else weights)
+        found["contribution"] = contribution(rows, closes or {}, day, load_weights() if weights is None else weights,
+                                             filed)
     if experiments.enabled("beneath_markets"):
         found["markets"] = markets(rows, dated)
         found["links"] = {f"{a}+{b}": r for a, b in (("RSP", "USO"), ("TLT", "USO"), ("RSP", "TLT"))
@@ -331,7 +385,9 @@ def fired(found):
     beside = found.get("markets")
     if beside is not None and size("TLT") is not None:
         dated, change = beside.get("curve") or {}, rows["TLT"]["change_pct"]
-        undoes = (abs(dated.get("change_bp") or 0) >= CURVE_MOVED and sign(change) == sign(dated["change_bp"])
+        # Only the previous session's curve is the one this morning can undo; an older one is not named at all.
+        undoes = (dated.get("date") is not None and dated["date"] == found.get("previous_session")
+                  and abs(dated.get("change_bp") or 0) >= CURVE_MOVED and sign(change) == sign(dated["change_bp"])
                   and abs(change) >= CURVE_UNDONE and abs(size("TLT")) >= CURVE_SIZE)
         if abs(size("TLT")) >= MARKET_SIZE or undoes:
             unusual = abs(size("TLT")) >= MARKET_SIZE
@@ -345,6 +401,9 @@ def joined(found, one, two):
     """Why two findings are one record, or None."""
     if {one["key"], two["key"]} <= {"beneath", "company"}:
         return "one subject"
+    clock = {"beneath": "SPY", "company": "SPY", "bonds": "TLT", "oil": "USO"}
+    if not near(found["rows"][clock[one["key"]]], found["rows"][clock[two["key"]]]):
+        return None  # one record is one figure
     if found.get("release"):
         return "the same morning as the " + found["release"]["name"]
     rows, keys = found["rows"], {one["key"], two["key"]}
@@ -395,7 +454,8 @@ def words(found, part):
         average = "barely moved" if abs(rsp) < 0.10 else f"{verb(rsp)} {percent(rsp)}"
         text = (f"The index {verb(spy)} {percent(spy)}, but its average company {average}." if part["rule"] == "P1"
                 else f"The index barely moved, but its average company {verb(rsp)} {percent(rsp)}.")
-        return text, "An opening reading, each company counted equally. It does not say which ones moved the index."
+        return text, ("The average company is an equal-weight fund, read near the open. "
+                      "It does not show which companies moved the index.")
     if part["key"] == "company":
         row = rows[part["symbol"]]
         points = next(c["points"] for c in found["contribution"]["companies"] if c["symbol"] == part["symbol"])
@@ -460,23 +520,20 @@ def together(found, parts):
 
 
 def base_rate(rules, history):
-    """How often these rules fired in the replay, and how often it still held at the close, as stored."""
-    out = []
-    for rule in rules:
-        row = (history.get("rules") or {}).get(rule)
-        if row:
-            out.append(dict(rule=rule, **row, of=history["sessions"], since=history["from"],
-                            through=history["through"]))
-    return out
+    """How often these rules fired in the test on past mornings. What stood at the close stays in the config: on so few
+    mornings it would read as a hit rate."""
+    fires = history.get("rules") or {}
+    return [dict(rule=rule, fired=fires[rule]["fired"], of=history["sessions"], since=history["from"],
+                 through=history["through"], basis="a test on past mornings") for rule in rules if fires.get(rule)]
 
 
 def history_line(rates):
-    """`Fired on 7 of 49 mornings since Oct 7; 5 still held at the close.` The first part's own rule."""
+    """The first part's own rule, said as what it is: a count from a replay, not from what readers were shown."""
     if not rates:
         return None
     row = rates[0]
-    return (f"Seen on {row['fired']} of {row['of']} mornings, {date.fromisoformat(row['since']):%b %-d} to "
-            f"{date.fromisoformat(row['through']):%b %-d}; {row['held']} still held at the close.")
+    return (f"In a test on past mornings, {date.fromisoformat(row['since']):%b %-d} to "
+            f"{date.fromisoformat(row['through']):%b %-d}, this was seen on {row['fired']} of {row['of']}.")
 
 
 def record(found, group, table):
@@ -486,7 +543,7 @@ def record(found, group, table):
     title = ("Beneath and beside the index" if inside and beside else "Beneath the index" if inside else
              "Bonds and oil" if len(beside) > 1 else "Long Treasuries" if "bonds" in beside else "Oil")
     told = [dict(zip(("sentence", "limit"), words(found, p)), rule=p["rule"], key=p["key"],
-                 rows=figure_rows(found, p)) for p in parts]
+                 symbol=p.get("symbol"), rows=figure_rows(found, p)) for p in parts]
     rows = []
     for part in told:
         rows += [row for row in part["rows"] if row["symbol"] not in {r["symbol"] for r in rows}]
@@ -525,22 +582,57 @@ def judge(found, kept=None, table=None):
                 fired=[p["rule"] for p in parts], withheld=held)
 
 
+def index_turned(then, now):
+    """Whether the index itself is now on the other side of its opening reading, by more than 0.10%."""
+    return now * sign(then) < -TURNED
+
+
+STATES = ("turned", "reversed", "faded", "holds")  # the worst first
+
+
 def follow(kept_record, found):
-    """The opening record's own rows read again from a later edition's measures: `{rows, state}`. `state` is `holds`,
-    `faded` (no longer as far, not the other way) or `reversed`, by the rules' own definitions; None when any row is
-    silent now. The record itself is never rewritten."""
-    now, rows = found["rows"], []
+    """The opening record read again from a later edition's measures: `{rows, state, sentence, parts}`, or None when it
+    cannot be read now. `state` is the worst of its parts': `turned` (the index itself has gone the other way),
+    `reversed`, `faded` (no longer as far, not the other way) or `holds`. The record itself is never rewritten. A turned
+    index is told even when the other print is missing: it alone undoes what the page said."""
+    rows, parts = [], []
     for part in kept_record["parts"]:
-        for row in part["rows"]:
-            later = now.get(row["symbol"]) or {}
-            if later.get("silent") or not finite(later.get("change_pct")):
-                return None
-            if row["symbol"] not in {r["symbol"] for r in rows}:
-                rows.append(dict(symbol=row["symbol"], label=row["label"], then=row["value"], then_at=row["at"],
-                                 now=later["change_pct"], now_at=later["at"], horizon="since_read", basis="measured"))
-    states = [standing(part["rule"], {r["symbol"]: r["then"] for r in rows}, found, part["rows"][-1]["symbol"])
-              for part in kept_record["parts"]]
-    return dict(rows=rows, state="reversed" if "reversed" in states else "faded" if "faded" in states else "holds")
+        then = {row["symbol"]: row["value"] for row in part["rows"]}
+        now = {s: row for s in then if (row := found["rows"].get(s)) and not row.get("silent")
+               and finite(row.get("change_pct"))}
+        if "SPY" in now:
+            now = {s: row for s, row in now.items() if near(row, now["SPY"])}
+        turned = "SPY" in now and index_turned(then["SPY"], now["SPY"]["change_pct"])
+        if set(now) == set(then):
+            state = standing(part["rule"], then, found, part["rows"][-1]["symbol"])
+        elif turned and part["rule"] == "P1":
+            state = "turned"
+        else:
+            return None
+        parts.append(dict(rule=part["rule"], key=part["key"], state=state,
+                          sentence=followed_words(part, state, then, now, turned)))
+        rows += [dict(symbol=row["symbol"], label=row["label"], then=row["value"], then_at=row["at"],
+                      now=now[row["symbol"]]["change_pct"], now_at=now[row["symbol"]]["at"], horizon="since_read",
+                      basis="measured") for row in part["rows"]
+                 if row["symbol"] in now and row["symbol"] not in {r["symbol"] for r in rows}]
+    parts.sort(key=lambda p: STATES.index(p["state"]))
+    return dict(rows=rows, state=parts[0]["state"], sentence=parts[0]["sentence"], parts=parts)
+
+
+def followed_words(part, state, then, now, turned):
+    """What a later page says under the opening record. No cause, and no verdict on the morning's sentence."""
+    signed = lambda v: "unchanged" if not v else f"{'up' if v > 0 else 'down'} {percent(v)}"  # noqa: E731
+    index = (f"The index has since turned: {signed(then['SPY'])} at the opening reading, now "
+             f"{signed(now['SPY']['change_pct'])}.") if turned else None
+    if part["rule"] in ("P1", "P2"):
+        opposite = state == "holds" and now["SPY"]["change_pct"] * now["RSP"]["change_pct"] < 0
+        return (index if state == "turned" else "The average company has since turned." if state == "reversed" else
+                "The two now point the same way." if state == "faded" else "The difference still stands." if opposite
+                else "The two no longer point opposite ways: one is about unchanged.")
+    whose = {"bonds": "The long-Treasury fund", "oil": "The oil fund"}.get(part["key"]) or NAMES[part["symbol"]]
+    move = (f"{whose}’s move " + dict(holds="still stands.", faded="has since faded.",
+                                      reversed="has since reversed.")[state])
+    return f"{move} {index}" if index else move
 
 
 def standing(rule, then, found, symbol, official=None):
@@ -551,6 +643,8 @@ def standing(rule, then, found, symbol, official=None):
     if rule in ("P1", "P2"):
         spy, gap = found["rows"]["SPY"]["change_pct"], (found.get("participation") or {}).get("gap_size")
         if rule == "P1":
+            if index_turned(then["SPY"], spy):
+                return "turned"
             if change * sign(then["SPY"]) > 0.10:
                 return "reversed"
             return "holds" if change * spy <= 0 or abs(change) <= FLAT or abs(spy) <= FLAT else "faded"
@@ -568,24 +662,34 @@ def standing(rule, then, found, symbol, official=None):
 # --- 5. The live run and its file ------------------------------------------------------------------------------------
 
 def _held_rows(packet, checkpoint, target):
-    """The extra symbols' normalized prints and histories, under the page's own admission rules."""
+    """`(prints, histories, close lookups)` of the extra symbols, under the page's own admission rules. Each symbol is
+    read by itself: a null or damaged one is absent and the others stand."""
     from . import collect  # collect imports this module
     if not HELD:
-        return {}, {}
-    snapshots, received, recovered = HELD["snapshots"], HELD["snapped"], {}
+        return {}, {}, None
     close = timestamp(packet["run"]["session"]["close"]) if packet["run"]["session"].get("close") else None
-    key_id, secret_key = os.environ.get("APCA_API_KEY_ID"), os.environ.get("APCA_API_SECRET_KEY")
-    if checkpoint == "CLOSE_1M" and key_id and secret_key:
-        snapshots, recovered, _ = collect._regular_session_trades(snapshots, received, time.monotonic() + 15,
-                                                                  key_id, secret_key)
-    histories = collect._alpaca_history(dict(bars=HELD["bars"]), HELD["now"], HELD["retrieved"], "alpaca-daily")
-    rows = collect._alpaca_intraday(snapshots, histories, HELD["now"], received, "alpaca-iex", {},
-                                    prior_session=collect.prior_session_date(HELD["now"]), recovered=set(recovered),
-                                    received=recovered)
-    near = close if checkpoint == "CLOSE_1M" else None
-    limit = max([target, *recovered.values()])
-    return ({row["topic"]: normalize_observation(row, limit, near, close) for row in rows},
-            {row["symbol"]: row for row in histories})
+    keys = os.environ.get("APCA_API_KEY_ID"), os.environ.get("APCA_API_SECRET_KEY")
+    began, looked = time.monotonic(), dict(asked=0, answered=0)
+    prints, histories = {}, {}
+    for symbol in HELD["extra"]:
+        try:
+            snapshots, recovered = {symbol: HELD["snapshots"][symbol]}, {}
+            if checkpoint == "CLOSE_1M" and all(keys) and symbol in CLOSE_LOOKUPS:
+                snapshots, recovered, failed = collect._regular_session_trades(
+                    snapshots, HELD["snapped"], began + CLOSE_SECONDS, *keys)
+                looked["asked"] += len(recovered) + len(failed)
+                looked["answered"] += len(recovered)
+            series = collect._alpaca_history(dict(bars={symbol: HELD["bars"][symbol]}), HELD["now"], HELD["retrieved"],
+                                             "alpaca-daily")
+            row, = collect._alpaca_intraday(snapshots, series, HELD["now"], HELD["snapped"], "alpaca-iex", {},
+                                            prior_session=collect.prior_session_date(HELD["now"]),
+                                            recovered=set(recovered), received=recovered)
+            prints[symbol] = normalize_observation(row, max([target, *recovered.values()]),
+                                                   close if checkpoint == "CLOSE_1M" else None, close)
+            histories[symbol] = series[0]
+        except Exception:  # noqa: BLE001 - one bad row is one silent symbol
+            continue
+    return prints, histories, dict(looked, seconds=round(time.monotonic() - began, 1)) if looked["asked"] else None
 
 
 def resolve(packet, checkpoint):
@@ -601,7 +705,7 @@ def resolve(packet, checkpoint):
         if not session.get("trading_day") or checkpoint == "PREMARKET":
             return dict(head, status="not_measured", reason="no regular session to measure")
         table = load()
-        extra, series = _held_rows(packet, checkpoint, target)
+        extra, series, looked = _held_rows(packet, checkpoint, target)
         own = {row["topic"]: row for row in packet.get("observations", [])
                if row.get("frequency") == "intraday" and row.get("id") == f"{row.get('topic')}-intraday"}
         series = {**{row["symbol"]: row for row in packet.get("history", [])}, **series}
@@ -613,9 +717,12 @@ def resolve(packet, checkpoint):
         before = session.get("previous_session")
         closes = {symbol: row["closes"][row["dates"].index(before)] for symbol, row in series.items()
                   if symbol in NAMES and before in row["dates"]}
+        weights = load_weights()
+        filed = filed_closes(HELD.get("bars"), weights["as_of"]) if weights else {}
         found = dict(measure(prints, histories, session["date"], closes=closes, dated=curve(packet),
-                             came_out=release(packet), table=table), previous_session=before)
-        record_ = dict(head, status="measured", measures=found)
+                             came_out=release(packet), table=table, weights=weights, filed=filed),
+                     previous_session=before)
+        record_ = dict(head, status="measured", measures=found, close_lookups=looked)
         if checkpoint == "OPEN_30M" and experiments.enabled("beneath_records"):
             # The counts a record quotes are kept with the run, so a page rebuilt later says what it said that day.
             record_.update(judged=judge(found, table=table), replay=table.get("history") or {})

@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import re
+import time
 import zipfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -48,14 +49,24 @@ def series(symbol, count):
 class Provider:
     """The price host as the collector sees it: answers for whatever symbols are asked, and remembers each request."""
 
-    def __init__(self, now, moves=None, fail=(), broken=()):
+    def __init__(self, now, moves=None, fail=(), broken=(), edit=None, count=70, trades=None):
         self.now, self.moves, self.asked = now, moves or {}, []
-        self.fail, self.broken = fail, broken
-        self.days = sessions(collect.prior_session_date(now))
+        self.fail, self.broken, self.edit, self.trades = fail, broken, edit, trades
+        self.days, self.looked = sessions(collect.prior_session_date(now), count), []
 
     def __call__(self, path, params, deadline, key_id, secret_key):
         if path.endswith("/trades"):  # the close's own lookup of a last regular-session trade
-            raise collect.SourceError("Alpaca HTTP 404")
+            symbol = path.split("/")[3]
+            self.looked.append((symbol, deadline))
+            if self.trades is None:
+                raise collect.SourceError("Alpaca HTTP 404")
+            return dict(symbol=symbol, trades=[dict(t=self.trades, p=series(symbol, len(self.days))[-1] * 1.01)])
+        answer = self.answer(path, params)
+        if self.edit and "RSP" in params["symbols"]:
+            self.edit(path.rsplit("/", 1)[-1], answer)
+        return answer
+
+    def answer(self, path, params):
         asked = params["symbols"].split(",")
         self.asked.append((path.rsplit("/", 1)[-1], dict(params)))
         kind, wide = self.asked[-1][0], "RSP" in asked
@@ -65,7 +76,8 @@ class Provider:
             return self.broken[kind]
         closes = {s: series(s, len(self.days)) for s in sorted(asked)}
         if kind == "bars":
-            return dict(bars={s: [dict(t=f"{d}T05:00:00Z", c=c, o=c, h=c, l=c) for d, c in zip(self.days, row)]
+            return dict(bars={s: [dict(t=f"{d}T05:00:00Z", c=c, o=c, h=c, l=c) for d, c in zip(self.days, row)
+                                  if d >= params["start"]]
                               for s, row in closes.items()}, next_page_token=None)
         at = (self.now - timedelta(seconds=5)).isoformat().replace("+00:00", "Z")
         return {s: dict(latestTrade=dict(t=at, p=round(row[-1] * (1 + self.moves.get(s, 0.4) / 100), 4)),
@@ -80,12 +92,12 @@ class Frozen(datetime):
         return cls.moment.astimezone(tz) if tz else cls.moment
 
 
-def collected(monkeypatch, on, **kwargs):
+def collected(monkeypatch, on, switches=("beneath_prices",), **kwargs):
     monkeypatch.setattr(collect, "datetime", Frozen)
     provider = Provider(Frozen.moment, **kwargs)
     monkeypatch.setattr(collect, "_alpaca_request", provider)
     with monkeypatch.context() as inner:
-        switch(inner, *(("beneath_prices",) if on else ()))
+        switch(inner, *(switches if on else ()))
         result = collect.alpaca_collect(Frozen.moment, key_id="id", secret_key="secret")
     return result, provider.asked, dict(beneath.HELD)
 
@@ -105,7 +117,7 @@ def test_on_the_same_two_requests_carry_the_extras_and_the_page_gets_the_same_an
     result, asked, held = collected(monkeypatch, on=True)
     assert [params["symbols"] for _, params in asked] == [",".join(ALL)] * 2
     assert result == plain and json.dumps(result) == json.dumps(plain)  # the same rows in the same order
-    assert set(held["bars"]) == set(held["snapshots"]) == set(beneath.EXTRAS)
+    assert set(held["bars"]) == set(held["snapshots"]) == set(ALL) and held["extra"] == beneath.EXTRAS
 
 
 @pytest.mark.parametrize("fault", [
@@ -123,21 +135,32 @@ def test_a_wider_request_that_fails_costs_the_page_nothing(monkeypatch, fault):
     assert len(asked) == 3
 
 
-def test_an_odd_extra_row_never_reaches_the_page(monkeypatch):
-    real = Provider.__call__
-
-    def odd(self, path, params, *rest):
-        answer = real(self, path, params, *rest)
-        if path.endswith("snapshots") and "RSP" in answer:
-            answer["RSP"], answer["TLT"] = None, dict(latestTrade="x")
-        return answer
+@pytest.mark.parametrize("kind,edit", [
+    ("snapshots", lambda rows: rows.clear()), ("bars", lambda rows: rows.clear()),
+    ("snapshots", lambda rows: rows.pop("SPY")), ("snapshots", lambda rows: rows.update(GLD=None)),
+    ("bars", lambda rows: rows.pop("XLK")), ("bars", lambda rows: rows.update(NVDA=[]))])
+def test_a_wider_answer_without_a_page_symbol_is_asked_again_without_the_extras(monkeypatch, kind, edit):
+    """The provider answers normally and leaves out what the page needs: the page must not lose its prices."""
     plain, _, _ = collected(monkeypatch, on=False)
-    monkeypatch.setattr(Provider, "__call__", odd)
-    result, _, _ = collected(monkeypatch, on=True)
+    result, asked, held = collected(monkeypatch, on=True, edit=lambda which, answer: which == kind and edit(
+        answer["bars"] if kind == "bars" else answer))
+    assert len(plain["observations"]) == len(collect.ALPACA_UNIVERSE) and result == plain and held == {}
+    assert [params["symbols"] for which, params in asked if which == kind][-1] == ",".join(collect.ALPACA_UNIVERSE)
+
+
+@pytest.mark.parametrize("kind,symbol,row", [
+    ("snapshots", "UUP", None), ("snapshots", "TLT", dict(latestTrade="x")), ("snapshots", "UUP", []),
+    ("snapshots", "IWM", dict(latestTrade=dict(t="soon", p=1.0))), ("bars", "UUP", None), ("bars", "USO", "x"),
+    ("bars", "HYG", [dict(t="x", c=1.0)])])
+def test_one_damaged_extra_row_silences_that_symbol_and_no_other(monkeypatch, kind, symbol, row):
+    plain, _, _ = collected(monkeypatch, on=False, moves=dict(SPY=-0.6, RSP=0.6))
+    result, _, _ = collected(monkeypatch, on=True, moves=dict(SPY=-0.6, RSP=0.6), edit=lambda which, answer: (
+        which == kind and (answer["bars"] if kind == "bars" else answer).update({symbol: row})))
     assert result == plain
     switch(monkeypatch, *MEASURES)
-    found = beneath.resolve(packet(result), "OPEN_30M")
-    assert found["status"] == "unavailable"  # a quiet state, not an exception
+    stored = beneath.resolve(packet(result), "OPEN_30M")
+    assert stored["status"] == "measured" and stored["judged"]["fired"] == ["P1"]
+    assert {s for s in beneath.EXTRAS if stored["measures"]["rows"][s].get("silent")} == {symbol}
 
 
 def test_a_held_answer_never_outlives_its_run(monkeypatch):
@@ -249,11 +272,13 @@ def packet(result=None, day=DAY, events=()):
                 events=list(events), context_items=[])
 
 
-def found(moves, day=DAY, curve=None, release=None, weights=None, monkeypatch=None):
+def found(moves, day=DAY, curve=None, release=None, weights=None, at=None):
     prints = {s: (moves.get(s, 0.1), f"{day}T15:00:00+00:00") for s in beneath.NAMES}
     closes = {s: series(s, 70)[-1] for s in beneath.NAMES}
+    prints.update(at or {})
+    held = {s: ("2026-09-30", close) for s, close in closes.items()}  # nothing has moved since the filing
     return dict(beneath.measure(prints, {s: history(s, day) for s in beneath.NAMES}, day, closes=closes, dated=curve,
-                                came_out=release, weights=weights or plain_weights(closes)),
+                                came_out=release, weights=weights or plain_weights(closes), filed=held),
                 previous_session=[d for d in sessions(day) if d < day][-1])
 
 
@@ -322,17 +347,70 @@ def test_contribution_is_weight_times_move_and_marked(on):
     assert pulls["leading"] == dict(symbols=["TSLA", "NVDA"], points=-0.32)
 
 
-def test_contribution_refuses_old_weights_and_a_split(on):
+def test_contribution_refuses_old_weights(on):
     closes = {s: series(s, 70)[-1] for s in beneath.NAMES}
     for as_of in ("2026-05-01", "2026-12-01"):  # 200 days old; dated after the session
         pulls = found({}, weights=plain_weights(closes, as_of))["contribution"]
         assert "days old" in pulls["silent"] and "companies" not in pulls
-    split = plain_weights(closes)
-    split["companies"]["NVDA"]["per_1000_units"] /= 10
-    pulls = found({}, weights=split)["contribution"]
-    assert "split" in pulls["absent"]["NVDA"] and pulls["coverage_pct"] == 36.0
     assert found({s: None for s in ("NVDA", "AAPL", "MSFT", "AMZN", "GOOG", "META")})["contribution"]["silent"]
     assert beneath.contribution({}, {}, DAY, None)["silent"]
+
+
+def since_the_filing(monkeypatch, grown=1.0, split=1.0, symbol="NVDA", **kwargs):
+    """A whole run in which `symbol` has risen to `grown` times its price since the filing and then split
+    `split`-for-1. The provider divides every earlier close by the split, as its split-adjusted bars do; the filing's
+    shares are the old ones."""
+    days = sessions(collect.prior_session_date(Frozen.moment), kwargs.get("count", 70))
+    real = {s: dict(zip(days, series(s, len(days)))) for s in beneath.NAMES}
+    day = "2026-09-30"
+    weights = plain_weights({s: row[day] for s, row in real.items()})
+    monkeypatch.setattr(beneath, "load_weights", lambda path=None: weights)
+
+    def edit(kind, answer):
+        if kind == "bars":
+            for bar in answer["bars"][symbol]:
+                bar["c"] *= (grown if bar["t"][:10] > day else 1) / split
+        else:
+            for field, price in (("latestTrade", "p"), ("prevDailyBar", "c")):
+                answer[symbol][field][price] *= grown / split
+    result, asked, _ = collected(monkeypatch, on=True, switches=MEASURES, moves=dict(SPY=-0.8, RSP=0.6, NVDA=-5.0),
+                                 edit=edit, **kwargs)
+    switch(monkeypatch, *MEASURES)
+    pulls = beneath.resolve(packet(result, Frozen.moment.date().isoformat()), "OPEN_30M")["measures"]["contribution"]
+    return pulls, {c["symbol"]: c for c in pulls["companies"]}, asked, result
+
+
+@pytest.mark.parametrize("split", [1.25, 1.5, 2, 3, 10, 0.1])
+@pytest.mark.parametrize("grown", [0.95, 1.0, 1.05, 1.3, 1.6, 2.4])
+def test_no_rise_since_the_filing_can_hide_a_share_split(monkeypatch, grown, split):
+    pulls, used, _, _ = since_the_filing(monkeypatch, grown, split)
+    assert "NVDA" not in used and "split" in pulls["absent"]["NVDA"] and len(used) == 9
+
+
+@pytest.mark.parametrize("grown", [0.4, 1.0, 1.3, 2.4])
+def test_a_company_that_only_rose_or_fell_keeps_its_points(monkeypatch, grown):
+    _, used, _, _ = since_the_filing(monkeypatch, grown)
+    _, still, _, _ = since_the_filing(monkeypatch)
+    assert used["NVDA"]["weight_pct"] == pytest.approx(still["NVDA"]["weight_pct"] * grown, abs=0.02)
+
+
+def test_months_later_the_bars_still_reach_the_filing_and_the_page_gets_its_own_days(monkeypatch):
+    monkeypatch.setattr(Frozen, "moment", datetime(2027, 2, 10, 15, 0, tzinfo=timezone.utc))
+    plain, bare, _ = collected(monkeypatch, on=False, count=140)
+    pulls, used, asked, _ = since_the_filing(monkeypatch, split=2, count=140)
+    assert "split" in pulls["absent"]["NVDA"] and len(used) == 9
+    assert asked[0][1]["start"] == "2026-09-23" and bare[0][1]["start"] == "2026-10-13"
+    assert asked[0][1]["limit"] > len(ALL) * 200
+    result, _, _ = collected(monkeypatch, on=True, switches=MEASURES, count=140)
+    assert result == plain
+    assert collected(monkeypatch, on=True, count=140)[1][0][1]["start"] == "2026-10-13"  # not without the estimate
+
+
+def test_without_the_filing_s_day_there_is_no_estimate(on):
+    rows = found({})["rows"]
+    closes = {s: series(s, 70)[-1] for s in beneath.NAMES}
+    for held in (None, {}, {s: ("2026-09-30" if s == "SPY" else "2026-09-29", c) for s, c in closes.items()}):
+        assert beneath.contribution(rows, closes, DAY, plain_weights(closes), held)["silent"]
 
 
 def test_each_measure_has_its_own_switch(monkeypatch):
@@ -363,10 +441,37 @@ UP5 = dict(tenor="30-year", date="2026-11-16", change_bp=5, level_pct=5.0)
     (dict(TLT=0.60), UP5, ["B2"]),
     (dict(TLT=-0.60), UP5, []),                           # it goes on, it does not undo
     (dict(TLT=0.60), dict(UP5, change_bp=2), []),
+    (dict(TLT=0.60), dict(UP5, date="2026-11-13"), []),   # a session has passed since that curve
+    (dict(TLT=0.60), dict(UP5, date="2026-11-10"), []),
     (dict(USO=-6.0), None, ["O"]),
     (dict(HYG=-5.0, LQD=-5.0, IEF=-5.0, UUP=5.0, GLD=9.0, IWM=-9.0), None, [])])  # measured, never a reason
 def test_what_fires(on, moves, curve, fires):
     assert beneath.judge(found(moves, curve=curve))["fired"] == fires
+
+
+def test_an_older_curve_is_not_named_beside_an_unusual_fund(on):
+    for day, told in (("2026-11-16", True), ("2026-11-13", False)):
+        record, = beneath.judge(found(dict(TLT=1.5), curve=dict(UP5, date=day)))["records"]
+        assert ("official 30-year" in record["sentence"]) is told and ("typical" in record["sentence"]) is not told
+
+
+@pytest.mark.parametrize("clock,fires", [("14:55:00", ["P1", "M"]), ("15:05:00", ["P1", "M"]),
+                                         ("14:54:59", ["P1"]), ("14:41:00", ["P1"])])
+def test_a_company_is_read_beside_the_index_only_within_five_minutes(on, clock, fires):
+    result = found(dict(SPY=-0.8, RSP=0.6), at=dict(TSLA=(-9.0, f"{DAY}T{clock}+00:00")))
+    judged = beneath.judge(result)
+    assert judged["fired"] == fires
+    assert ("TSLA" in result["contribution"]["absent"]) is (fires == ["P1"])
+    drawn, = judged["records"]
+    prints = [row["at"] for row in (*drawn["figure"]["rows"], *drawn["estimate"]["rows"])]
+    assert max(prints) <= f"{DAY}T15:05:00+00:00" and min(prints) >= f"{DAY}T14:55:00+00:00"
+
+
+def test_two_developments_minutes_apart_are_two_records(on):
+    moves = dict(SPY=-0.6, RSP=0.6)
+    for clock, count in (("14:56:00", 1), ("14:45:00", 2)):
+        late = dict(TLT=(1.5, f"{DAY}T{clock}+00:00"))
+        assert len(beneath.judge(found(moves, at=late))["records"]) == count
 
 
 def test_a_small_pull_or_no_estimate_withholds_a_company(on, monkeypatch):
@@ -443,7 +548,10 @@ def test_the_words_fit_the_page_and_claim_nothing_unmeasured(on, moves):
             assert {row["basis"] for row in r["estimate"]["rows"]} == {"estimated"}
             assert r["estimate"]["label"] == "Our estimate" and "Sep 30" in r["estimate"]["note"]
             assert "40% of the index" in r["estimate"]["note"]
-        assert r["history_line"].startswith("Seen on ") and " of 49 mornings, Oct 7 to Dec 22; " in r["history_line"]
+        # A count from a replay, called one; never how often it "held", which would read as a hit rate.
+        assert r["history_line"].startswith("In a test on past mornings, Oct 7 to Dec 22, this was seen on ")
+        assert r["history_line"].endswith(" of 49.") and "held" not in json.dumps(r["history"])
+        assert not {"held", "turned", "faded", "reversed"} & {key for row in r["history"] for key in row}
 
 
 def test_the_estimate_says_when_a_few_companies_outran_the_index(on):
@@ -452,14 +560,54 @@ def test_the_estimate_says_when_a_few_companies_outran_the_index(on):
     assert [row["label"] for row in record["estimate"]["rows"]] == ["Nvidia", "AMD", "Micron"]
 
 
+def test_the_average_company_is_named_as_a_fund(on):
+    """As the oil and Treasury sentences do: RSP is a fund that holds each company equally, not a count of companies."""
+    for moves in (dict(SPY=-0.6, RSP=0.6), dict(SPY=-0.6, RSP=0.6, TLT=1.5)):
+        record, = beneath.judge(found(moves))["records"]
+        assert "average company" in record["sentence"] and "is an equal-weight fund" in record["limit"]
+        assert "Equal-weight fund" in [row["label"] for row in record["figure"]["rows"]]
+        assert "Equal-weight fund up 0.60 percent" in record["figure"]["alt"]
+
+
 def test_a_later_edition_follows_and_never_rewrites(on):
     record, = beneath.judge(found(dict(SPY=-0.6, RSP=0.6)))["records"]
     before = json.dumps(record)
-    for moves, state in ((dict(SPY=-0.9, RSP=0.4), "holds"), (dict(SPY=0.3, RSP=0.9), "faded"),
-                         (dict(SPY=-1.2, RSP=-0.7), "reversed"), (dict(SPY=-0.2, RSP=0.02), "holds")):
+    for moves, state, says in (
+            (dict(SPY=-0.9, RSP=0.4), "holds", "The difference still stands."),
+            (dict(SPY=-1.6, RSP=-0.05), "holds", "one is about unchanged."),
+            (dict(SPY=-0.2, RSP=0.02), "holds", "The difference still stands."),
+            (dict(SPY=0.08, RSP=0.9), "faded", "The two now point the same way."),
+            (dict(SPY=-1.2, RSP=-0.7), "reversed", "The average company has since turned.")):
         now = beneath.follow(record, found(moves))
         assert now["state"] == state and [r["now"] for r in now["rows"]] == [moves["SPY"], moves["RSP"]]
+        assert now["sentence"].endswith(says)
     assert beneath.follow(record, found(dict(RSP=None))) is None and json.dumps(record) == before
+
+
+def test_when_the_index_itself_turns_the_follow_up_says_so(on):
+    """The figures of Nov 19: the index up 0.79% at 10:00 and down 2.06% at the close."""
+    record, = beneath.judge(found(dict(SPY=0.79, RSP=-0.6)))["records"]
+    says = "The index has since turned: up 0.79% at the opening reading, now down 2.06%."
+    now = beneath.follow(record, found(dict(SPY=-2.06, RSP=-1.74)))
+    assert (now["state"], now["sentence"]) == ("turned", says) and len(now["rows"]) == 2
+    # It is told without the other print too, and with one too far from the index's to be compared.
+    apart = dict(RSP=(-1.7, f"{DAY}T14:50:00+00:00"))
+    for later in (found(dict(SPY=-2.06, RSP=None)), found(dict(SPY=-2.06), at=apart)):
+        now = beneath.follow(record, later)
+        assert (now["state"], now["sentence"]) == ("turned", says)
+        assert [(r["symbol"], r["then"], r["now"]) for r in now["rows"]] == [("SPY", 0.79, -2.06)]
+
+
+def test_a_company_or_a_second_part_never_hides_a_turned_index(on):
+    record, = beneath.judge(found(dict(SPY=-0.6, TSLA=-9.0)))["records"]
+    now = beneath.follow(record, found(dict(SPY=0.5, TSLA=-9.5)))
+    assert now["state"] == "holds" and now["sentence"] == (
+        "Tesla’s move still stands. The index has since turned: down 0.60% at the opening reading, now up 0.50%.")
+    record, = beneath.judge(found(dict(SPY=-0.6, RSP=0.6, TLT=1.5)))["records"]
+    now = beneath.follow(record, found(dict(SPY=0.5, RSP=0.9, TLT=1.4)))
+    assert now["state"] == "turned" and now["sentence"].startswith("The index has since turned: ")
+    assert [p["sentence"] for p in now["parts"]][1:] == ["The long-Treasury fund’s move still stands."]
+    assert all(len(p["sentence"]) <= 150 for p in now["parts"])
 
 
 # --- 6. The archive and the desk -------------------------------------------------------------------------------------
@@ -486,6 +634,8 @@ def test_the_desk_reads_only_the_run_s_own_file_from_the_start_date(on, monkeypa
     assert beneath.desk(first)["records"][0]["source"]["rights"] == "private"
     assert beneath.desk(later) is None
     assert beneath.desk(later, first)["followed"][0]["now"]["state"] == "holds"
+    turned = beneath.desk(dict(later, measures=found(dict(SPY=0.9, RSP=None))), first)["followed"][0]
+    assert turned["now"]["state"] == "turned" and turned["record"]["sentence"].startswith("The index fell 0.60%")
     assert beneath.desk(later, dict(first, session="2026-11-16")) is None
     monkeypatch.setattr(experiments, "section", lambda name: dict(from_session="2026-11-18"))
     assert beneath.desk(first) is None
@@ -508,6 +658,25 @@ def test_at_the_close_an_after_hours_trade_is_not_the_close(on, monkeypatch):
     assert stored["status"] == "measured" and stored["measures"]["rows"]["RSP"]["silent"] == "no current print"
 
 
+def test_the_close_looks_up_only_what_a_rule_can_name_and_says_what_it_cost(on, monkeypatch):
+    monkeypatch.setattr(Frozen, "moment", datetime(2026, 11, 17, 21, 1, tzinfo=timezone.utc))
+    monkeypatch.setenv("APCA_API_KEY_ID", "id")
+    monkeypatch.setenv("APCA_API_SECRET_KEY", "secret")
+    result, _, _ = collected(monkeypatch, on=True, trades=f"{DAY}T20:59:50Z")
+    provider, began = collect._alpaca_request, time.monotonic()
+    provider.looked.clear()  # the page's own lookups
+    late = packet(result)
+    late["run"]["target_time"] = f"{DAY}T21:01:05+00:00"
+    stored = beneath.resolve(late, "CLOSE_1M")
+    assert {s for s, _ in provider.looked} == {"RSP", "TLT", "USO", "AVGO", "AMD", "MU", "TSLA"}
+    assert len(provider.looked) == 7 and max(d for _, d in provider.looked) <= began + 9
+    assert {k: v for k, v in stored["close_lookups"].items() if k != "seconds"} == dict(asked=7, answered=7)
+    rows = stored["measures"]["rows"]
+    assert rows["RSP"]["change_pct"] == 1.0 and rows["HYG"]["silent"] == "no current print"
+    provider.looked.clear()
+    assert beneath.resolve(late, "OPEN_30M")["close_lookups"] is None and provider.looked == []
+
+
 def test_the_desk_hands_each_page_its_own_records(on, monkeypatch, tmp_path):
     from market_brief.amon_replay import desk_views
     monkeypatch.setattr(experiments, "section",
@@ -521,7 +690,7 @@ def test_the_desk_hands_each_page_its_own_records(on, monkeypatch, tmp_path):
     (tmp_path / f"{DAY}.json").write_text(json.dumps(kept(0.3)))
     late, first, other = desk_views(editions, tmp_path, None, tmp_path)
     assert first["beneath"]["records"][0]["count"]["median_pct"] == 0.3 and first["beneath"]["followed"] == []
-    assert "of 49 mornings" in first["beneath"]["records"][0]["history_line"]
+    assert "on 8 of 49." in first["beneath"]["records"][0]["history_line"]
     assert late["beneath"]["followed"][0]["now"]["state"] == "reversed" and other is None
     (tmp_path / f"{DAY}.json").write_text(json.dumps(kept(-0.3)))
     assert desk_views(editions, tmp_path, None, tmp_path) == [None] * 3  # the count contradicts it
@@ -536,14 +705,22 @@ def test_the_committed_files():
     table, weights = beneath.load(), beneath.load_weights()
     assert set(table["payouts"]) == set(beneath.FUNDS)
     assert set(table["history"]["rules"]) == {"P1", "P2", "M", "B1", "B2", "O"}
+    assert table["history"]["rule"] == beneath.RULE
     for row in table["history"]["rules"].values():
-        assert row["fired"] == row["held"] + row["faded"] + row["reversed"]
+        assert row["fired"] == row["held"] + row.get("turned", 0) + row["faded"] + row["reversed"]
     for fund in table["payouts"].values():
         assert all(date.fromisoformat(d) for d in fund.get("dates", {}))
         assert fund.get("source") is None or fund["source"] in table["sources"]
     assert set(weights["companies"]) | set(beneath.EXTRAS) | set(collect.ALPACA_UNIVERSE) >= set(beneath.NAMES)
     assert 35 < sum(row["weight_pct"] for row in weights["companies"].values()) < 45
     assert json.loads(experiments.CONFIG.read_text())["beneath"] == dict(from_session=None, rights="private")
+
+
+def test_a_template_that_draws_the_record_draws_what_followed():
+    """No template draws either yet. The first that draws the opening record must also draw its follow-up: on Oct 15
+    and Nov 19 the index turned, and a later page without it would leave the morning's sentence standing."""
+    text = "\n".join(p.read_text() for p in sorted((ROOT / "templates").rglob("*.j2")))
+    assert "beneath.records" not in text or ("beneath.followed" in text and "now.sentence" in text)
 
 
 def test_the_weight_tool(tmp_path):

@@ -1280,13 +1280,14 @@ def missing_prints(missing, symbols):
 
 def _priced(path, params, symbols, extra, field, deadline, key_id, secret_key):
     """One price request for the page's `symbols` and, on the same request, the display-only `extra` ones (`beneath`):
-    `(the answer as if only `symbols` had been asked for, the extra part or None)`. The wider request has ten seconds
-    of its own; if it fails in any way, `symbols` are asked for alone, exactly as without the extras."""
+    `(the answer as if only `symbols` had been asked for, every row of the wider answer or None)`. The wider request has
+    ten seconds of its own; if it fails in any way, or lacks one of `symbols`, they are asked for alone, exactly as
+    without the extras."""
     if extra:
         try:
-            answer = _alpaca_request(path, dict(params, symbols=",".join((*symbols, *extra))),
+            answer = _alpaca_request(path, beneath.widened(params, symbols, extra),
                                      min(deadline, time.monotonic() + 10), key_id, secret_key)
-            return beneath.split(answer, extra, field)
+            return beneath.split(answer, symbols, field, params.get("start"))
         except Exception:  # noqa: BLE001 - optional symbols never cost the page its prices
             pass
     return _alpaca_request(path, dict(params, symbols=",".join(symbols)), deadline, key_id, secret_key), None
@@ -1336,7 +1337,8 @@ def alpaca_collect(now, symbols=ALPACA_UNIVERSE, key_id=None, secret_key=None):
         # it reports and is when this source was checked.
         snapped = datetime.now(timezone.utc)
         if more:
-            beneath.HELD.update(now=now, bars=more_bars, retrieved=retrieved, snapshots=more, snapped=snapped)
+            beneath.HELD.update(now=now, extra=extra, bars=more_bars, retrieved=retrieved, snapshots=more,
+                                snapped=snapped)
         snapshots, recovered, lookups = _regular_session_trades(snapshots, snapped, deadline, key_id, secret_key)
         last_input = max([snapped, *recovered.values()])
         missing, distributions, unchecked, withheld, adjustments, adjusted_at = {}, {}, [], None, None, None

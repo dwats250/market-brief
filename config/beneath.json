@@ -301,18 +301,19 @@
     }
   },
   "history": {
-    "rule": "beneath.v1",
+    "rule": "beneath.v2",
     "sessions": 49,
     "from": "2026-10-07",
     "through": "2026-12-22",
     "read_at": "10:00 New York",
     "judged_at": "16:05 New York",
-    "note": "How often each rule fired in the replay and what stood at the close, by docs/beneath-rules.md. The limits were chosen on the first 24 sessions (to Nov 13); the last 25 were run once.",
+    "note": "How often each rule fired in the replay and what stood at the close, by docs/beneath-rules.md. The limits were chosen on the first 24 sessions (to Nov 13); the last 25 were run once, under beneath.v1; beneath.v2 fires on the same mornings. For the project's own use: a page is given `fired` alone.",
     "rules": {
       "P1": {
         "fired": 8,
         "held": 6,
-        "faded": 2,
+        "turned": 2,
+        "faded": 0,
         "reversed": 0
       },
       "P2": {

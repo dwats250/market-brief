@@ -61,3 +61,17 @@ The limits were run through the shipped code. One difference from the list above
 - **The two that faded** (Oct 15, Nov 19): the index itself turned round. Each sentence was true at 10:00 and the average company kept its direction; a page that did not follow up would have left a wrong impression of the day. A later edition must draw `followed`.
 - **What P1 misses:** the median stock went the other way from the index (0.25% and 0.10%) on 16 of the 49 mornings; P1 named 8 of them.
 - **Too few to trust:** M, B1, B2 and O fired once or twice. Their counts say how rare they are, not how reliable.
+
+## `beneath.v2`: repairs after an independent review (Dec 22, after 15:20 MST)
+Everything above is `beneath.v1` as it stood. **No limit was changed.** Four conditions were tightened for faults the review stated. In the replayed sessions only one of them had occurred (the curve was a session behind on Nov 12, after a bond holiday), and nothing fired that day:
+
+| what | the fault | now |
+|---|---|---|
+| `B2`, and the curve named in `B1` | a curve several sessions old was accepted, and named by its weekday alone | only the previous session's own curve counts |
+| `M`, and every company in the estimate | a company's print could be 19 minutes from SPY's in one figure | the five minutes already asked of SPY and RSP |
+| one record from two developments | the same mixed clocks, through the fund that joins | joined only when its print is within five minutes of SPY's (oil and long Treasuries: of each other) |
+| a share split since the filing | hidden when the company had risen since; the old test was the weight between half and double | the filing's shares times that day's split-adjusted closes must give the filing's own weight, within 5% |
+
+**The follow-up has a fourth state, `turned`:** the index itself is now on the other side of its opening reading by more than 0.10%, the distance already used for "reversed" above. It comes before the other three.
+
+**The same 49 sessions through v2:** the same 13 records on the same mornings, with the same words and the same estimates. Only Oct 15 and Nov 19 read differently at the close: `turned` where v1 said `faded`, so P1 is now 6 held, 2 turned. This shows what the repairs do to known sessions; it is **not** a second test, and 5 of 25 stays the fair rate.

@@ -45,7 +45,15 @@ packet shows that, because it has no `payouts` key; such a run is never given on
 - **No row for the date.** Do nothing. The analyst and the page say the payout is not counted and name the fund.
 - **A wrong amount was merged.** Do not edit it. Run the tool on the corrected file: it adds a later record, which
   replaces the first for later runs only.
-- **A possible date that was not used.** On a later day, `--nothing-paid` writes zero for the listed funds without a row.
-- **A share split.** The fund's payouts are not counted until a record restates `amount` and `nav` for the new share.
+- **A possible date that was not used.** Without a row nothing is known, and comparisons spanning the date stay on price.
+  `--nothing-paid` writes zero for the listed funds without a row. It asks for proof: retrieved on a later New York day
+  than the ex-date, and written by the issuer on a later date, by the time inside the distributions file. When it refuses,
+  fetch again later; never rename a file. Name an older fund-data file as well if the new one holds no value from before the
+  ex-date: for Dec 31, keep the one fetched that morning. Every zero has a LOOK line, which says where it comes from. Read
+  it against the issuer's page before merging: the time shows when the file was written, not that its content is complete.
+- **A share split.** There is no repair with the tool. The payouts made before the split are not counted, and every
+  comparison spanning one stays on price for all funds, until the ex-date has left the window (twenty sessions). The issuer
+  gives no value on the new share for a day before the ex-date, so do not work one out. Payouts after the split are added
+  as usual.
 - **A new year.** Add the issuer's new schedule to `config/ex_dates.json` and move `calendar.through` to its last day,
   before the first session.

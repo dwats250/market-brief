@@ -23,6 +23,7 @@ from xml.etree import ElementTree
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from market_brief import ex_dates, payouts  # noqa: E402
+from market_brief.evidence import ET  # noqa: E402
 
 BASE = "https://www.ssga.com/library-content/products/fund-data/etfs/us/"
 FUND_COLUMNS = dict(symbol="Ticker", as_of="As of**", nav="NAV")
@@ -76,7 +77,8 @@ def columns(path, wanted):
 
 
 def paid(path, funds):
-    """`{(fund, ex-date): amount}`, every part added up; two rows of one fund and date are refused."""
+    """`{(fund, ex-date): amount}`, every part added up, None for a row that states no part; two rows of one fund and
+    date are refused."""
     found = {}
     for row in columns(path, PAID_COLUMNS):
         if row["symbol"] not in funds:
@@ -85,8 +87,29 @@ def paid(path, funds):
         key = row["symbol"], date(int(year), int(month), int(day)).isoformat()
         if key in found:
             raise Refused(f"{path.name}: two rows for {key[0]} {key[1]}; read them by hand")
-        found[key] = sum((Decimal(row[part] or "0") for part in ("income", "short", "long")), Decimal(0))
+        parts = [Decimal(row[part]) for part in ("income", "short", "long") if row[part]]
+        found[key] = sum(parts, Decimal(0)) if parts else None
     return found
+
+
+def written_at(path):
+    """When the issuer wrote the workbook: the time on its sheet inside the file. It gives no time zone."""
+    with zipfile.ZipFile(path) as book:
+        return datetime(*book.getinfo("xl/worksheets/sheet1.xml").date_time)
+
+
+def shown_unpaid(path, first, ex_date):
+    """The time the issuer wrote the file, once it is proved newer than the ex-date; only then does a row that is not
+    there mean that nothing was paid. A late retrieval alone proves nothing: the issuer may not have updated the file.
+    The file's own time has no zone, so its date must be a later one: then it was written on the ex-date in New York at
+    the earliest, wherever its clock stands."""
+    if datetime.fromisoformat(first["retrieved_at"]).astimezone(ET).date().isoformat() <= ex_date:
+        raise Refused("--nothing-paid needs a file retrieved on a later day, in New York, than the ex-date")
+    at = written_at(path)
+    if at.date().isoformat() <= ex_date:
+        raise Refused(f"--nothing-paid needs a file the issuer wrote on a later date than the ex-date; {path.name} "
+                      f"was written {at:%Y-%m-%d %H:%M}. Fetch it again later")
+    return at
 
 
 def values(path, funds):
@@ -111,27 +134,32 @@ def prepare(table, listed, ex_date, amounts_file, data_files, nothing_paid=False
     held = {(row["symbol"], row["ex_date"]): row for row in table["records"]}
     sources, records, lines, missing = {}, [], [], []
     for symbol in sorted(funds & (listed | {fund for fund, day in found if day == ex_date})):
-        amount = found.get((symbol, ex_date))
-        if amount is None and nothing_paid:
-            if first["retrieved_at"][:10] <= ex_date:
-                raise Refused("--nothing-paid needs a file retrieved on a later day than the ex-date")
+        amount, row = found.get((symbol, ex_date)), (symbol, ex_date) in found
+        zero = "  LOOK: zero, stated in the issuer's row" if amount == 0 else ""
+        if not row and nothing_paid:
+            at = shown_unpaid(amounts_file, first, ex_date)
+            if not any(fund == symbol for fund, _ in found):
+                raise Refused(f"{amounts_file.name}: no row at all for {symbol}; its absence on one date shows nothing")
             amount = Decimal(0)
+            zero = f"  LOOK: zero, because the issuer's file written {at:%Y-%m-%d %H:%M} has no row for this date"
         before = [(day, nav, entry) for entry, book in data for fund, (day, nav) in book.items()
                   if fund == symbol and 0 < (date.fromisoformat(ex_date) - date.fromisoformat(day)).days <= 14]
         if amount is None or not before:
             missing.append(symbol)
-            lines.append(f"{symbol:5} MISSING: " + ("no row for this date in the issuer's file" if amount is None else
-                                                    "no net asset value from the two weeks before the ex-date"))
+            lines.append(f"{symbol:5} MISSING: " + (
+                "no net asset value from the two weeks before the ex-date" if amount is not None else
+                "a row for this date without an amount" if row else "no row for this date in the issuer's file"))
             continue
         day, nav, entry = max(before, key=lambda item: item[0])
-        earlier = max((d for fund, d in found if fund == symbol and d < ex_date), default=None)
+        earlier = max((d for (fund, d), paid_then in found.items()
+                       if fund == symbol and d < ex_date and paid_then is not None), default=None)
         last = found.get((symbol, earlier))
         note = "" if last is None else f"  before: {last} on {earlier}" + (
             "  LOOK: under half or over twice the one before" if amount and not last / 2 <= amount <= last * 2 else "")
-        note += "" if symbol in listed else "  LOOK: not listed in config/ex_dates.json for this date"
+        note += zero + ("" if symbol in listed else "  LOOK: not listed in config/ex_dates.json for this date")
         old = held.get((symbol, ex_date))
         if old and Decimal(old["amount"]) == amount:
-            lines.append(f"{symbol:5} already held, same amount")
+            lines.append(f"{symbol:5} already held, same amount{zero}")
             continue
         note += f"  LOOK: corrects {old['amount']}" if old else ""
         lines.append(f"{symbol:5} {amount:.6f}  {100 * amount / nav:.2f}% of the issuer's value of {day}{note}")
@@ -158,7 +186,8 @@ def main(argv=None):
     parser.add_argument("distributions", type=Path)
     parser.add_argument("fund_data", type=Path, nargs="+")
     parser.add_argument("--nothing-paid", action="store_true",
-                        help="a listed fund without a row in a file of a later day paid nothing")
+                        help="a listed fund without a row paid nothing; needs a file retrieved, and written by the "
+                             "issuer, on a later date than the ex-date")
     parser.add_argument("--write", action="store_true")
     args = parser.parse_args(argv)
     try:

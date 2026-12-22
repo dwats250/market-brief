@@ -19,17 +19,18 @@ DATA = ["As of**", "Ticker", "NAV"]
 DAY = "2027-03-22"
 
 
-def book(path, *lines):
-    """A workbook as the issuer writes it: shared strings, one sheet."""
+def book(path, *lines, written=(2027, 3, 22, 5, 30, 0)):
+    """A workbook as the issuer writes it: shared strings, one sheet, and the time it was written on every part."""
     texts = [text for line in lines for text in line]
     cells = iter(range(len(texts)))
     sheet = "".join("<row>" + "".join(f'<c r="{chr(65 + n)}{at}" t="s"><v>{next(cells)}</v></c>'
                                       for n, _ in enumerate(line)) + "</row>" for at, line in enumerate(lines, 1))
     space = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
     with zipfile.ZipFile(path, "w") as out:
-        out.writestr("xl/sharedStrings.xml", f"<sst {space}>" + "".join(
+        out.writestr(zipfile.ZipInfo("xl/sharedStrings.xml", written), f"<sst {space}>" + "".join(
             f"<si><t>{escape(text)}</t></si>" for text in texts) + "</sst>")
-        out.writestr("xl/worksheets/sheet1.xml", f"<worksheet {space}><sheetData>{sheet}</sheetData></worksheet>")
+        out.writestr(zipfile.ZipInfo("xl/worksheets/sheet1.xml", written),
+                     f"<worksheet {space}><sheetData>{sheet}</sheetData></worksheet>")
     return path
 
 
@@ -57,8 +58,8 @@ def desk(tmp_path, monkeypatch):
                ["Utilities", "XLU", "12/21/2026", "0.350029", "", ""], ["Other", "BIL", "03/22/2027", "9.0", "", ""]]
     data = [["Past performance"], DATA, ["Mar 19 2027", "XLP", "$1,090.50"], ["Mar 19 2027", "XLU", "$43.49"]]
 
-    def run(*flags, amounts=amounts, data=data, stamp="20270322T120500Z"):
-        return tool.main(["--ex-date", DAY, str(book(tmp_path / f"d_{stamp}.xlsx", *amounts)),
+    def run(*flags, amounts=amounts, data=data, stamp="20270322T120500Z", written=(2027, 3, 22, 5, 30, 0)):
+        return tool.main(["--ex-date", DAY, str(book(tmp_path / f"d_{stamp}.xlsx", *amounts, written=written)),
                           str(book(tmp_path / f"p_{stamp}.xlsx", *data)), *flags])
     return run
 
@@ -86,12 +87,52 @@ def test_a_missing_fund_is_named_and_the_others_can_still_be_written(desk, capsy
     assert payouts.load()["records"][-1]["symbol"] == "XLU"
 
 
-def test_nothing_paid_is_written_only_from_a_file_of_a_later_day(desk):
-    lines = [PAID, ["Utilities", "XLU", "03/22/2027", "0.310000", "", ""]]
-    assert desk("--nothing-paid", "--write", amounts=lines) == 2
-    assert desk("--nothing-paid", "--write", amounts=lines, stamp="20270323T120500Z") == 0
+# XLP has no row for the day; the file knows the fund from an earlier payout.
+UNPAID = [PAID, ["Utilities", "XLU", "03/22/2027", "0.310000", "", ""],
+          ["Staples", "XLP", "12/21/2026", "0.400000", "", ""]]
+NEXT_DAY = dict(stamp="20270323T120500Z", written=(2027, 3, 23, 5, 30, 0))
+
+
+def test_nothing_paid_is_written_only_from_a_file_of_a_later_day(desk, capsys):
+    assert desk("--nothing-paid", "--write", amounts=UNPAID) == 2
+    assert desk("--nothing-paid", "--write", amounts=UNPAID, **NEXT_DAY) == 0
     assert [(r["symbol"], r["amount"]) for r in payouts.load()["records"][-2:]] == [("XLP", "0.000000"),
                                                                                   ("XLU", "0.310000")]
+    line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("XLP"))
+    assert "LOOK: zero" in line and "no row" in line and "2027-03-23 05:30" in line
+
+
+@pytest.mark.parametrize("stale", [
+    dict(stamp="20270323T000500Z", written=(2027, 3, 23, 5, 30, 0)),  # 20:05 in New York on the ex-date itself
+    dict(stamp="20270323T120500Z", written=(2027, 3, 19, 5, 30, 0)),  # fetched the day after, last written before
+    dict(stamp="20270323T120500Z", written=(2027, 3, 22, 5, 30, 0)),  # no zone is given: may be the day before here
+    dict(stamp="20270323T120500Z", written=(1980, 1, 1, 0, 0, 0))])  # the file does not say when it was written
+def test_nothing_paid_is_refused_from_a_file_not_proved_newer_than_the_ex_date(desk, stale, capsys):
+    """Review of 68c428a: the issuer's workbook of Dec 17, fetched as of Dec 19 00:05 UTC, gave SPY zero for Dec 18."""
+    before = payouts.CONFIG.read_text()
+    assert desk("--nothing-paid", "--write", amounts=UNPAID, **stale) == 2
+    assert "--nothing-paid" in capsys.readouterr().err and payouts.CONFIG.read_text() == before
+
+
+def test_nothing_paid_is_refused_for_a_fund_the_file_does_not_know(desk, capsys):
+    assert desk("--nothing-paid", "--write", amounts=UNPAID[:2], **NEXT_DAY) == 2
+    assert "no row at all for XLP" in capsys.readouterr().err
+
+
+def test_a_row_without_any_amount_is_missing_and_never_zero(desk, capsys):
+    lines = [*UNPAID, ["Staples", "XLP", "03/22/2027", "", "", ""]]
+    assert desk("--write", amounts=lines) == 1
+    assert desk("--nothing-paid", "--write", amounts=lines, **NEXT_DAY) == 1
+    assert capsys.readouterr().out.count("XLP   MISSING: a row for this date without an amount") == 2
+    assert "XLP" not in [r["symbol"] for r in payouts.load()["records"] if r["ex_date"] == DAY]
+
+
+def test_every_zero_is_pointed_out(desk, capsys):
+    lines = [*UNPAID, ["Staples", "XLP", "03/22/2027", "0.000000", "", ""]]
+    for _ in range(2):  # when it is added and, the second time, when it is already held
+        assert desk("--write", amounts=lines) == 0
+        line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("XLP"))
+        assert "LOOK: zero, stated in the issuer's row" in line
 
 
 @pytest.mark.parametrize("change", [

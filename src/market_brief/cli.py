@@ -33,6 +33,7 @@ from .continuity import (
     restore_bundle,
     select_artifact,
     session_handoff,
+    withheld_records,
     write_bundle,
 )
 from .evidence import ROOT, USABLE, digest, finalize_coverage, normalize_packet, read_json, timestamp
@@ -727,6 +728,8 @@ def run(args):
                     # The response as the analyst returned it stays beside the one accepted after the rewrite.
                     write_json(folder / "narrative.returned.json", as_returned(narrative, repairs))
                     metadata["repairs"] = repairs
+                for withheld in withheld_records(repairs):
+                    announce_withheld(withheld)
                 # Overshoot is the analyst's: measured on the response as returned, not on the rewrite.
                 notes = editorial_notes(as_returned(narrative, repairs),
                                         NARRATIVE_SCHEMA if full else narrative_schema(context["edition"]))
@@ -743,7 +746,7 @@ def run(args):
                 state = edition_state(packet, narrative, prior, comparisons, metadata["context_hash"],
                                       metadata["narrative_hash"], __version__)
                 interpretation = interpretation_record(packet, narrative, context, __version__,
-                                                       metadata["context_hash"])
+                                                       metadata["context_hash"], repairs=repairs)
             except ValueError as exc:
                 # A rejected opening analysis still publishes the checkpoint: the deterministic refresh of this same
                 # collection under the session's last accepted interpretation (owner ruling OD-1). No second model
@@ -1119,6 +1122,15 @@ def announce(alarm):
     print(f"ALARM / {alarm['kind']} / {alarm['action']}", flush=True)
     if os.environ.get("GITHUB_ACTIONS") == "true":
         print(f"::error title=Market Brief {alarm['title']}::{alarm['action']}", flush=True)
+
+
+def announce_withheld(withheld):
+    """An accepted analysis that lost one record is not a clean one: one greppable line and, on Actions, a warning.
+    One bounded line: the reason quotes the analyst's identifiers, which must never start a workflow command."""
+    text = " ".join(f"{withheld['path']}: {withheld['reason']}".split())[:300]
+    print(f"WITHHELD / analyst record / {text}", flush=True)
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        print(f"::warning title=Market Brief analysis published with one record withheld::{text}", flush=True)
 
 
 def alpaca_refusal(exc):

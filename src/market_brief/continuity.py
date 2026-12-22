@@ -1048,13 +1048,21 @@ def cited_ids(narrative, attention=(), carried=()):
     return ids
 
 
-def interpretation_record(packet, narrative, context=None, app_version="", context_hash=None, origin=None):
+def withheld_records(repairs):
+    """What the page must say of each analyst record left out of an accepted analysis (`synthesize.withhold_record`):
+    its place and why. Never its text: a rejected record is not carried anywhere."""
+    return [dict(path=r["path"], reason=r["reason"]) for r in repairs or [] if "record" in r]
+
+
+def interpretation_record(packet, narrative, context=None, app_version="", context_hash=None, origin=None,
+                          repairs=None):
     """Freeze one accepted synthesis for the deterministic refreshes that follow it.
 
     The record holds the narrative, every row it cites at the values the analyst saw, the prior state it
     assessed, its resolved watch horizons, and its selected attention triggers. A refresh renders exactly
     this record under a later data clock; nothing in it is recomputed from newer evidence.
-    `origin` overrides identity fields for a fictional replay only.
+    `origin` overrides identity fields for a fictional replay only. `repairs` are the response's own: a withheld
+    record is noted here (`withheld`, absent otherwise), so every page that carries this analysis says so.
     """
     run = packet["run"]
     now = timestamp(run["target_time"])
@@ -1106,6 +1114,9 @@ def interpretation_record(packet, narrative, context=None, app_version="", conte
         market_state=market_snapshot(packet))
     if origin:
         record["origin"].update(origin)
+    withheld = withheld_records(repairs)
+    if withheld:
+        record["withheld"] = withheld
     return _hashed(record)
 
 

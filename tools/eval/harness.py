@@ -41,12 +41,12 @@ from market_brief.context import CONTEXT_LAYOUT, TABULAR_LAYOUT, tabular_rows, u
 from market_brief.day_sheet import RUN_ARCHIVE
 from market_brief.synthesize import (
     NarrativeRejected,
+    admit_narrative,
     construct_prompt,
     enabled_repairs,
     factored_transport_schema,
     narrative_schema,
     repair_citations,
-    validate_narrative,
 )
 
 HARNESS_SCHEMA = "mi-eval-harness/1"
@@ -132,11 +132,11 @@ def leaf_changes(before, after, path=""):
 
 
 def score(narrative, evidence, context, rules, depth=False):
-    """Validator acceptance, exactly as production decides it: enabled repairs, then `validate_narrative` (with the
+    """Validator acceptance, exactly as production decides it: enabled repairs, then `admit_narrative` (with the
     analytical-depth contract when `depth`)."""
     try:
         repaired, _ = _quiet(repair_citations, narrative, context, rules)
-        validate_narrative(repaired, evidence, context, depth=depth)
+        _quiet(admit_narrative, repaired, evidence, context, None, rules, depth=depth)
         return dict(accepted=True, reason=None)
     except (ValueError, NarrativeRejected, KeyError, TypeError) as exc:
         return dict(accepted=False, reason=str(exc).split("; diagnostic=")[0][:200])

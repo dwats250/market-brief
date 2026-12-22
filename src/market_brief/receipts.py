@@ -12,7 +12,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from .continuity import bundle_path
+from .continuity import bundle_path, withheld_records
 from .evidence import finite
 from .schedule import checkpoint_kind, checkpoint_session
 
@@ -286,6 +286,10 @@ def build_receipt(environment, root, now):
                          response_id=model.get("response_id"), prompt_tokens=usage.get("prompt_tokens"),
                          completion_tokens=usage.get("completion_tokens"), cost=usage.get("cost"),
                          repairs=len((metadata or {}).get("repairs") or []))
+        # Present only when an accepted analysis was published without one of its records.
+        withheld = withheld_records((metadata or {}).get("repairs")) if validation == "PASS" else []
+        if withheld:
+            synthesis["withheld"] = [dict(w, reason=" ".join(w["reason"].split())[:REASON_LIMIT]) for w in withheld]
     scheduled_at = info["scheduled_at"]
     lag = (now - datetime.fromisoformat(scheduled_at)).total_seconds() if scheduled_at else None
     outcome = outcome_class(outcomes, metadata)

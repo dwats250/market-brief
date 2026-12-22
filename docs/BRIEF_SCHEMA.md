@@ -91,10 +91,26 @@ only inside the three continuity records above.
 | `evidence.json` | `market-brief.evidence.v0` (+ `identity` per row, `continuity.comparisons`) | Factual record |
 | `analyst_context.json` | `market-brief.analyst-context.v1` | Exact model input; `evidence_hash`, `edition`, `selection`, `prior_state`, `comparisons` |
 | `narrative.json` | `market-brief.narrative.v2` | Model output, validated |
+| `narrative.returned.json` | `market-brief.narrative.v2`, unvalidated | Only when a repair ran: the response as the analyst returned it. `metadata.repairs` records each change |
 | `edition_state.json` | `market-brief.continuity.v1`, kind `edition_state` | `observed` (deterministic) + `assessment` (interpretation), content-hashed |
 | `session_handoff.json` | `market-brief.continuity.v1`, kind `session_handoff` | Close-designated state, only after COMPLETED_SESSION or PROVISIONAL_NEAR_CLOSE |
 | `metadata.json` | — | Hashes (prompt provenance is the prompt hash), model identity/route/profile/usage, validation, continuity outcome; on synthesis editions, `editorial` overshoots and advisory `style` telemetry, never a gate; a rejected generation keeps its call, route and (when a response arrived) usage and cost |
 | `runs/attempts/<session>-<checkpoint>.json` | `market-brief.synthesis-attempt.v1` | Attempt accounting, never continuity: written before a production synthesis sends its provider request, uploaded as `market-brief-attempt-<session>-<checkpoint>`; the scheduler never pays twice for a checkpoint that has one |
+
+### Repairs of a returned response
+
+`analyst.repairs` in `config/editions.json` lists the enabled rules; each is applied to a copy, the validator then runs
+in full, and no second request is made. An unlisted rule changes nothing.
+
+- `comparison-alias.v1` (enabled) rewrites a comparison id cited as evidence to the two observations it compares.
+- `optional-record.v1` (not listed: the owner's to enable) withholds the one optional record that holds a rejected
+  response's whole fault: a new watch, an attention item or a new relationship. It applies only when leaving out that
+  record, and no other, makes the rest valid, and only when no remaining sentence may point at it. The core, every
+  verdict on an earlier watch or relationship, and every `changes` item are never withheld, and never more than one
+  record. The repair keeps the record and the reason; the page's coverage limitations and technical details (also on
+  refreshes that carry the analysis), the receipt's `synthesis.withheld`, the audit's `SYNTHESIS` line and a run
+  warning each say what was withheld and why. The record's text is on none of them and never reaches continuity.
+  Amon Hen's reader must understand the rule before it is enabled here: older readers refuse such an archive.
 
 Absent source evidence cannot be recovered through model confidence. "No major
 news" is forbidden when collection only checked Fed releases. "No matching

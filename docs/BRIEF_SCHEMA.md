@@ -103,7 +103,7 @@ only inside the three continuity records above.
 in full, and no second request is made. An unlisted rule changes nothing.
 
 - `comparison-alias.v1` (enabled) rewrites a comparison id cited as evidence to the two observations it compares.
-- `optional-record.v1` (enabled) withholds the one optional record that holds a rejected
+- `optional-record.v1` (not listed: the owner's to enable) withholds the one optional record that holds a rejected
   response's whole fault: a new watch, an attention item or a new relationship. It applies only when leaving out that
   record, and no other, makes the rest valid, and only when no remaining sentence may point at it. The core, every
   verdict on an earlier watch or relationship, and every `changes` item are never withheld, and never more than one
@@ -113,9 +113,7 @@ in full, and no second request is made. An unlisted rule changes nothing.
   `repairs`). The record's text is on none of them and never reaches continuity. A short note in plain words also stands
   beside the watches or the flagged names, wherever a watch or an attention item is missing. It is the renderer's own
   (`render.PLAIN_REASONS`); the interpretation record is unchanged. A new relationship is listed on no page and has none.
-  Amon Hen's reader must understand the rule while it is enabled here: readers without `repairs` in
-  `interpretation_record` refuse such an archive. To turn it off, remove the name from the list; archives already made
-  with it still need the newer reader.
+  Amon Hen's reader must understand the rule before it is enabled here: older readers refuse such an archive.
 
 Absent source evidence cannot be recovered through model confidence. "No major
 news" is forbidden when collection only checked Fed releases. "No matching

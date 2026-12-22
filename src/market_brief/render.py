@@ -2439,6 +2439,8 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
         summary=[paragraph(p) for p in narrative["summary"]], take=take, rates_lead=rates_lead,
         shift=state_notice(interpretation, packet, carried, refs, catalog),
         evidence_charts=charts_for,
+        # How watches ended, as this run settled and worded it (flag `watch_outcomes`): printed as stored.
+        ended=((packet.get("continuity") or {}).get("watch_outcomes") or {}).get("groups") or [],
         since=dict(heading="What changed", label=since_label, entries=since_entries, note=since_note,
                    status=prior.get("status", "cold_start")),
         next=dict(watches=watches, carried=live_carried, retired=retired_watches, attention=attention,
@@ -2612,6 +2614,10 @@ def markdown(view):
                   + (f". At {esc(shift['later_clock'])}: " if shift["later_ledger"] else ". Now: ")
                   + " · ".join(f"[{esc(i)}](#{shift['later_namespace']}-{i})" for i in shift["current_ids"]) + ".",
                   ""]
+    for group in view["ended"]:
+        lines += [f"## {esc(group['heading'])}", ""]
+        lines += [f"- **{esc(line['label'])}** — {esc(line['text'])}" for line in group["lines"]]
+        lines += [esc(group["note"]), ""]
     since = view["since"]
     if since["entries"] or since["note"]:
         lines += [f"## {since['heading']}" + (f" · {esc(since['label'])}" if since["label"] else ""), ""]

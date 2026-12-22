@@ -34,7 +34,10 @@ FLAGS = ("source_health_gate", "session_handoff_line", "continuity_line", "sessi
          "verdict_check",
          # MI-CHRISTMAS-03, reader wording: an analysis written with no earlier one of its session says so, and that the
          # previous session's calls were not reviewed (`continuity.first_analysis`). No request or record changes.
-         "first_analysis_wording")
+         "first_analysis_wording",
+         # MI-CHRISTMAS-03: how each watch's own two tests ended, settled from the edition's prices whether or not an
+         # analysis was accepted (`outcomes`). Stored in the evidence and the edition state; no request changes.
+         "watch_outcomes")
 
 
 def section(name, path=None):

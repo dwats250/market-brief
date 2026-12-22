@@ -18,7 +18,8 @@
     "distribution_note": false,
     "breadth_line": false,
     "verdict_check": false,
-    "first_analysis_wording": false
+    "first_analysis_wording": false,
+    "watch_outcomes": false
   },
   "analysis": {
     "context_projection": false,

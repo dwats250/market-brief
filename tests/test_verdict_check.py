@@ -73,19 +73,19 @@ def test_a_plain_test_is_read_exactly(text, answer):
 
 @pytest.mark.parametrize("text", [
     "NVDA closes with most of its gain intact.", "XLF and XLE hold gains near SPY's through the session.",
-    "NVDA moves sharply away from its close after the call", "XLK holds its gain", "QQQ closes above 600.",
+    "NVDA moves sharply away from its close after the call", "QQQ closes above 600.",
     "SPY closes above its 50DMA with the opening loss unchanged or smaller.", "SPY does not close higher",
     "GDX keeps falling harder than GLD into the close.", "QQQ stays below", "SPY closes above {{SPY-sma50}}",
     "NVDA matches or beats QQQ into the close.", "GDX and SLV stay the weakest instruments through the session.",
-    "NVDA closes the session above its premarket level", "QQQ stays higher after the release", "SPY closes above", "",
+    "NVDA closes the session above its premarket level", "SPY closes above", "",
     # A word that asks for a change from where things stood, or for the whole day, is not one the code can check.
-    "XLK falls further behind SPY into the close", "GDX stays further ahead of GLD", "NVDA turns lower in the session.",
-    "QQQ and XLK turn higher", "SPY turns back higher", "XLK falls lower", "XLK falls still behind SPY",
+    "XLK falls further behind SPY into the close", "GDX stays further ahead of GLD",
+    "SPY turns back higher", "XLK falls lower", "XLK falls still behind SPY",
     # Companions are read only after a plain direction, and only when nothing follows them that could be theirs.
     "GLD opens higher alongside SLV.", "XLK beats SPY alongside QQQ", "QQQ closes higher alongside its peers",
     "QQQ closes higher alongside XLC and XLU lower",
     "QQQ closes higher alongside XLC as SPY closes lower", "QQQ closes higher alongside a firmer XLC",
-    "QQQ and XLK turn higher alongside XLC", "QQQ closes higher not alongside XLC",
+    "QQQ closes higher not alongside XLC",
     # "Still higher" after a close is higher yet, and "trades higher into the close" may be a rise late in the day.
     "SPY closes still higher", "GLD ends still lower", "XLK finishes still stronger than SPY", "GLD closes back lower",
     "SPY trades back higher at the close", "SPY trades higher into the close", "SPY trades lower to the close",
@@ -399,3 +399,44 @@ def test_a_production_day_logs_the_place_alone_and_every_later_page_keeps_the_li
     monkeypatch.setattr(verdict_check, "findings", lambda *a, **k: [])
     assert day.run(f"{TUE}T13:31:00+00:00", "OPEN_1M", command="schedule") == 0
     assert len(seen) == 1 and day.bundle()["interpretation"]["verdict_checks"] == first
+
+
+# --- plain forms added with `outcomes`, which settles both sides with this grammar ------------------------------------
+
+@pytest.mark.parametrize("text, answer", [
+    ("QQQ keeps outpacing SPY into the close", "met"), ("QQQ keeps lagging SPY into the close", "not_met"),
+    ("QQQ leads SPY into the close", "met"), ("SLV and GLD both trade above the prior close", "not_met"),
+    ("GLD recovers its prior close", "not_met"), ("XLK slips below its prior close", "met"),
+    ("QQQ fades below its prior close", "not_met"), ("XLRE slips to flat or lower", "undecided"),
+    ("XLK slips to flat or lower", "met"), ("XLU remains the bottom sector", "not_met"),
+    ("XLRE outperforms staples and utilities by the close", "met"), ("Health care closes higher", "not_met"),
+    ("QQQ closes higher after the release", "unread"), ("QQQ stays higher through the opening hour", "unread"),
+    ("QQQ stays higher through the close", "undecided"),
+])
+def test_other_plain_forms(text, answer):
+    assert status(text) == answer
+
+
+@pytest.mark.parametrize("text, answer", [
+    ("SPY holds its gain", "not_met"), ("SLV holds its gain", "undecided"),
+    ("SPY gives back its opening gain", "met"), ("SLV gives back its opening gain", "undecided"),
+])
+def test_a_gain_kept_or_lost_is_decided_only_the_way_a_price_can(text, answer):
+    assert status(text) == answer
+
+
+@pytest.mark.parametrize("before, answer", [(0.4, "met"), (-0.4, "undecided"), (None, "undecided")])
+def test_turning_lower_is_measured_from_where_the_price_stood(before, answer):
+    values = {} if before is None else {"SPY-intraday": dict(topic="SPY", value=before)}
+    assert status("SPY turns lower", values=values) == answer
+    assert status("SPY and GLD turn lower alongside XLK", values=values) == "undecided"  # GLD's start is not known
+
+
+def test_the_check_never_speaks_against_what_the_page_says_the_test_did():
+    context = dict(prior_state=dict(watches=[watch("SPY closes higher")], snapshots=[]))
+    narrative = dict(watch_updates=[dict(carried_id="w", assessment="strengthened")])
+    for state, said in (("not_met", 1), ("partly_met", 1), ("met", 0), ("too_close", 0), ("evidence_missing", 0)):
+        run = packet()
+        run["continuity"] = dict(watch_outcomes=dict(previous=dict(items=[dict(
+            id="w", confirmation=dict(state=state))])))
+        assert len(findings(run, narrative, context, enabled=True)) == said

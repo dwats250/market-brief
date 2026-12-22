@@ -127,6 +127,28 @@ without an analysis therefore carries `data-earlier-analysis="published"` on its
 carried that mark. `none_accepted_today` reads it, so `first` is not claimed and the previous session's watches are not
 given out a second time. No reader sees it, and Amon Hen's pages do not have it.
 
+### How a watch ended
+
+`continuity.watch_outcomes` (flag `watch_outcomes` in `config/experiments.json`, off; absent when there is nothing to
+say) holds how each accepted watch's own two tests ended, settled by the edition that holds the prices, analysis or not
+(`market_brief.outcomes`; one grammar and one judge with `verdict_check`). `rule` is its version; `today` lists this
+session's settled watches, `pending` those not due, and `previous` {`session`, `items`} the previous session's closing
+watches up to the 10:02 edition; `groups` is the text of the page, printed as stored. An item keeps the watch as
+written and, for `confirmation` and `contradiction`, `words`, `state`, `why`, `parts` and `evidence` (value, row
+reference, clock, status). `basis` says which prices: `closing_prints` (the last fifteen minutes), `completed_bars`
+(the next morning), `either_side` (before and after the end of the opening hour) or `edition` (the first after the
+horizon). `settled` is the run that did it and, when a completed bar changed the answer of the close, `earlier` keeps
+the first one.
+
+States: `met`, `partly_met`, `not_met`, `too_close` (within SMALL of `config/magnitude.json`, or two prices held
+disagree), `payout` (a possible payout could change the answer), `evidence_missing` (no price, or the words ask about
+the time before the horizon, which is not checked) and `needs_judgement` (words no rule reads). They are about the words
+of the test, never about the idea or the analyst.
+
+The edition state keeps the record without `groups` (`observed.watch_outcomes`), so a later page never works it out
+again. A page without an analysis stores no state, and the next edition settles the same bars again. The record is in
+neither the interpretation record nor the analyst's context.
+
 ### A verdict the closing prices contradict
 
 `verdict_checks` (flag `verdict_check` in `config/experiments.json`, off; absent when there is nothing to say) lists, in

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import exchange_calendars as xcals
 
-from . import experiments, verdict_check
+from . import experiments, outcomes, verdict_check
 from .curve import SPREAD_CHANGE, SPREAD_LEVEL, stale_movement
 from .evidence import (
     ET,
@@ -1173,7 +1173,8 @@ def edition_state(packet, narrative, prior, comparisons, context_hash, narrative
                      evidence_cutoff=run["target_time"]),
         observed=dict(data_status=data_status(packet), anchors=prior.get("anchors", {}),
                       continuity=prior["status"], continuity_reason=prior.get("reason", ""),
-                      comparisons=comparisons, snapshots=snapshots, **_first_analysis_kept(packet)),
+                      comparisons=comparisons, snapshots=snapshots, **_first_analysis_kept(packet),
+                      **outcomes.kept(packet, new_watches)),
         assessment={"class": "INTERPRETATION", "origin": "analyst",
                     "character": dict(text=narrative["character"]["text"],
                                       label=narrative["banner"]["label"],
@@ -1394,7 +1395,7 @@ def carried_state(packet, prior, comparisons, interpretation, app_version=""):
                       # continuity and never shown to the analyst.
                       market_state=live_snapshot(market_snapshot(packet), prior.get("market_state"),
                                                  (interpretation or {}).get("market_state")),
-                      **_first_analysis_kept(packet)),
+                      **_first_analysis_kept(packet), **outcomes.kept(packet)),
         assessment={"class": "INTERPRETATION", "origin": "carried", "interpretation_run_id": interpreted_by,
                     "character": character, "relationships": relationships, "watches": watches,
                     "retired": [], "changes": []},

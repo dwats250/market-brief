@@ -11,7 +11,7 @@ import webbrowser
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from . import __version__, editorial, experiments, glance, payouts, run_archive
+from . import __version__, editorial, experiments, glance, outcomes, payouts, run_archive
 from . import audit as receipt_audit
 from .collect import ALPACA_UNIVERSE, SourceError, alpaca_probe, collect_live, cuttingboard_record
 from .context import analyst_context, edition_profile
@@ -654,6 +654,7 @@ def run(args):
         packet["continuity"]["first_analysis"] = first_analysis(bundle, packet, bundle_note, published_page)
     elif kind != "synthesis" and prior.get("first_analysis"):
         packet["continuity"]["first_analysis"] = prior["first_analysis"]  # the analysis this page will carry
+    outcomes.attach(packet, bundle)  # flag `watch_outcomes`, off: the packet is returned as it came
     # Optional Global Equity Proxies line (five US-listed country ETFs): display only, never in the packet, so
     # evidence, continuity and the analyst's context are unchanged; any failure is a quiet line, never a failed run.
     glance_record = (glance.resolve(target, packet["run"]["session"], checkpoint)

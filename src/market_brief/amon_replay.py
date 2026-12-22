@@ -85,7 +85,7 @@ def reader_clock(value):
 HOLDS = ROOT / "experiments" / "amon-hen" / "release-holds.json"
 
 
-def desk_views(editions, input_dir, participation_dir=None):
+def desk_views(editions, input_dir, participation_dir=None, breadth_dir=None):
     """What the desk hands each edition's native page beyond the edition itself (MI-CONVERGENCE-05), newest first
     like `editions`: one mapping per edition, or None when no desk flag is on. Each view is built only from that
     edition's own archive and from editions strictly before it; the view's builder enforces the cutoff itself, so
@@ -112,11 +112,20 @@ def desk_views(editions, input_dir, participation_dir=None):
                 # gated at the analysis's own instant so a later Lab file is never admitted through a later edition
                 view = participation.carried_reference(digest, packet, origin, reason=reason)
             views[index]["participation_view"] = view
+    if experiments.enabled("breadth_line") and breadth_dir is not None:
+        # The figures kept for each session when its edition was first published (`<session>.json`), and nothing else.
+        from . import breadth_line
+        for index, edition in enumerate(editions):
+            if breadth_line.applies(edition["packet"]):
+                kept = Path(breadth_dir) / f'{edition["packet"]["run"]["session"]["date"]}.json'
+                views[index]["breadth_line"] = breadth_line.view(
+                    json.loads(kept.read_text()) if kept.is_file() else None, edition["packet"],
+                    read="interpretation" in edition["kwargs"])
     return [view or None for view in views]
 
 
 def build(input_dir, output, manifest, letters=None, flags=None, private=None, release=False, special=None,
-          records=None, participation=None):
+          records=None, participation=None, breadth=None):
     """Write the served reading desk to `output` and the private record to `private` (AH-BRIEF-06).
 
     The served tree holds reader pages only. The byte-exact original pages and the internal manifest (run ids,
@@ -170,7 +179,7 @@ def build(input_dir, output, manifest, letters=None, flags=None, private=None, r
                 raise ValueError(reason or "carried interpretation identity mismatch")
             kwargs["interpretation"] = record
         bind_edition(edition["entry"], edition)  # a ledger row must bind exactly the edition built from it
-    desks = desk_views(editions, input_dir, participation)
+    desks = desk_views(editions, input_dir, participation, breadth)
     for index, edition in enumerate(editions):
         packet, meta, kwargs = (edition[k] for k in ("packet", "meta", "kwargs"))
         desk = desks[index]
@@ -265,6 +274,7 @@ if __name__ == "__main__":
     parser.add_argument("--desk-flags", type=Path, help="local review only: a desk flag file (amon_ledger)")
     parser.add_argument("--participation", type=Path,
                         help="folder of retained participation digests, <session>-OPEN30.json")
+    parser.add_argument("--breadth", type=Path, help="folder of kept breadth figures, <session>.json (`breadth_line`)")
     args = parser.parse_args()
     if args.desk_flags is not None:
         from . import amon_ledger
@@ -277,4 +287,4 @@ if __name__ == "__main__":
     else:
         records = json.loads(args.records.read_text())["records"]
     build(args.inputs, args.output, args.manifest, args.letters, args.flags, args.private, args.release, args.special,
-          records, args.participation)
+          records, args.participation, args.breadth)

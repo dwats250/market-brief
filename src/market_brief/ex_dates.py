@@ -103,6 +103,13 @@ def _listed(records, day, as_of, symbols):
     return out
 
 
+def listed(day, as_of, symbols, path=None):
+    """`{symbol: status}` for those of `symbols` that a record admitted by `as_of` lists for `day`. An absent symbol is
+    not known to be free of a payout: the table is not complete."""
+    found = _listed(load(path)[0], day, as_of, symbols)
+    return {symbol: status for status, names in found.items() for symbol in names}
+
+
 def _saved(prior):
     """Funds with a saved print of an earlier session. A carried watch is judged on those prints, which reach the
     analyst even when that session's daily rows do not. A malformed record names no fund and never raises."""

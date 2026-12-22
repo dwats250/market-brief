@@ -379,6 +379,13 @@ def test_a_bar_answers_what_the_close_had_no_price_for():
     assert item["confirmation"]["state"] == "met" and "earlier" not in item
 
 
+def test_a_price_missing_at_the_close_is_no_changed_answer_even_when_a_payout_was_the_first_reason():
+    held = after_the_close([written("GLD and QQQ hold above prior closes into the close")], dict(QQQ=-3.0))
+    assert held["close"]["observed"]["watch_outcomes"]["today"][0]["confirmation"]["why"] == "payout"
+    item, = settled(edition(WED, "PREMARKET", bars=dict(GLD=-1.8, QQQ=-3.0)), held)["previous"]["items"]
+    assert item["confirmation"]["state"] == "not_met" and "earlier" not in item
+
+
 def test_a_morning_without_bars_keeps_the_closes_answer_and_a_later_one_tries_again():
     held = after_the_close([written("SPY closes higher")], dict(SPY=1.0))
     morning = edition(WED, "PREMARKET")

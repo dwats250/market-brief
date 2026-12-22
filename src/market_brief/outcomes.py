@@ -367,6 +367,10 @@ def _previous(before, packet):
     return dict(session=day, items=[_on_bars(item, day, packet) for item in due]) if due else None
 
 
+def _lacks_a_price(found):
+    return any(part["why"] == "missing" for part in found["parts"])
+
+
 def _on_bars(item, day, packet):
     """One watch on the completed bars of `day`; as it was when they are not held or it was already settled on them."""
     if item.get("basis") == "completed_bars":
@@ -385,11 +389,11 @@ def _on_bars(item, day, packet):
     if not item.get("basis"):
         return new  # no edition settled it at the close
     before, after = ([found[key]["state"] for key in ("confirmation", "contradiction")] for found in (item, new))
-    if any(was in DECIDED and now not in DECIDED and new[key]["why"] == "missing"
+    if any(was in DECIDED and now not in DECIDED and _lacks_a_price(new[key])
            for key, was, now in zip(("confirmation", "contradiction"), before, after)):
         return item
     # A price that was not held at the close is no answer to change; a different answer is said beside the new one.
-    if before != after and not any(item[key]["why"] == "missing" for key in ("confirmation", "contradiction")):
+    if before != after and not any(_lacks_a_price(item[key]) for key in ("confirmation", "contradiction")):
         new["earlier"] = dict(level=item["level"], confirmation=before[0], contradiction=before[1],
                               basis=item["basis"], settled=item["settled"])
         if item["level"] != new["level"]:

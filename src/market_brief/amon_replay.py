@@ -119,8 +119,7 @@ def desk_views(editions, input_dir, participation_dir=None, breadth_dir=None):
             if breadth_line.applies(edition["packet"]):
                 kept = Path(breadth_dir) / f'{edition["packet"]["run"]["session"]["date"]}.json'
                 views[index]["breadth_line"] = breadth_line.view(
-                    json.loads(kept.read_text()) if kept.is_file() else None, edition["packet"],
-                    read="interpretation" in edition["kwargs"])
+                    breadth_line.reading(kept), edition["packet"], read="interpretation" in edition["kwargs"])
     return [view or None for view in views]
 
 

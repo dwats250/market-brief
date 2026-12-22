@@ -11,7 +11,9 @@ RECORD = {
     "utc": "2026-12-23T15:00:04+00:00", "et": "2026-12-23 10:00:04 EST", "checkpoint": "OPEN30", "errors": {},
     "tape": {"prev_close_date": "2026-12-22"},
     "breadth": {"SPX": {"adv%": 78.3, "median%": 0.644, ">+1%": 160, "<-1%": 20, "successfully_quoted_count": 498,
-                        "requested_constituent_count": 503, "asof": "2026-12-23 09:55:00-05:00"}}}
+                        "requested_constituent_count": 503, "asof": "2026-12-23 09:55:00-05:00",
+                        "prev_close_date": "2026-12-22", "missing_tickers": [f"M{i}" for i in range(498, 503)],
+                        "quote_times": {f"M{i}": "2026-12-23 09:55:00-05:00" for i in range(498)}}}}
 RUN = dict(checkpoint="OPEN_30M", target_time="2026-12-23T15:02:20+00:00",
            session=dict(date="2026-12-23", previous_session="2026-12-22", trading_day=True))
 
@@ -45,7 +47,8 @@ def test_the_switch_is_off_as_committed():
 
 def test_the_sentence_has_two_numbers_and_no_verdict(switch):
     shown = page()
-    assert shown["text"] == "78% of S&P 500 stocks were above their previous close, and the median stock was up 0.64%."
+    assert shown["text"] == ("At 10:00 AM ET, 78% of S&P 500 stocks were above their previous close, and the median "
+                             "stock was up 0.64%.")
     assert "498 of 503 stocks" in shown["basis"] and "10:00 AM ET" in shown["basis"]
     assert shown["basis"].endswith("The read was written without it.")
     assert "read" not in breadth_line.view(kept(), dict(run=RUN), read=False)["basis"]
@@ -62,6 +65,11 @@ def _spx(**change):
     return lambda r: r["breadth"]["SPX"].update({k.replace("_pct", "%"): v for k, v in change.items()})
 
 
+def _quoted(count, at="2026-12-23 09:55:00-05:00"):
+    """`count` members with a price at `at`, the other quoted ones with none."""
+    return _spx(quote_times={f"M{i}": at if i < count else None for i in range(498)})
+
+
 @pytest.mark.parametrize("change,reason", [
     (lambda r: r.update(checkpoint="CLOSE"), "not the 10:00 record"),
     (lambda r: r.update(errors={"breadth": "timeout"}), "names an error"),
@@ -76,12 +84,28 @@ def _spx(**change):
     (_spx(adv_pct=140.0), "plausible range"),
     (_spx(asof="2026-12-23 09:55:00"), "unreadable"),
     (lambda r: r.pop("breadth"), "unreadable"),
-    (lambda r: r.pop("tape"), "unreadable"),
+    (_spx(quote_times={f"M{i}": f"2026-12-23 {'09:30' if i else '09:55'}:00-05:00" for i in range(498)}),
+     "fewer than 90% of the members have a price"),
+    (_quoted(452), "fewer than 90% of the members have a price"),
+    (_quoted(498, "2026-12-23 10:05:00-05:00"), "fewer than 90% of the members have a price"),     # after the capture
+    (_quoted(498, "2026-12-23 09:55:00"), "fewer than 90% of the members have a price"),           # no zone: no time
+    (_quoted(498, None), "fewer than 90% of the members have a price"),
+    (lambda r: r["breadth"]["SPX"].pop("quote_times"), "unreadable"),
+    # The tape's date is another download's.
+    (lambda r: r["breadth"]["SPX"].pop("prev_close_date"), "does not say which close"),
+    (_spx(prev_close_date=None), "does not say which close"),
+    (_spx(prev_close_date="yesterday"), "unreadable"),
 ])
 def test_a_record_that_fails_a_gate_is_kept_as_absent_with_its_reason(switch, change, reason):
     found = kept(change)
     assert found["status"] == "absent" and reason in found["reason"] and "adv_pct" not in found
     assert page(found) is None
+
+
+def test_ninety_percent_of_the_members_with_a_recent_price_is_enough(switch):
+    assert kept(_quoted(453))["status"] == "measured"
+    # A name the Lab lists as missing is not a member with a price, whatever time is written beside it.
+    assert kept(lambda r: (_quoted(453)(r), r["breadth"]["SPX"].update(missing_tickers=["M0"])))["status"] == "absent"
 
 
 @pytest.mark.parametrize("raw", [None, b"", b"{", b"[]", b"null", b"\xff\xfe", b"[" * 100_000])
@@ -113,7 +137,9 @@ def test_a_last_session_stops_later_pages_and_leaves_earlier_ones(switch):
 
 
 @pytest.mark.parametrize("bad", [[], "x", {}, dict(schema="other"), {**kept(), "adv_pct": "78"},
-                                 {**kept(), "captured_at": 5}])
+                                 {**kept(), "captured_at": 5}, {**kept(), "adv_pct": float("inf")},
+                                 {**kept(), "adv_pct": 10 ** 400}, {**kept(), "median_pct": float("nan")},
+                                 {**kept(), "adv_pct": 178.3}])
 def test_a_bad_kept_file_gives_no_sentence(switch, bad):
     assert page(bad) is None
 
@@ -124,10 +150,22 @@ def test_the_desk_reads_only_the_kept_file_of_the_session(switch, tmp_path):
     assert amon_replay.desk_views([edition], tmp_path, breadth_dir=tmp_path) == [dict(breadth_line=None)]
     (tmp_path / "2026-12-23.json").write_text(json.dumps(kept()))
     views = amon_replay.desk_views([edition], tmp_path, breadth_dir=tmp_path)
-    assert views[0]["breadth_line"]["text"].startswith("78% of")
+    assert views[0]["breadth_line"]["text"].startswith("At 10:00 AM ET, 78% of")
     assert views[0]["breadth_line"]["basis"].endswith("written without it.")
     switch(on=False)
     assert amon_replay.desk_views([edition], tmp_path, breadth_dir=tmp_path) == [None]
+
+
+@pytest.mark.parametrize("raw", [b"", b'{"schema": "mb-brea', b"\xff\xfe\x00", b"[]", b"[" * 100_000, None])
+def test_a_damaged_kept_file_leaves_the_sentence_out_and_never_stops_the_replay(switch, tmp_path, raw):
+    edition = dict(packet=dict(run=RUN), kwargs=dict(interpretation=dict()))
+    path = tmp_path / "2026-12-23.json"
+    path.mkdir() if raw is None else path.write_bytes(raw)
+    assert amon_replay.desk_views([edition], tmp_path, breadth_dir=tmp_path) == [dict(breadth_line=None)]
+    path.rmdir() if raw is None else path.unlink()
+    path.write_text(json.dumps(kept()))
+    path.chmod(0)
+    assert amon_replay.desk_views([edition], tmp_path, breadth_dir=tmp_path) == [dict(breadth_line=None)]
 
 
 def test_the_block_is_escaped_and_absent_without_a_view():

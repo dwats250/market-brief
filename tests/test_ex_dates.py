@@ -76,6 +76,12 @@ def test_only_the_analyst_switch_is_on_as_committed_and_the_committed_table_is_v
     assert ex_dates.reader_from() is None
     records, sources = ex_dates.load()
     assert sources["ssga-schedule-2026"]["sha256"].startswith("7453b14ef380")
+    shares = {(r["symbols"][0], r["ex_date"]) for r in records
+              if set(r["symbols"]) <= {"AAPL", "GOOG", "META", "MSFT", "NVDA"}}
+    assert shares == {("MSFT", "2026-08-20"), ("GOOG", "2026-09-04"), ("NVDA", "2026-09-10"), ("META", "2026-09-21"),
+                      ("AAPL", "2026-11-12"), ("MSFT", "2026-11-19"), ("NVDA", "2026-12-02"), ("GOOG", "2026-12-07"),
+                      ("META", "2026-12-14")}
+    records = [r for r in records if (r["symbols"][0], r["ex_date"]) not in shares]  # the funds, below
     scheduled = {r["ex_date"]: r["symbols"] for r in records if r["status"] == "scheduled"}
     assert scheduled == {"2026-12-18": ["SPY"], "2026-12-21": ["GDX"],  # the last Dec 21 record; both are checked next
                          "2026-09-18": ["SPY"], "2026-09-21": SECTORS}

@@ -1,6 +1,6 @@
 {
   "schema": "mb-ex-dates/1",
-  "note": "Dates on which a fund is listed to begin trading without a payout to its holders (DB-01, `market_brief.ex_dates`), for disclosure only: no amount, no adjustment, and nothing here reaches `distribution_gate` or its admission file. No status shows that the payout took place. status: scheduled (the issuer's own schedule lists the date), possible (the issuer's schedule lists it as a date that may be used) or unconfirmed (vendors only). Not complete: SPY and the eleven sector funds from State Street's 2026 schedule, GDX from VanEck's, plus QQQ for Sep 21 and Dec 21 from vendors: its issuer's page could not be retrieved, so QQQ is never known to be free of a payout. Not listed: the five country funds, which neither consumer shows, and individual shares. The September dates were added afterwards, on 2026-12-22, for averages that reach back to them; no edition published before then used them. Add a record before the session it names, with admitted_at the time it was added, never earlier; never edit or remove one, because every published edition is rendered again from this table. A malformed record switches the whole table off. Nothing after 2026-12-31 is listed. `covered` is the period, both days included, for which the funds listed from an issuer's schedule are kept here; `verdict_check` says nothing outside it, so widen it only after entering every payout of the added days from the schedules.",
+  "note": "Dates on which a fund is listed to begin trading without a payout to its holders (DB-01, `market_brief.ex_dates`), for disclosure only: no amount, no adjustment, and nothing here reaches `distribution_gate` or its admission file. No status shows that the payout took place. status: scheduled (the issuer's own schedule lists the date), possible (the issuer's schedule lists it as a date that may be used) or unconfirmed (vendors only). Not complete: SPY and the eleven sector funds from State Street's 2026 schedule, GDX from VanEck's, plus QQQ for Sep 21 and Dec 21 from vendors: its issuer's page could not be retrieved, so QQQ is never known to be free of a payout. Of the individual shares: AAPL, GOOG, META, MSFT and NVDA, from each company's own dividend announcements, which usually give the record date and not the ex-date. Not listed: AMZN, which has announced none, any other share, and the five country funds, which neither consumer shows. The dates before 2026-12-18 were added afterwards, on 2026-12-22, for averages that reach back to them; no edition published before then used them. Add a record before the session it names, with admitted_at the time it was added, never earlier; never edit or remove one, because every published edition is rendered again from this table. A malformed record switches the whole table off. Nothing after 2026-12-31 is listed, although Microsoft has announced 2027-02-18. `covered` is the period, both days included, for which the funds and shares listed from an issuer's own document are kept here; `verdict_check` says nothing outside it, so widen it only after entering every payout of the added days from the issuers.",
   "covered": {"from": "2026-08-20", "through": "2026-12-31"},
   "sources": {
     "ssga-schedule-2026": {
@@ -27,6 +27,78 @@
       "kind": "vendor",
       "document": "Distribution histories of QQQ on dividendvision.com and businessquant.com, which agree on the date",
       "retrieved_at": "2026-12-22T20:00:46Z"
+    },
+    "microsoft-20260610": {
+      "kind": "issuer_schedule",
+      "issuer": "Microsoft",
+      "document": "Dividend announcement of 2026-06-10, states the ex-date",
+      "url": "https://news.microsoft.com/source/2026/06/10/microsoft-announces-quarterly-dividend-29/",
+      "retrieved_at": "2026-12-22T20:00:15Z",
+      "sha256": "fcea20f9a90b1b2154fe3c38062258abf1c16547bcc377cc28efdbd9626c5d88"
+    },
+    "microsoft-20260915": {
+      "kind": "issuer_schedule",
+      "issuer": "Microsoft",
+      "document": "Dividend announcement of 2026-09-15, states the ex-date",
+      "url": "https://news.microsoft.com/source/2026/09/15/microsoft-announces-quarterly-dividend-increase-7/",
+      "retrieved_at": "2026-12-22T19:56:26Z",
+      "sha256": "b12d8c372abc2187af28e144435abf9754b45ba37c0e45707891c29f60d3f1c0"
+    },
+    "apple-dividend-history": {
+      "kind": "issuer_schedule",
+      "issuer": "Apple",
+      "document": "Dividend history page, states the record date; the ex-date is that day, or the business day before when it is no business day, by FINRA rule 11140",
+      "url": "https://investor.apple.com/dividend-history/default.aspx",
+      "retrieved_at": "2026-12-22T19:56:30Z",
+      "sha256": "18cc6efee6b0e44dca89e2fd6248d89b9361dc5faa42a078453e3a74c61fb37b"
+    },
+    "nvidia-q2-fy2027": {
+      "kind": "issuer_schedule",
+      "issuer": "NVIDIA",
+      "document": "Results for the second quarter of fiscal 2027, states the record date; the ex-date is that day, or the business day before when it is no business day, by FINRA rule 11140",
+      "url": "https://investor.nvidia.com/news/press-release-details/2026/NVIDIA-Announces-Financial-Results-for-Second-Quarter-Fiscal-2027/default.aspx",
+      "retrieved_at": "2026-12-22T19:57:12Z",
+      "sha256": "e3eb0ec833d94388b07fcef5503e41fdae0a948d6ec286ebea5d38f6b55e1dc9"
+    },
+    "nvidia-q3-fy2027": {
+      "kind": "issuer_schedule",
+      "issuer": "NVIDIA",
+      "document": "Results for the third quarter of fiscal 2027, states the record date; the ex-date is that day, or the business day before when it is no business day, by FINRA rule 11140",
+      "url": "https://investor.nvidia.com/news/press-release-details/2026/NVIDIA-Announces-Financial-Results-for-Third-Quarter-Fiscal-2027/default.aspx",
+      "retrieved_at": "2026-12-22T19:56:23Z",
+      "sha256": "7db7925294e0e38e8888a41e0f6344012037815f3dc5c93433ad387c74148a6d"
+    },
+    "meta-20260910": {
+      "kind": "issuer_schedule",
+      "issuer": "Meta Platforms",
+      "document": "Dividend announcement of 2026-09-10, states the record date; the ex-date is that day, or the business day before when it is no business day, by FINRA rule 11140",
+      "url": "https://investor.atmeta.com/investor-news/press-release-details/2026/Meta-Announces-Quarterly-Cash-Dividend-bf2dec2b8/default.aspx",
+      "retrieved_at": "2026-12-22T19:57:29Z",
+      "sha256": "28d58316284b0ed3ef5010c6b7fff20ff7f21824f3b28a5698f1a590cff66244"
+    },
+    "meta-20261203": {
+      "kind": "issuer_schedule",
+      "issuer": "Meta Platforms",
+      "document": "Dividend announcement of 2026-12-03, states the record date; the ex-date is that day, or the business day before when it is no business day, by FINRA rule 11140",
+      "url": "https://investor.atmeta.com/investor-news/press-release-details/2026/Meta-Announces-Quarterly-Cash-Dividend-f5cb64357/default.aspx",
+      "retrieved_at": "2026-12-22T19:57:07Z",
+      "sha256": "59db5ac506ed93a633e98c9c2d9dedc8dcac817e8b04fab749e9a57516306a1e"
+    },
+    "alphabet-10q-q2-2026": {
+      "kind": "issuer_schedule",
+      "issuer": "Alphabet",
+      "document": "Form 10-Q for the second quarter of 2026, states the record date; the ex-date is that day, or the business day before when it is no business day, by FINRA rule 11140 (record date Sep 7, a holiday)",
+      "url": "https://s206.q4cdn.com/479360582/files/doc_financials/2026/q2/GOOG-10-Q-Q2-2026.pdf",
+      "retrieved_at": "2026-12-22T19:57:59Z",
+      "sha256": "7e6e292bd04d1a09f658e5af6a56aca8bc9c2b547b993ae8d26b9fac2314fd58"
+    },
+    "alphabet-q3-2026": {
+      "kind": "issuer_schedule",
+      "issuer": "Alphabet",
+      "document": "Results for the third quarter of 2026, exhibit 99.1 on sec.gov, states the record date; the ex-date is that day, or the business day before when it is no business day, by FINRA rule 11140",
+      "url": "https://www.sec.gov/Archives/edgar/data/0001652044/000165204426000080/googexhibit991q32026.htm",
+      "retrieved_at": "2026-12-22T19:57:14Z",
+      "sha256": "cc2d37b52ea2a6fe9a6882662ed3f45e72b3f2f31ddcdb8b00078560eb4f253d"
     }
   },
   "records": [
@@ -92,6 +164,69 @@
       "status": "possible",
       "source": "vaneck-schedule-2026",
       "admitted_at": "2026-12-22T20:03:00+00:00"
+    },
+    {
+      "symbols": ["MSFT"],
+      "ex_date": "2026-08-20",
+      "status": "scheduled",
+      "source": "microsoft-20260610",
+      "admitted_at": "2026-12-22T20:10:00+00:00"
+    },
+    {
+      "symbols": ["GOOG"],
+      "ex_date": "2026-09-04",
+      "status": "scheduled",
+      "source": "alphabet-10q-q2-2026",
+      "admitted_at": "2026-12-22T20:10:00+00:00"
+    },
+    {
+      "symbols": ["NVDA"],
+      "ex_date": "2026-09-10",
+      "status": "scheduled",
+      "source": "nvidia-q2-fy2027",
+      "admitted_at": "2026-12-22T20:10:00+00:00"
+    },
+    {
+      "symbols": ["META"],
+      "ex_date": "2026-09-21",
+      "status": "scheduled",
+      "source": "meta-20260910",
+      "admitted_at": "2026-12-22T20:10:00+00:00"
+    },
+    {
+      "symbols": ["AAPL"],
+      "ex_date": "2026-11-12",
+      "status": "scheduled",
+      "source": "apple-dividend-history",
+      "admitted_at": "2026-12-22T20:10:00+00:00"
+    },
+    {
+      "symbols": ["MSFT"],
+      "ex_date": "2026-11-19",
+      "status": "scheduled",
+      "source": "microsoft-20260915",
+      "admitted_at": "2026-12-22T20:10:00+00:00"
+    },
+    {
+      "symbols": ["NVDA"],
+      "ex_date": "2026-12-02",
+      "status": "scheduled",
+      "source": "nvidia-q3-fy2027",
+      "admitted_at": "2026-12-22T20:10:00+00:00"
+    },
+    {
+      "symbols": ["GOOG"],
+      "ex_date": "2026-12-07",
+      "status": "scheduled",
+      "source": "alphabet-q3-2026",
+      "admitted_at": "2026-12-22T20:10:00+00:00"
+    },
+    {
+      "symbols": ["META"],
+      "ex_date": "2026-12-14",
+      "status": "scheduled",
+      "source": "meta-20261203",
+      "admitted_at": "2026-12-22T20:10:00+00:00"
     }
   ]
 }

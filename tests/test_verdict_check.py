@@ -211,10 +211,11 @@ def test_counting_a_payout_never_undoes_what_the_check_calls_decided():
 
 
 def test_an_instrument_the_table_does_not_keep_may_have_made_a_payout():
-    """Individual shares are not in the table; nor, for a run before their admission, are its own funds."""
-    assert status("NVDA closes higher", packet(RETURNS | dict(NVDA=1.0))) == "met"
-    assert status("NVDA closes higher", packet(RETURNS | dict(NVDA=-1.0))) == "payout"
-    assert status("NVDA closes stronger than META", packet(RETURNS | dict(NVDA=1.0, META=-1.0))) == "payout"
+    """Some shares are not in the table; nor, for a run before their admission, are its own funds."""
+    assert status("AMZN closes higher", packet(RETURNS | dict(AMZN=1.0))) == "met"
+    assert status("AMZN closes higher", packet(RETURNS | dict(AMZN=-1.0))) == "payout"
+    assert status("AMZN closes stronger than TSLA", packet(RETURNS | dict(AMZN=1.0, TSLA=-1.0))) == "payout"
+    assert status("NVDA closes higher", packet(RETURNS | dict(NVDA=-1.0))) == "not_met"  # in the table, none that day
     assert status("SPY closes higher") == "not_met"
     # QQQ's one date comes from vendors, not from its issuer's schedule: the true one may be any other day.
     assert status("QQQ closes lower", packet(RETURNS | dict(QQQ=-1.0))) == "payout"
@@ -285,7 +286,9 @@ def test_an_average_reaching_outside_the_period_may_hold_a_payout(monkeypatch, t
     ("XLI", "2026-12-21", "payout"),
     ("GDX", "2026-12-28", "payout"),  # Dec 21
     ("QQQ", "2026-12-02", "payout"),  # vendors only: it may have paid on another day
-    ("NVDA", "2026-12-02", "payout"),  # not in the table
+    ("NVDA", "2026-12-01", "met"),  # Sep 10 is before its fifty sessions, and Dec 2 after them
+    ("NVDA", "2026-12-02", "payout"),
+    ("AMZN", "2026-12-02", "payout"),  # not in the table
 ])
 def test_the_committed_table_reaches_the_averages_of_november(monkeypatch, tmp_path, symbol, day, answer):
     """A close below the average proves nothing while a listed payout is among its fifty sessions, and stands when the

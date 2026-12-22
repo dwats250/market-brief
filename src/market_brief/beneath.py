@@ -617,7 +617,8 @@ def resolve(packet, checkpoint):
                              came_out=release(packet), table=table), previous_session=before)
         record_ = dict(head, status="measured", measures=found)
         if checkpoint == "OPEN_30M" and experiments.enabled("beneath_records"):
-            record_["judged"] = judge(found, table=table)
+            # The counts a record quotes are kept with the run, so a page rebuilt later says what it said that day.
+            record_.update(judged=judge(found, table=table), replay=table.get("history") or {})
         return record_
     except Exception as exc:  # noqa: BLE001 - optional data: any failure is a quiet state
         return dict(schema=SCHEMA, rule=RULE, status="unavailable", reason=type(exc).__name__)
@@ -674,11 +675,11 @@ def desk(stored, opening=None, kept=None):
         if start is None or stored is None or stored["session"] < start:
             return None
         if stored["checkpoint"] == "OPEN_30M":
-            records = judge(stored["measures"], kept)["records"]
+            records = judge(stored["measures"], kept, dict(history=stored.get("replay") or {}))["records"]
             return dict(records=records, followed=[]) if records else None
         if opening is None or opening["session"] != stored["session"] or opening["checkpoint"] != "OPEN_30M":
             return None
-        records = judge(opening["measures"], kept)["records"]
+        records = judge(opening["measures"], kept, dict(history=opening.get("replay") or {}))["records"]
         later = [dict(record=r, now=now) for r in records if (now := follow(r, stored["measures"]))]
         return dict(records=[], followed=later) if later else None
     except Exception:  # noqa: BLE001 - a page never fails for an optional block

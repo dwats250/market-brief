@@ -480,7 +480,8 @@ def test_the_desk_reads_only_the_run_s_own_file_from_the_start_date(on, monkeypa
     assert beneath.read(archived(tmp_path / "b.zip", opening, "0" * 64)) is None
     assert beneath.read(tmp_path / "absent.zip") is None
     assert beneath.desk(first) is None  # no start date
-    monkeypatch.setattr(experiments, "section", lambda name: dict(from_session=DAY) if name == "beneath" else {})
+    monkeypatch.setattr(experiments, "section",
+                        lambda name, path=None: dict(from_session=DAY) if name == "beneath" else {})
     assert [r["key"] for r in beneath.desk(first)["records"]] == ["beneath"]
     assert beneath.desk(first)["records"][0]["source"]["rights"] == "private"
     assert beneath.desk(later) is None
@@ -505,6 +506,28 @@ def test_at_the_close_an_after_hours_trade_is_not_the_close(on, monkeypatch):
     late["run"]["target_time"] = "2026-11-17T21:01:05+00:00"
     stored = beneath.resolve(late, "CLOSE_1M")
     assert stored["status"] == "measured" and stored["measures"]["rows"]["RSP"]["silent"] == "no current print"
+
+
+def test_the_desk_hands_each_page_its_own_records(on, monkeypatch, tmp_path):
+    from market_brief.amon_replay import desk_views
+    monkeypatch.setattr(experiments, "section",
+                        lambda name, path=None: dict(from_session=DAY) if name == "beneath" else {})
+    head = dict(schema=beneath.SCHEMA, rule=beneath.RULE, status="measured", session=DAY, target_time=AT,
+                replay=beneath.load()["history"])
+    archived(tmp_path / "open.zip", dict(head, checkpoint="OPEN_30M", measures=found(dict(SPY=-0.6, RSP=0.6))))
+    archived(tmp_path / "late.zip", dict(head, checkpoint="CLOSE_1M", measures=found(dict(SPY=-0.9, RSP=-0.7))))
+    archived(tmp_path / "other.zip", {})
+    editions = [dict(entry=dict(file=f), kwargs={}, packet={}) for f in ("late.zip", "open.zip", "other.zip")]
+    (tmp_path / f"{DAY}.json").write_text(json.dumps(kept(0.3)))
+    late, first, other = desk_views(editions, tmp_path, None, tmp_path)
+    assert first["beneath"]["records"][0]["count"]["median_pct"] == 0.3 and first["beneath"]["followed"] == []
+    assert "of 49 mornings" in first["beneath"]["records"][0]["history_line"]
+    assert late["beneath"]["followed"][0]["now"]["state"] == "reversed" and other is None
+    (tmp_path / f"{DAY}.json").write_text(json.dumps(kept(-0.3)))
+    assert desk_views(editions, tmp_path, None, tmp_path) == [None] * 3  # the count contradicts it
+    with monkeypatch.context() as inner:
+        switch(inner)
+        assert desk_views(editions, tmp_path) == [None] * 3
 
 
 # --- 7. The files and the tool ---------------------------------------------------------------------------------------

@@ -43,3 +43,21 @@ Fixed Dec 22 2026, 14:27:02 MST, before any figure of the second half was run th
 ## Addendum, Dec 22, 14:27:23 MST, still before the replay
 Another lane's page specification appeared and asks each record for a bar, `ordinary` or `higher`. This does not change what fires. P1 and P2 are ordinary, higher at 2 typical gaps or more; M, B1 and O are higher (each is extreme on its own history); B2 is ordinary. A joined record takes its highest part.
 Its own limits (gap 0.75 on the median stock, size 2, link 0.5) are not used here; both sets are compared in the report.
+
+## Result, added after the replay (Dec 22, 14:36 MST; nothing above was changed)
+The limits were run through the shipped code. One difference from the list above: P2 also fired on Oct 16, because the code leaves payout days out of a fund's history and the first exploration did not.
+
+| rule | first half (24) | second half (25, run once) | at the close: held / faded / reversed |
+|---|---|---|---|
+| P1 | Oct 15, 19, 22, 29, Nov 6 | Nov 19, 24, Dec 4 | 6 / 2 / 0 |
+| P2 | Oct 16, 20 | none | 1 / 0 / 1 |
+| M | Nov 5 | Dec 7 | 2 / 0 / 0 |
+| B1 | Oct 15 | none | 1 / 0 / 0 |
+| B2 | Oct 20 | none | 1 / 0 / 0 |
+| O | Nov 2 | Dec 11 | 2 / 0 / 0 |
+
+- **P2 is left out** by the rule fixed above: it misled as often as it held. It fires nowhere; the code names it in `LEFT_OUT`.
+- **What is left:** 8 of 24 sessions, then 5 of 25: 13 of 49 (27%), one record each. The first 24 are the sessions the limits were chosen on; the fair figure is 5 of 25.
+- **The two that faded** (Oct 15, Nov 19): the index itself turned round. Each sentence was true at 10:00 and the average company kept its direction; a page that did not follow up would have left a wrong impression of the day. A later edition must draw `followed`.
+- **What P1 misses:** the median stock went the other way from the index (0.25% and 0.10%) on 16 of the 49 mornings; P1 named 8 of them.
+- **Too few to trust:** M, B1, B2 and O fired once or twice. Their counts say how rare they are, not how reliable.

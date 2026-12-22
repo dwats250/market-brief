@@ -39,3 +39,7 @@ Fixed Dec 22 2026, 14:27:02 MST, before any figure of the second half was run th
 
 ## First half, for the record
 8 of 24 sessions: P1 Oct 15, 19, 22, 29, Nov 6; P2 Oct 20; M Nov 5; B1 Oct 15; B2 Oct 20; O Nov 2.
+
+## Addendum, Dec 22, 14:27:23 MST, still before the replay
+Another lane's page specification appeared and asks each record for a bar, `ordinary` or `higher`. This does not change what fires. P1 and P2 are ordinary, higher at 2 typical gaps or more; M, B1 and O are higher (each is extreme on its own history); B2 is ordinary. A joined record takes its highest part.
+Its own limits (gap 0.75 on the median stock, size 2, link 0.5) are not used here; both sets are compared in the report.

@@ -111,12 +111,13 @@ run needs `--max-calls` (40 tabular calls or 38 depth calls fit at worst case). 
 1.9 bytes per token, below the 1.961 minimum measured over the 53 retained calls with usage (34 of the 53 ran below
 the 2.0 used for the expected figures), and the full 7,000-token output allowance.
 
-## 5. The input limit (`raised_input_limit`, off)
+## 5. The input limit (`raised_input_limit`, on)
 
 `input_limit_bytes` dates from 2026-09-08 (`db4a697`). It bounds spend; it is not a model or provider limit. The
 pinned model reads a million tokens at one price, and the largest retained request (61,795 B) was 35,948 tokens. A
 request over the limit is refused whole, never cut. It is refused before anything is sent, so no attempt is on record
-and `data_only_fallback` cannot publish: over budget, a premarket run has no page at all.
+and `data_only_fallback` cannot publish: over budget, a premarket run has no page at all. With the flag on that point is
+80,000 B, and it is still there.
 
 Over the 68 retained requests (2026-11-03 to 2026-12-21) tokens are close to 6,778 + 0.475 per byte, so a request at the
 raised 80,000 B costs about $0.03 more than one at 64,000 B at $4 per million. With the flag on, only a request that

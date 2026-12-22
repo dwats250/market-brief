@@ -52,7 +52,10 @@ ANALYSIS_FLAGS = ("context_projection", "usage_record", "session_basis_labels", 
                   # MI-INTEGRITY-01 (DB-01): the same correction for the prints the analyst reads, switched apart.
                   "distribution_adjusted_prints",
                   # MI-CHRISTMAS-01 (DB-01): tells the analyst which returns may include a payout; no number moves.
-                  "distribution_context")
+                  "distribution_context",
+                  # MI-CHRISTMAS-02: an edition over its input budget is sent, up to `input_limit_raised_bytes`, instead
+                  # of refused. A request within the budget is unchanged.
+                  "raised_input_limit")
 
 
 def analysis_enabled(name, path=None):

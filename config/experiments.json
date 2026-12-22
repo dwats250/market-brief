@@ -23,7 +23,8 @@
     "session_basis_labels": false,
     "depth_fields": false,
     "distribution_adjusted_prints": false,
-    "distribution_context": true
+    "distribution_context": true,
+    "raised_input_limit": false
   },
   "session_timeline": {},
   "distribution_note": {

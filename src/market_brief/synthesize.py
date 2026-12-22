@@ -884,7 +884,8 @@ def construct_prompt(packet, full=False, context=None, include_schema=True, proj
         projected, applied = project_context(context, projection or wire_projection())
         if report is not None:
             report["context_projection"] = applied
-        limit = min(120_000, profile["input_limit_bytes"])
+        raised = profile.get("input_limit_raised_bytes") if experiments.analysis_enabled("raised_input_limit") else None
+        limit = min(120_000, max(profile["input_limit_bytes"], raised or 0))
     if include_schema:
         schema = NARRATIVE_SCHEMA if full else narrative_schema(context.get("edition") or profile, depth=depth)
         projected["output_schema"] = factored_transport_schema(schema)

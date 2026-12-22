@@ -53,6 +53,7 @@ INDEX_MOVED, QUIET_MOVE, GAP_SIZE, GAP_HIGH = 0.25, 0.50, 1.0, 2.0
 MARKET_SIZE, COMPANY_SIZE, COMPANY_PULL = 2.0, 3.0, 0.10
 CURVE_MOVED, CURVE_UNDONE, CURVE_SIZE = 3, 0.40, 1.0
 COUNT_AGREES, LINKED = 0.10, 0.5
+LEFT_OUT = {"P2": "left out after the replay: it misled as often as it held"}
 SAME_CLOCK = timedelta(minutes=5)  # SPY and RSP are compared only when their prints are this close
 FLAT = 0.05
 
@@ -316,7 +317,9 @@ def fired(found):
         if rule and abs(taking["gap_size"]) >= GAP_SIZE:
             count = taking.get("count")
             against = count and (count["median_pct"] * (sign(spy) if rule == "P1" else -sign(rsp)) >= COUNT_AGREES)
-            if against:
+            if rule in LEFT_OUT:
+                held[rule] = LEFT_OUT[rule]
+            elif against:
                 held[rule] = "the count of about 500 stocks says otherwise"
             else:
                 out.append(dict(rule=rule, key="beneath", high=abs(taking["gap_size"]) >= GAP_HIGH))
@@ -396,8 +399,9 @@ def words(found, part):
     if part["key"] == "company":
         row = rows[part["symbol"]]
         points = next(c["points"] for c in found["contribution"]["companies"] if c["symbol"] == part["symbol"])
+        effect = "added roughly {} points to" if points > 0 else "took roughly {} points off"
         return (f"{row['name']}, not in this page’s tables, {verb(row['change_pct'])} {percent(row['change_pct'])}, "
-                f"{times(row['size'])}: roughly {abs(points):.2f} points of the index.",
+                f"{times(row['size'])}, and {effect.format(f'{abs(points):.2f}')} the index.",
                 "The move is measured. The points are our estimate. No cause is measured here.")
     if part["key"] == "bonds":
         row, dated = rows["TLT"], (found.get("markets") or {}).get("curve") or {}
@@ -427,15 +431,19 @@ def estimate(found):
     pulls = found.get("contribution") or {}
     if pulls.get("silent") or not pulls.get("companies"):
         return None
-    rows = [dict(symbol=c["symbol"], label=c["name"], value=c["points"], unit="points", at=c["at"], horizon="today",
-                 basis="estimated") for c in pulls["companies"][:5]]
     note = (f"Estimated from the holdings SPY’s trust filed for {date.fromisoformat(pulls['weights_as_of']):%b %-d}. "
             f"{len(pulls['companies'])} companies, about {pulls['coverage_pct']:.0f}% of the index.")
-    leaders = pulls["leading"]
-    text = None
+    leaders, drawn, text = pulls["leading"], pulls["companies"][:5], None
     if len(leaders["symbols"]) >= 3 and abs(leaders["points"]) >= 0.1:
-        text = (f"{('Three', 'Four', 'Five')[len(leaders['symbols']) - 3]} large companies account for roughly "
-                f"{abs(leaders['points']):.1f} points of the {'rise' if pulls['spy'] > 0 else 'fall'}.")
+        drawn = [c for c in pulls["companies"] if c["symbol"] in leaders["symbols"]]  # the figure shows what is said
+        many = ("Three", "Four", "Five")[len(leaders["symbols"]) - 3]
+        way, amount = "rise" if pulls["spy"] > 0 else "fall", f"{abs(leaders['points']):.1f}"
+        # Their pull can exceed the index's own move, when the other companies went the other way.
+        text = (f"{many} large companies account for more than the whole {way}: roughly {amount} points."
+                if abs(leaders["points"]) > abs(pulls["spy"]) else
+                f"{many} large companies account for roughly {amount} points of the {way}.")
+    rows = [dict(symbol=c["symbol"], label=c["name"], value=c["points"], unit="points", at=c["at"], horizon="today",
+                 basis="estimated") for c in drawn]
     return dict(label="Our estimate", sentence=text, note=note, rows=rows, weights_as_of=pulls["weights_as_of"],
                 coverage_pct=pulls["coverage_pct"], everything_else=pulls["everything_else"])
 

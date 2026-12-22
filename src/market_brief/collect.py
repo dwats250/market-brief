@@ -58,8 +58,17 @@ ALPACA_SNAPSHOTS = f"{ALPACA_DATA}/v2/stocks/snapshots"
 # The New York Fed's documented Markets Data API: only these two exact requests (the last 30 published rates).
 NYFED = "https://markets.newyorkfed.org/api/rates"
 FUNDING = {"sofr": f"{NYFED}/secured/sofr/last/30.json", "effr": f"{NYFED}/unsecured/effr/last/30.json"}
+# Read by `official_background` alone, never by `collect_live` (MI-CHRISTMAS-03). The Board's own page on interest on
+# reserve balances reads this file; the Office of Financial Research (OFR) documents the second address and offers the
+# third as the download of its stress index.
+IORB = "https://www.federalreserve.gov/monetarypolicy/prates/PRATES.json"
+OFR_REPO = "https://data.financialresearch.gov/v1/series/multifull"
+OFR_REPO_SERIES = ("REPO-DVP_AR_OO-P", "REPO-DVP_TV_OO-P", "REPO-TRIV1_AR_OO-P", "REPO-TRIV1_TV_OO-P")
+OFR_REPO_URL = re.compile(re.escape(f"{OFR_REPO}?mnemonics={','.join(OFR_REPO_SERIES)}&start_date=")
+                          + r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+OFR_FSI = "https://www.financialresearch.gov/financial-stress-index/data/fsi.csv"
 HOSTS = {urlsplit(u).hostname for u in (TREASURY, BLS, BEA, FED, CB, ALPACA_DATA, STATCAN_SCHEDULE, NVIDIA_IR,
-                                        NYFED)}
+                                        NYFED, OFR_REPO, OFR_FSI)}
 ALPACA_UNIVERSE = (
     "SPY", "QQQ", "XLK", "XLF", "XLE", "XLI", "XLY", "XLP", "XLV", "XLU",
     "XLB", "XLRE", "XLC", "GLD", "SLV", "GDX", "AAPL", "MSFT", "NVDA", "META", "AMZN", "GOOG",
@@ -78,7 +87,7 @@ class SourceError(ValueError):
 def allowed(url):
     """An allowlisted host over HTTPS; on BLS, only the calendar file, the monthly List View pages and the two
     current-edition release pages; on BEA, only its schedule file; on NVIDIA's newsroom, only the press-release feed
-    itself."""
+    itself; on OFR, only the one repo request and the stress index file."""
     parts = urlsplit(url)
     if parts.scheme != "https" or parts.hostname not in HOSTS:
         return False
@@ -88,6 +97,10 @@ def allowed(url):
         return url == BEA
     if parts.hostname == urlsplit(NYFED).hostname:
         return url in FUNDING.values()
+    if parts.hostname == urlsplit(OFR_REPO).hostname:
+        return bool(OFR_REPO_URL.fullmatch(url))
+    if parts.hostname == urlsplit(OFR_FSI).hostname:
+        return url == OFR_FSI
     if parts.hostname == urlsplit(BLS).hostname:
         return url == BLS or url in RELEASE_PAGES or bool(BLS_LIST.fullmatch(url))
     return (parts.hostname != urlsplit(STATCAN_SCHEDULE).hostname or url == STATCAN_SCHEDULE

@@ -19,7 +19,11 @@
     "breadth_line": false,
     "verdict_check": false,
     "first_analysis_wording": false,
-    "watch_outcomes": false
+    "watch_outcomes": false,
+    "target_range_line": false,
+    "nyfed_notice": false,
+    "absent_credit_liquidity": false,
+    "official_background": false
   },
   "analysis": {
     "context_projection": false,
@@ -39,6 +43,18 @@
     "from_session": null
   },
   "breadth_line": {
+    "from_session": null
+  },
+  "target_range_line": {
+    "from_session": null
+  },
+  "nyfed_notice": {
+    "from_session": null
+  },
+  "absent_credit_liquidity": {
+    "from_session": null
+  },
+  "official_background": {
     "from_session": null
   }
 }

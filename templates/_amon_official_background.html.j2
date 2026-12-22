@@ -1,0 +1,4 @@
+{#- Official background inside "Overnight funding" (MI-CHRISTMAS-03, flag official_background): the rows
+    `official_background.view` hands over, each under its own date. Existing classes only. -#}
+{%- set ob = official_background -%}
+<p class="ah-label x-head" id="official-background">Official background<span>each on its own date; none describes today's trading</span></p><dl class="x-rows">{% for r in ob.rows %}<div><dt>{{ r.name }}<small>{{ r.date }}</small></dt><dd><b>{{ r.value }}</b>{% if r.text %} · {{ r.text }}{% endif %}<br><small>{{ r.detail }}</small></dd></div>{% endfor %}</dl><p class="fine">{{ ob.note }}{% if ob.missing %} {{ ob.missing }}{% endif %}</p><p class="fine">Sources: {% for s in ob.sources %}<a href="{{ s.url }}">{{ s.name }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>

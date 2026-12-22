@@ -121,6 +121,12 @@ def desk_views(editions, input_dir, participation_dir=None, breadth_dir=None):
                 kept = Path(breadth_dir) / f'{edition["packet"]["run"]["session"]["date"]}.json'
                 views[index]["breadth_line"] = breadth_line.view(
                     breadth_line.reading(kept), edition["packet"], read="interpretation" in edition["kwargs"])
+    if experiments.enabled("official_background"):
+        # The record the run kept beside its own evidence, read from that edition's own archive and nothing else.
+        from . import official_background
+        for index, edition in enumerate(editions):
+            views[index]["official_background"] = official_background.view(
+                official_background.from_archive(input_dir / edition["entry"]["file"]), edition["packet"])
     return [view or None for view in views]
 
 

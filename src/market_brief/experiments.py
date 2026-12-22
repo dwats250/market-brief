@@ -8,6 +8,7 @@ a reviewed edit of the config file.
 """
 
 import json
+from datetime import date
 
 from .evidence import ROOT
 
@@ -37,7 +38,18 @@ FLAGS = ("source_health_gate", "session_handoff_line", "continuity_line", "sessi
          "first_analysis_wording",
          # MI-CHRISTMAS-03: how each watch's own two tests ended, settled from the edition's prices whether or not an
          # analysis was accepted (`outcomes`). Stored in the evidence and the edition state; the analyst gets nothing.
-         "watch_outcomes")
+         "watch_outcomes",
+         # MI-CHRISTMAS-03, page only (`official_rates`, `official_background`). Each also needs its own section's
+         # `from_session` in the same file (`dated`): an earlier session's page never changes. No request changes.
+         # A line where a funding range on the page crosses a change of the Fed's target range.
+         "target_range_line",
+         # The notice the New York Fed's terms ask for wherever its rates are shown.
+         "nyfed_notice",
+         # Issuer credit spreads and market liquidity named in the page's list of what is not collected.
+         "absent_credit_liquidity",
+         # The rate on reserve balances, repo and the financial stress index, kept beside the run after the edition is
+         # finished and shown on the native page only. Three more public requests per run.
+         "official_background")
 
 
 def section(name, path=None):
@@ -92,6 +104,22 @@ def enabled(name):
     if name not in FLAGS:
         raise KeyError(f"unknown experiment flag: {name}")
     return load()[name]
+
+
+def dated(name, session, path=None):
+    """Whether the flag `name` is on for the session dated `session`: exactly `true`, and its own section of the file
+    gives a valid `from_session` on or before it. `through_session`, when set, is the last session it applies to, so a
+    part of the page can be ended without changing a page that has it. A date that cannot be read is off."""
+    if name not in FLAGS:
+        raise KeyError(f"unknown experiment flag: {name}")
+    listed = section(name, path)
+    start, end = listed.get("from_session"), listed.get("through_session")
+    try:
+        if any(date.fromisoformat(day).isoformat() != day for day in (start, session, *([end] if end else []))):
+            return False
+    except (TypeError, ValueError):
+        return False
+    return load(path)[name] and start <= session and (not end or session <= end)
 
 
 def active():

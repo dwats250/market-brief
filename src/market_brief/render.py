@@ -788,10 +788,27 @@ def table_notes(rows, change_label, packet, session):
     return notes
 
 
+def _change_day(rows):
+    """`Dec 18`: the one day these daily rows are changes of, or None when one does not say or they differ. From the
+    rows themselves, never from a clock: the last close a page holds may be older than the one before the page."""
+    try:
+        days = {date.fromisoformat(row["observed_at"]) for row in rows}
+    except (KeyError, TypeError, ValueError):
+        return None
+    if len(days) != 1:
+        return None
+    day = days.pop()
+    return f"{day:%b} {day.day}"
+
+
 def _withheld_notes(packet):
     """Why a comparison holding a known payout is on price alone: the funds whose payout could not be counted."""
     held, groups = payouts.withheld(packet), {}
-    for name, words in (("prints", "today’s changes"), ("daily", "the changes at the last close"),
+    funds = {payouts.BENCHMARK, *SECTOR_LABELS}
+    day = _change_day([row for row in packet.get("derived", [])
+                       if row.get("topic") in funds and row.get("metric") == "daily return"])
+    daily = f"the changes on {day}" if day else "each fund’s latest daily change"
+    for name, words in (("prints", "today’s changes"), ("daily", daily),
                         ("spreads", "the 20-session returns, the spreads and the order")):
         if name in held:
             groups.setdefault(tuple(held[name].items()), []).append(words)
@@ -839,10 +856,13 @@ def count_payouts(rows, packet):
         if up := payouts.up_counts(packet):
             notes.append(f"Sector funds up today: {up['price']} of {up['of']} on price, {up['with_payout']} of "
                          f"{up['of']} with payouts counted.")
-    for name, words in (("intraday", "today"), ("daily", "at the last close")):
+    for name in ("intraday", "daily"):
         row = next((row for field in ("observations", "derived") for row in packet[field]
                     if row["id"] == f"{payouts.BENCHMARK}-{name}" and row["id"] in held), None)
         if row:
+            day = _change_day([row]) if name == "daily" else None
+            words = ("today" if name == "intraday" else
+                     f"on {day}" if day else "in its latest daily change (day not known)")
             notes.append(f"SPY {words}: {formatted(row)} on price, "
                          f"{formatted(dict(value=held[row['id']]['with_payout'], unit='%'))} with its payout.")
     return notes

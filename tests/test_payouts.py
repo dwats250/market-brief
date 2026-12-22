@@ -1,6 +1,7 @@
 """Returns with payouts counted, beside the price rows (MI-CHRISTMAS-02, DB-01 step 5). Off by default."""
 import copy
 import json
+import re
 from datetime import datetime, timezone
 
 import exchange_calendars as xcals
@@ -534,6 +535,61 @@ def test_a_packet_without_the_record_renders_the_same_page_whatever_the_switch(t
     on = digest(render(pack, data_only=DATA_ONLY))
     table(on=False)
     assert digest(render(pack, data_only=DATA_ONLY)) == on
+
+
+# --- the day a change belongs to ---
+
+def at_close(day, **kwargs):
+    """A close page of `day` while its daily bar is not out: the history ends at the session before."""
+    pack = edition(day, clock="21:05:00", **kwargs)
+    for row in pack["observations"]:
+        if row["frequency"] == "intraday":
+            row["observed_at"] = f"{day}T20:59:50+00:00"
+    pack["run"].update(checkpoint="CLOSE_1M")
+    pack["run"]["session"]["previous_session"] = day
+    derive(pack, UNIVERSE)
+    assert not pack["history_errors"] and pack["history_lag"]
+    return annotate_magnitude(pack)
+
+
+def spy_lines(pack):
+    _, page = render(pack, data_only=DATA_ONLY)
+    return re.findall(r"SPY (?:on|today|at|in)\b[^<:]*: [^<]*?with its payout\.", page)
+
+
+@pytest.mark.parametrize("ex_date,after,said", [("2026-12-18", MONDAY, "Dec 18"),  # a weekend between
+                                                ("2026-12-24", "2026-12-28", "Dec 24")])  # a holiday and a weekend
+def test_the_close_page_after_an_ex_date_names_the_day_of_the_older_change(table, ex_date, after, said):
+    table([amount("SPY", ex_date), *(amount(s, after, "0.000000") for s in SECTORS)])
+    pack = payouts.attach(at_close(after, prints=FALL, drift={"SPY": 1}))
+    assert spy_lines(pack) == [f"SPY on {said}: +1.00% on price, +2.00% with its payout."]
+
+
+def test_the_page_on_the_ex_date_itself_says_today(table):
+    table([amount("SPY", "2026-12-18")])
+    pack = payouts.attach(edition("2026-12-18", prints=FALL))
+    assert spy_lines(pack) == ["SPY today: +0.20% on price, +1.20% with its payout."]
+
+
+@pytest.mark.parametrize("observed", [None, "", "2026-12-18T21:00:00+00:00"])
+def test_a_change_whose_day_is_not_known_is_given_none(table, observed):
+    table([amount("SPY", "2026-12-18")])
+    pack = payouts.attach(at_close(MONDAY, prints=FALL))
+    next(r for r in pack["derived"] if r["id"] == "SPY-daily")["observed_at"] = observed
+    assert count_payouts([], pack) == [
+        "SPY in its latest daily change (day not known): 0.00% on price, +1.00% with its payout."]
+
+
+def test_the_note_on_a_withheld_daily_comparison_names_the_day(table):
+    table([amount("SPY", "2026-12-18"), amount("XLU", "2026-12-18", source="s", nav="200")])
+    pack = payouts.attach(at_close(MONDAY, prints=FALL))
+    assert "daily" in payouts.withheld(pack)
+    note = count_payouts([], pack)[0]
+    assert note.startswith("Payouts are not counted for any fund in the changes on Dec 18")
+    assert "last close" not in note
+    # Funds whose latest changes are of different days, and rows that do not say: no single day is claimed.
+    next(r for r in pack["derived"] if r["id"] == "XLK-daily")["observed_at"] = MONDAY
+    assert "any fund in each fund’s latest daily change" in count_payouts([], pack)[0]
 
 
 # --- through the command itself ---

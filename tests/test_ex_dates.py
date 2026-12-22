@@ -70,9 +70,9 @@ VIEW = table_view()
 
 # --- the committed table and switches ---
 
-def test_both_switches_are_off_as_committed_and_the_committed_table_is_valid():
+def test_only_the_analyst_switch_is_on_as_committed_and_the_committed_table_is_valid():
     assert experiments.load()["distribution_note"] is False
-    assert experiments.analysis_enabled("distribution_context") is False
+    assert experiments.analysis_enabled("distribution_context") is True
     assert ex_dates.reader_from() is None
     records, sources = ex_dates.load()
     assert sources["ssga-schedule-2026"]["sha256"].startswith("7453b14ef380")

@@ -588,7 +588,8 @@ def test_the_macro_flag_follows_the_registry_and_unknown_names_still_raise():
         experiments.analysis_enabled("not_a_flag")
 
 
-def test_the_production_flag_file_is_unchanged_and_every_flag_reads_off():
+def test_the_production_flag_file_turns_on_nothing_but_the_payout_context():
     assert experiments.CONFIG.name == "experiments.json" and experiments.active() == []
     assert amon_macro.enabled() is False
-    assert not any(experiments.analysis_enabled(flag) for flag in experiments.ANALYSIS_FLAGS)
+    assert [flag for flag in experiments.ANALYSIS_FLAGS if experiments.analysis_enabled(flag)] == [
+        "distribution_context"]  # DB-01

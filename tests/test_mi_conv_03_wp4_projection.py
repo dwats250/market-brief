@@ -42,13 +42,16 @@ def context():
     return packet, analyst_context(packet, edition_profile(packet["run"]["checkpoint"]))
 
 
-def test_the_flags_ship_off():
+def test_the_flags_ship_off_but_for_the_payout_context():
     committed = json.loads(experiments.CONFIG.read_text())["analysis"]
-    # Every listed flag is a known one and false. A known flag the file does not list yet reads as off (the lead adds
-    # the entries of MI-CONVERGENCE-05 WP3a at integration), so the file may list a subset of the known flags.
-    assert set(committed) <= set(experiments.ANALYSIS_FLAGS) and not any(committed.values())
+    # Every listed flag is a known one and false, but for the payout context (DB-01). A known flag the file does not
+    # list yet reads as off (the lead adds the entries of MI-CONVERGENCE-05 WP3a at integration), so the file may
+    # list a subset of the known flags.
+    assert set(committed) <= set(experiments.ANALYSIS_FLAGS)
+    assert [name for name, on in committed.items() if on is not False] == ["distribution_context"]
     assert {"context_projection", "usage_record"} <= set(committed)
-    assert not any(experiments.analysis_enabled(name) for name in experiments.ANALYSIS_FLAGS)
+    assert [name for name in experiments.ANALYSIS_FLAGS if experiments.analysis_enabled(name)] == [
+        "distribution_context"]
     assert not experiments.analysis_enabled("context_projection")
     assert not experiments.analysis_enabled("usage_record")
     with pytest.raises(KeyError):

@@ -14,7 +14,7 @@ and none of them shows that the payout took place:
 The table is not complete, and no consumer may say or imply that it is. A record is used only by a run that began after
 its `admitted_at`, so a date added later cannot change an edition already published: add records, never edit them.
 
-Two consumers, each behind its own switch in `config/experiments.json`, both off:
+Two consumers, each behind its own switch in `config/experiments.json` (the first on, the second off):
 - `analysis.distribution_context`: `analyst()`, a `distributions` record in the analyst's saved context;
 - `flags.distribution_note`: `reader()` and `GUIDE_ENTRY`, on the Amon Hen Brief only, for sessions from
   `distribution_note.from_session` on. Without a valid date there the switch does nothing. Its pages carry no

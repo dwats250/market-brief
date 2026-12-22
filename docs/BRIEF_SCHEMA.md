@@ -123,7 +123,7 @@ the line than the SMALL magnitude of `config/magnitude.json` (0.25 points), a se
 `config/ex_dates.json`, and a result that a payout could have made. A payout can only lower a fund's price, so a fund
 that closed above a line, or ahead of an instrument that made no payout, did so whatever the payout was; that it closed
 below or behind decides nothing. A fund may have made one when a record of any status lists it, on any day when no
-issuer's schedule in the table covers it (individual shares, and QQQ, whose one date comes from vendors), or, for an
+issuer's schedule in the table covers it (individual shares, and QQQ, whose dates come from vendors), or, for an
 average, when its fifty sessions reach outside the period. The absence of an
 entry does not mean that a verdict was found right.
 Pages print the stored `text`, so turning the flag off never changes an edition already written. A reader that does not

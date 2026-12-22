@@ -1,7 +1,7 @@
 {
   "schema": "mb-ex-dates/1",
-  "note": "Dates on which a fund is listed to begin trading without a payout to its holders (DB-01, `market_brief.ex_dates`), for disclosure only: no amount, no adjustment, and nothing here reaches `distribution_gate` or its admission file. No status shows that the payout took place. status: scheduled (the issuer's own schedule lists the date), possible (the issuer's schedule lists it as a date that may be used) or unconfirmed (vendors only). Not complete: SPY and the eleven sector funds from State Street's 2026 schedule, GDX from VanEck's, plus QQQ for Dec 21 from vendors. Not listed: the five country funds, which neither consumer shows, and individual shares. Add a record before the session it names, with admitted_at the time it was added; never edit or remove one, because every published edition is rendered again from this table. A malformed record switches the whole table off. Nothing after 2026-12-31 is listed. `covered` is the period, both days included, for which the listed funds are kept here; `verdict_check` says nothing outside it, so widen it only after entering every payout of the added days from the schedules.",
-  "covered": {"from": "2026-12-18", "through": "2026-12-31"},
+  "note": "Dates on which a fund is listed to begin trading without a payout to its holders (DB-01, `market_brief.ex_dates`), for disclosure only: no amount, no adjustment, and nothing here reaches `distribution_gate` or its admission file. No status shows that the payout took place. status: scheduled (the issuer's own schedule lists the date), possible (the issuer's schedule lists it as a date that may be used) or unconfirmed (vendors only). Not complete: SPY and the eleven sector funds from State Street's 2026 schedule, GDX from VanEck's, plus QQQ for Sep 21 and Dec 21 from vendors: its issuer's page could not be retrieved, so QQQ is never known to be free of a payout. Not listed: the five country funds, which neither consumer shows, and individual shares. The September dates were added afterwards, on 2026-12-22, for averages that reach back to them; no edition published before then used them. Add a record before the session it names, with admitted_at the time it was added, never earlier; never edit or remove one, because every published edition is rendered again from this table. A malformed record switches the whole table off. Nothing after 2026-12-31 is listed. `covered` is the period, both days included, for which the funds listed from an issuer's schedule are kept here; `verdict_check` says nothing outside it, so widen it only after entering every payout of the added days from the schedules.",
+  "covered": {"from": "2026-08-20", "through": "2026-12-31"},
   "sources": {
     "ssga-schedule-2026": {
       "kind": "issuer_schedule",
@@ -22,6 +22,11 @@
     "vendors-20261215": {
       "kind": "vendor",
       "document": "MI-INTEGRITY-01-R1 receipt, 'Dates from issuer schedules': QQQ, Dec 21, vendors only. The vendors are not named and no document was retained."
+    },
+    "vendors-20261222": {
+      "kind": "vendor",
+      "document": "Distribution histories of QQQ on dividendvision.com and businessquant.com, which agree on the date",
+      "retrieved_at": "2026-12-22T20:00:46Z"
     }
   },
   "records": [
@@ -59,6 +64,34 @@
       "status": "possible",
       "source": "ssga-schedule-2026",
       "admitted_at": "2026-12-22T02:46:00+00:00"
+    },
+    {
+      "symbols": ["SPY"],
+      "ex_date": "2026-09-18",
+      "status": "scheduled",
+      "source": "ssga-schedule-2026",
+      "admitted_at": "2026-12-22T20:03:00+00:00"
+    },
+    {
+      "symbols": ["XLB", "XLC", "XLE", "XLF", "XLI", "XLK", "XLP", "XLRE", "XLU", "XLV", "XLY"],
+      "ex_date": "2026-09-21",
+      "status": "scheduled",
+      "source": "ssga-schedule-2026",
+      "admitted_at": "2026-12-22T20:03:00+00:00"
+    },
+    {
+      "symbols": ["QQQ"],
+      "ex_date": "2026-09-21",
+      "status": "unconfirmed",
+      "source": "vendors-20261222",
+      "admitted_at": "2026-12-22T20:03:00+00:00"
+    },
+    {
+      "symbols": ["GDX"],
+      "ex_date": "2026-12-29",
+      "status": "possible",
+      "source": "vaneck-schedule-2026",
+      "admitted_at": "2026-12-22T20:03:00+00:00"
     }
   ]
 }

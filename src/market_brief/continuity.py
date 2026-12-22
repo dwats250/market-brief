@@ -284,6 +284,16 @@ def _anchor_summary(record):
                 data_status=record["observed"]["data_status"])
 
 
+def _close_reason(record, packet):
+    """Why a stored close handoff is not the previous exchange session's, or None."""
+    reason = _origin_reason(record, packet, "session_handoff")
+    previous = packet["run"]["session"]["previous_session"]
+    if reason is None and record["session"]["date"] != previous:
+        reason = (f"last accepted close handoff is for {record['session']['date']}, "
+                  f"not the previous exchange session {previous}")
+    return reason
+
+
 def admit_prior_state(bundle, packet):
     """Choose which persisted records this run may see, by exchange session and checkpoint.
 
@@ -298,10 +308,7 @@ def admit_prior_state(bundle, packet):
     carrier = None
     if checkpoint == "PREMARKET":
         record = bundle.get("close")
-        reason = _origin_reason(record, packet, "session_handoff")
-        if reason is None and record["session"]["date"] != session["previous_session"]:
-            reason = (f"last accepted close handoff is for {record['session']['date']}, "
-                      f"not the previous exchange session {session['previous_session']}")
+        reason = _close_reason(record, packet)
         if reason:
             result["reason"] = f"close continuity unavailable: {reason}"
             return result
@@ -329,6 +336,8 @@ def admit_prior_state(bundle, packet):
             if record["observed"].get("market_state"):
                 # The last live market snapshot a refresh kept (`state.live_snapshot`), for this session's pages.
                 result["market_state"] = record["observed"]["market_state"]
+            if record["observed"].get("first_analysis"):
+                result["first_analysis"] = record["observed"]["first_analysis"]  # reader wording for the same pages
         if not result["anchors"]:
             result["reason"] = "same-session continuity unavailable: " + "; ".join(reasons)
             return result
@@ -347,6 +356,41 @@ def admit_prior_state(bundle, packet):
         # the analyst's request nor any state written from this prior (rollback; see `depth_enabled`).
         result["read"] = json.loads(json.dumps(carrier["assessment"]["read"]))
     return result
+
+
+PAGE_TAG = re.compile(r"<html[^>]*>")
+
+
+def none_accepted_today(bundle, packet, note="", page=""):
+    """Whether the stored state proves that no analysis of this session was accepted before this run.
+
+    Proved only by the premarket and latest records both being sound and of earlier sessions: a record that is absent,
+    was dropped (`note`, from `load_bundle`) or fails a check may have been this session's. `page` is the page main
+    holds: one of this session that is not marked as having no analysis shows that one was accepted.
+    """
+    today = packet["run"]["session"]["date"]
+    if note or ((bundle.get("interpretation") or {}).get("session") or {}).get("date") == today:
+        return False
+    for slot in ("premarket", "latest"):
+        record = bundle.get(slot)
+        if _origin_reason(record, packet, "edition_state") or record["session"]["date"] >= today:
+            return False
+    tag = PAGE_TAG.search(page or "")
+    return not (tag and f'data-session-date="{today}"' in tag[0] and 'data-analysis="unavailable"' not in tag[0])
+
+
+def first_analysis(bundle, packet, note="", page=""):
+    """What the page may say of an analysis written with no earlier state of its session (reader wording only, never
+    in the analyst's context): `first`, that it is proved to be the session's first accepted one, and `unreviewed`,
+    that the previous session's close held watches or relationships, which this analysis was not given.
+
+    It travels in the evidence (`continuity`) and the edition state, from which each later refresh takes it. It is not
+    in the interpretation record: Amon Hen works that record out again with its own copy of this module, and one field
+    more in it refuses every page that carries the analysis."""
+    record = bundle.get("close")
+    held = _close_reason(record, packet) is None and any(
+        record["assessment"].get(key) for key in ("watches", "relationships"))
+    return dict(first=none_accepted_today(bundle, packet, note, page), unreviewed=bool(held))
 
 
 def admit_interpretation(bundle, packet):
@@ -990,6 +1034,12 @@ def _watch_record(watch, run_id, now, packet, catalog, ordinal):
                                   current_refs=refs, previous_refs=[], reason="", origin="analyst")])
 
 
+def _first_analysis_kept(packet):
+    """The packet's `first_analysis` for the state written from it; no key when there is none."""
+    known = (packet.get("continuity") or {}).get("first_analysis")
+    return dict(first_analysis=known) if known else {}
+
+
 def edition_state(packet, narrative, prior, comparisons, context_hash, narrative_hash, app_version):
     """Package one accepted edition. Model-authored records are labeled interpretation."""
     run = packet["run"]
@@ -1079,7 +1129,7 @@ def edition_state(packet, narrative, prior, comparisons, context_hash, narrative
                      evidence_cutoff=run["target_time"]),
         observed=dict(data_status=data_status(packet), anchors=prior.get("anchors", {}),
                       continuity=prior["status"], continuity_reason=prior.get("reason", ""),
-                      comparisons=comparisons, snapshots=snapshots),
+                      comparisons=comparisons, snapshots=snapshots, **_first_analysis_kept(packet)),
         assessment={"class": "INTERPRETATION", "origin": "analyst",
                     "character": dict(text=narrative["character"]["text"],
                                       label=narrative["banner"]["label"],
@@ -1299,7 +1349,8 @@ def carried_state(packet, prior, comparisons, interpretation, app_version=""):
                       # comparable, else the one an earlier refresh kept. Display evidence only; never compared as
                       # continuity and never shown to the analyst.
                       market_state=live_snapshot(market_snapshot(packet), prior.get("market_state"),
-                                                 (interpretation or {}).get("market_state"))),
+                                                 (interpretation or {}).get("market_state")),
+                      **_first_analysis_kept(packet)),
         assessment={"class": "INTERPRETATION", "origin": "carried", "interpretation_run_id": interpreted_by,
                     "character": character, "relationships": relationships, "watches": watches,
                     "retired": [], "changes": []},

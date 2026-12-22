@@ -1411,6 +1411,19 @@ def since_caption(anchors, unpublished=()):
     return "vs " + " and ".join(parts) if parts else None
 
 
+def first_analysis_note(known, clock=None):
+    """What a page says of an analysis written with no earlier state of its session (`continuity.first_analysis`):
+    never that it is the session's first edition, because pages without an analysis may precede it. `clock` is the
+    analysis's own on a page that carries it."""
+    reviewed = ("earlier calls from the previous session were not reviewed" if known["unreviewed"]
+                else "no earlier calls were available to review")
+    if known["first"]:
+        said = f"The {clock} read was the first" if clock else "First"
+        return f"{said} accepted analysis of this session; {reviewed}."
+    said = f"The {clock} read" if clock else "This analysis"
+    return f"{said} had no earlier analysis to compare with; {reviewed}."
+
+
 def state_notice(interpretation, packet, carried, refs, catalog):
     """The compact "since the analysis" notice (`state.divergence`) for a page that carries an earlier analysis, or
     None. Deterministic fact on the inset surface: both clocks, the measures at each, and the rows behind them; the
@@ -2211,6 +2224,9 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
         # Reader copy; the admission reason stays in Technical details.
         since_note = ("No accepted close to carry forward, so this is a baseline read."
                       if interpreted["checkpoint"] == "PREMARKET"
+                      else first_analysis_note(first, pacific_time(interpreted["target_time"]) if carried else None)
+                      if (first := (packet.get("continuity") or {}).get("first_analysis"))
+                      # Evidence stored before MI-CHRISTMAS-02: its published pages are rendered again as they were.
                       else "First edition of this session; nothing is carried forward yet.")
 
     cuttingboard = packet["cuttingboard"]

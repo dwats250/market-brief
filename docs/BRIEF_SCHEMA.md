@@ -97,6 +97,19 @@ only inside the three continuity records above.
 | `metadata.json` | — | Hashes (prompt provenance is the prompt hash), model identity/route/profile/usage, validation, continuity outcome; on synthesis editions, `editorial` overshoots and advisory `style` telemetry, never a gate; a rejected generation keeps its call, route and (when a response arrived) usage and cost |
 | `runs/attempts/<session>-<checkpoint>.json` | `market-brief.synthesis-attempt.v1` | Attempt accounting, never continuity: written before a production synthesis sends its provider request, uploaded as `market-brief-attempt-<session>-<checkpoint>`; the scheduler never pays twice for a checkpoint that has one |
 
+### An analysis with no earlier edition of its session
+
+`continuity.first_analysis` in the evidence, kept in the edition state (`observed`) for the refreshes that follow, is
+present only on an analysis written after the premarket checkpoint with no accepted state of its session. `first` is
+true only when the stored state proves that no analysis of the session was accepted before it; `unreviewed` is true when
+the previous session's close held watches or relationships, which this analysis was not given. The page then says "First
+accepted analysis of this session; earlier calls from the previous session were not reviewed." It is reader wording:
+the analyst's context never holds it, and neither does the interpretation record, which Amon Hen works out again with
+its own code. Evidence without the key was written before it existed, and its pages keep the sentence they were
+published with, so no published page changes. **Amon Hen first:** until its copy of `render.py` knows the key it prints
+the old sentence; bringing the change there after such a page is out would change that page, and its sealed history
+refuses that.
+
 ### A verdict the closing prices contradict
 
 `verdict_checks` (flag `verdict_check` in `config/experiments.json`, off; absent when there is nothing to say) lists, in

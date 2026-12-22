@@ -27,6 +27,7 @@ from .continuity import (
     compare_all,
     continuity_context,
     edition_state,
+    first_analysis,
     interpretation_record,
     load_bundle,
     own_repository_run,
@@ -639,10 +640,14 @@ def run(args):
         prior["payout_marks"] = marks
     comparisons = compare_all(prior, packet)
     page = Path(RUN_ROOT) / "publish" / "index.html"
+    published_page = page.read_text() if page.is_file() else ""
     packet["continuity"] = dict(status=prior["status"], reason=prior["reason"], anchors=prior["anchors"],
                                 comparisons=comparisons,
-                                unpublished=unpublished_anchors(prior["anchors"],
-                                                                page.read_text() if page.is_file() else ""))
+                                unpublished=unpublished_anchors(prior["anchors"], published_page))
+    if kind == "synthesis" and checkpoint != "PREMARKET" and prior["status"] != "available":
+        packet["continuity"]["first_analysis"] = first_analysis(bundle, packet, bundle_note, published_page)
+    elif kind != "synthesis" and prior.get("first_analysis"):
+        packet["continuity"]["first_analysis"] = prior["first_analysis"]  # the analysis this page will carry
     # Optional Global Equity Proxies line (five US-listed country ETFs): display only, never in the packet, so
     # evidence, continuity and the analyst's context are unchanged; any failure is a quiet line, never a failed run.
     glance_record = (glance.resolve(target, packet["run"]["session"], checkpoint)

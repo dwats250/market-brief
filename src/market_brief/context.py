@@ -8,7 +8,7 @@ which facts were supplied so that references can be checked against the exact co
 import json
 import re
 
-from . import experiments
+from . import ex_dates, experiments
 from .evidence import (
     ISSUER_FIELDS,
     MODEL_CONTEXT_FIELDS,
@@ -203,6 +203,9 @@ def analyst_context(packet, profile=None, comparisons=None, prior=None):
         result["history_lag"] = packet["history_lag"]
     if packet.get("history_errors"):
         result["history_errors"] = history_error_summary(packet, packet["history_errors"])
+    distributions = ex_dates.analyst(packet, groups)  # switch `distribution_context`, off: None
+    if distributions:
+        result["distributions"] = distributions
     return result
 
 

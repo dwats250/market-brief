@@ -22,7 +22,10 @@ FLAGS = ("source_health_gate", "session_handoff_line", "continuity_line", "sessi
          "brief_composition",
          # MI-INTEGRITY-01 (DB-01): the Global Equity Proxies line removes a cash distribution going ex this session.
          # One more request per run to the existing price provider.
-         "distribution_adjusted_proxies")
+         "distribution_adjusted_proxies",
+         # MI-CHRISTMAS-01 (DB-01), native reading surface only: says which moves include a payout (`ex_dates`). It also
+         # needs `distribution_note.from_session` in the same file; earlier sessions' pages never change.
+         "distribution_note")
 
 
 def section(name, path=None):
@@ -47,7 +50,9 @@ def load(path=None):
 # anything not exactly `true` is off.
 ANALYSIS_FLAGS = ("context_projection", "usage_record", "session_basis_labels", "depth_fields",
                   # MI-INTEGRITY-01 (DB-01): the same correction for the prints the analyst reads, switched apart.
-                  "distribution_adjusted_prints")
+                  "distribution_adjusted_prints",
+                  # MI-CHRISTMAS-01 (DB-01): tells the analyst which supplied returns include a payout; no number moves.
+                  "distribution_context")
 
 
 def analysis_enabled(name, path=None):

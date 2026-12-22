@@ -14,14 +14,19 @@
     "participation_section": false,
     "analysis_depth": false,
     "brief_composition": false,
-    "distribution_adjusted_proxies": false
+    "distribution_adjusted_proxies": false,
+    "distribution_note": false
   },
   "analysis": {
     "context_projection": false,
     "usage_record": false,
     "session_basis_labels": false,
     "depth_fields": false,
-    "distribution_adjusted_prints": false
+    "distribution_adjusted_prints": false,
+    "distribution_context": false
   },
-  "session_timeline": {}
+  "session_timeline": {},
+  "distribution_note": {
+    "from_session": null
+  }
 }

@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from . import amon_macro, editorial, experiments
+from . import amon_macro, editorial, ex_dates, experiments
 from .actuals import CHANGE as PERCENT_CHANGE
 from .actuals import (
     COMBINED,
@@ -2809,6 +2809,10 @@ def render(packet, narrative=None, context=None, interpretation=None, glance=Non
                     native=True, native_clocks=native_clocks(view, packet, recorded),
                     edition_status=edition_status(view, packet, recorded, view["session_timeline"]),
                     review_flags=experiments.active(), **{name: (desk or {}).get(name) for name in DESK_VIEWS})
+        # Which moves include a payout (DB-01, `ex_dates`): off by default, never before its start date.
+        if ex_dates.reader_applies(packet):
+            view = dict(view, distribution_note=ex_dates.reader(packet),
+                        guide=dict(view["guide"], entries=(*view["guide"]["entries"], ex_dates.GUIDE_ENTRY)))
         # MI-BRIEF-COMPOSITION-01: off by default; the key is then None and the page is unchanged.
         if experiments.enabled("brief_composition"):
             from . import amon_composition

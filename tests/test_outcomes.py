@@ -558,7 +558,7 @@ def test_the_first_sessions_of_2027_are_still_settled(monkeypatch):
     """With no period after Dec 31, four of five watches would read "Not decided"."""
     monkeypatch.setattr(ex_dates, "CONFIG", experiments.ROOT / "config/ex_dates.json")
     day = "2027-01-05"
-    for text, found in (("XLK closes lower", "met"), ("XLK closes ahead of SPY", "not_met"),
+    for text, found in (("SPY closes lower", "met"), ("SPY closes higher", "not_met"),
                         ("QQQ closes lower", "payout")):
         packet, held = day_of([written(text, day=day)], dict(XLK=-2.0, SPY=-1.0, QQQ=-1.0), day=day)
         assert settled(packet, held)["today"][0]["confirmation"]["state"] == found

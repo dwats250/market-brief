@@ -354,13 +354,10 @@ def test_one_instruments_period_says_nothing_of_another(monkeypatch, tmp_path):
 @pytest.mark.parametrize("text, day, answer", [
     ("SPY closes higher", "2027-01-05", "not_met"),
     ("SPY closes higher", "2027-03-18", "not_met"),  # its next date is the third Friday of March
-    ("XLU closes higher", "2027-01-05", "not_met"),  # their issuer lists one payout before Mar 15 since 1999
-    ("XLU closes higher", "2027-03-12", "not_met"),
-    ("XLU closes higher", "2027-03-15", "payout"),
-    ("XLU closes ahead of XLK", "2027-01-05", "not_met"),
     ("XLI closes below its 50DMA.", "2027-03-05", "payout"),  # December's dates are inside its average to the end
     ("NVDA closes higher", "2027-01-05", "payout"),
     ("GDX closes higher", "2027-01-05", "payout"),
+    ("XLU closes higher", "2027-01-05", "payout"),  # no payout before mid-March for years is history, not a schedule
     ("QQQ closes higher", "2027-01-05", "payout"),
     ("SLV closes higher", "2027-01-05", "not_met"),
 ])

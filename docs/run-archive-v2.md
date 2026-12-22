@@ -75,13 +75,16 @@ path recorded twice must name the same bytes.
 | `ingest-artifacts --store S --batch B --origin O [--source-manifest M] ZIPS_OR_DIRS` | Adds GitHub artifact zips (`<created>_<name>_<id>.zip`), classified by name and contents; checks each sha256 against the GitHub digest in a preservation manifest when given. Exit 1 on a digest mismatch. |
 | `ingest-run --store S --batch B --runs runs [--bundle F] [--github-run-id ID] [--github-run-attempt N] [--require-eligible]` | Adds one workflow run's `runs/` folder (as the artifact uploads it, without `runs/continuity/`) and its continuity bundle under `runs/<session>/<checkpoint>/<github run id>/` (`<id>.<n>` for a re-run). With `--require-eligible`, a folder with no eligible run adds only its paid-attempt records. |
 | `verify --store S` | Every object's name is its sha256, every row names an existing object of its size, no path has two contents. Exit 1 on any problem. Run it on a full clone: that is the complete check. |
+| `verify --store S --history` | The same, and refuses a full clone in which any commit deleted a file or rewrote a manifest row. |
+| `compare --store S --inventory F.jsonl ...` | Completeness against lists that do not come from the archive: logical files (`path`, `sha256`) kept elsewhere, or GitHub's own artifact listing. Exit 1 names what the archive lacks or holds with other bytes. |
 | `restore --store S --out DIR [--prefix P]` | Writes every logical path into an empty directory, re-checking each sha256. Exit 1 if anything is missing or altered. |
 | `status --store S [--recent N]` | The operator's check: last archived run against last published run (below). Exit 1 if a published or accepted run is missing. |
 | `push --store S --remote URL --workdir DIR [--message M] [--token-env NAME] [--git-timeout SECONDS]` | Adds what the remote lacks and pushes (mechanics below). `--token-env` names the environment variable that holds the token; the token itself is never an argument. |
 | `archive-run --runs runs --scratch DIR [--bundle F] [--source-repository OWNER/NAME] [--remote URL]` | The workflow step: `ingest-run --require-eligible`, the sweep, and one push. Reads `MB_ARCHIVE_REPO` and `MB_ARCHIVE_TOKEN`; `--remote` (a local path) is for drills. |
 
-Known limit: removing a manifest row is not a verification failure (its object is reported as
-`unreferenced_objects`); git history is the protection against that, and the push refuses to create such a commit.
+Removing a manifest row is not a plain `verify` failure. `verify --history` on a full clone finds the commit that did
+it, and the push refuses to create one. A force-pushed, rewritten history can only be found from outside: keep a second
+clone that accepts fast-forwards only, and use `compare`.
 
 ### Coverage: what the scheduled push archives
 
@@ -95,14 +98,15 @@ Known limit: removing a manifest row is not a verification failure (its object i
 - or accepted: `continuity.advanced` is `true` (a close that records without a page).
 
 With such a run go all files of its `runs/` folder and the continuity bundle on disk, when one exists (a data-only
-run carries the restored bundle unchanged). A rejected run that published nothing is not archived, and neither is an
-experiment or a commissioning run (the step does not run for those at all). Whatever the run was, its paid-attempt
-record (`runs/attempts/*.json`) is archived: money was spent.
+run carries the restored bundle unchanged). Whatever the run was, its paid-attempt record (`runs/attempts/*.json`) is
+archived: money was spent. A rejected run that published nothing is not pushed as a folder, but the sweep below keeps
+its run artifact: what the sources showed at that minute cannot be collected again. The step does not run for an
+experiment or a commissioning run; a later push sweeps the artifacts such a run left on `main`.
 
 Applied to the 232 retained production run archives (2026-10-19 to 12-09): 209 eligible (206 accepted with a page,
 1 accepted close without a page, 2 data-only pages), 23 not (20 rejected with no page, 3 experiments).
 
-### Receipts and attempt records: the sweep
+### Receipts, attempt records and missed runs: the sweep
 
 A run cannot push its own receipt: the receipt is written by the workflow's last steps, which are pinned last (they
 describe everything before them, the push included), and the attempt artifact is uploaded just before them. So each
@@ -142,8 +146,11 @@ the push went green. Now:
   reason `expired_before_archive` (`sweep/<artifact id>/EXPIRED.json`), named once in a warning, and counted with the
   quarantined artifacts in the receipt and on the audit line. Reconcile it from another copy if one exists.
 
-The sweep does not repair a missed **run folder**. A failed push is visible (next section) and is reconciled from the
-30-day run artifact.
+**A missed run repairs itself** (MI-CHRISTMAS-02). The sweep also takes the `market-brief-run-*` and
+`market-brief-continuity` artifacts of any run whose own files the archive does not hold, so a failed push, or an
+expired token renewed within 30 days, is caught up by the pushes after it (50 artifacts each, about 36 are made a
+session). A run already pushed as files is not taken a second time. Limit: a re-run of a workflow run whose first
+attempt is archived shares its run id, so if the re-run's own push fails its artifact is not swept; take it by hand.
 
 **One bad older artifact is given up on, not retried forever** (MI-CONVERGENCE-05 WP1). A swept artifact whose
 *content* is bad, meaning the bytes do not match the digest GitHub lists or are not a zip, is recorded as a failed
@@ -268,34 +275,64 @@ whose repository access is *Only select repositories* → the one archive reposi
 uses). No access to the Brief repository, no account permissions. Set an expiry and note it: an expired token is a
 failed push, visible as above.
 
-Size: the retained store of 833 artifact zips (2026-10-19 to 12-10) is 23 MB. The scheduled push stores run folders
-as files, which git compresses; the earlier estimate for a year of sessions was about 220 MB.
+Size, measured in a rehearsal with one real December session: about 1.2 MB a session once packed, so about 0.3 GB a year
+against GitHub's recommended 1 GB and enforced 10 GB per repository.
 
 ## Activation checklist (each step is the owner's; none is done)
 
-1. Create the private repository (empty, no README).
-2. Seed it from the verified local store, from a laptop, with the tool's own push. The tool ignores git's stored
-   credentials by design, so name an environment variable that holds a token for the archive repository (an SSH
-   remote with a running agent also works):
-   `archive_store.py verify --store STORE` then
-   `ARCHIVE_TOKEN="$(gh auth token)" archive_store.py push --store STORE --token-env ARCHIVE_TOKEN --git-timeout 1800
-   --remote https://github.com/OWNER/ARCHIVE-REPO.git --workdir /tmp/seed`.
-3. Restore drill on the seed: fresh `git clone`, `verify --store clone` (exit 0), `restore --store clone --out DIR`
-   (exit 0), compare a sample with the originals, `status --store clone`.
-4. Create the fine-grained token (scope above) and store it as the secret `MB_ARCHIVE_TOKEN`.
-5. Set the variable `MB_ARCHIVE_REPO` to `OWNER/NAME`.
-6. Set the variable `MB_ARCHIVE_PUSH` to `true`. The next checkpoint run pushes.
-7. After that run: its log shows the step's JSON result with `"state": "archived"`; its receipt artifact carries
-   `archive_push.state` `archived`; the archive repository has a commit `Archive <CHECKPOINT> <run id>`. After the
-   second run: the first run's receipt is in `artifacts/`. Run `status` (above).
-8. Keep the weekly laptop capture until a week of sessions shows `ARCHIVE /` lines without a failure and one more
-   restore drill passes.
+The token is created on GitHub's own page and pasted straight into GitHub's secret form. It is never sent in a chat, a
+message, a file or a command line. Do steps 1 to 6 in one sitting, outside a session.
+
+1. **Repository.** github.com/new: private, no README, no licence, no `.gitignore`. In its Settings > Actions > General
+   choose *Disable actions*. Add no collaborator, deploy key or Pages site.
+2. **Token.** Profile picture > Settings > Developer settings > Personal access tokens > Fine-grained tokens >
+   *Generate new token*.
+   - Expiration: a custom date at most 180 days away, not on or next to a market holiday.
+   - Repository access: *Only select repositories*, and select the archive repository alone.
+   - Repository permissions: **Contents: Read and write**. Metadata: Read-only is added by GitHub. Nothing else, and no
+     account permission.
+   - *Generate token*, copy it, and go directly to step 3 in another tab.
+3. **Secret.** Brief repository > Settings > Secrets and variables > Actions > *New repository secret*: name
+   `MB_ARCHIVE_TOKEN`, paste, *Add secret*. Copy something else afterwards so the token leaves the clipboard. GitHub
+   never shows it again. If it was pasted anywhere else, revoke it and start step 2 again.
+4. **Reminder.** A calendar entry 14 days before the expiry date, and one on the date itself, saying "renew
+   MB_ARCHIVE_TOKEN: *Regenerate token*, then update the secret". An expired token is a failed push: the daily audit
+   goes red (exit 6), no page is affected, and nothing is lost if it is renewed within 30 days.
+5. **Seed**, from the laptop that holds the store, with git's own GitHub sign-in (no new credential, nothing to paste).
+   First run the capture, so that the seed is at most a few days old: the first push looks back 300 artifacts, about
+   eight sessions. Then:
+   ```
+   archive_store.py verify --store STORE
+   git init --bare --initial-branch=main seed.git
+   git -C seed.git config uploadpack.allowFilter true
+   archive_store.py push --store STORE --remote "$PWD/seed.git" --workdir work --git-timeout 1800 --message "Seed"
+   gh api repos/OWNER/ARCHIVE-REPO --jq .private        # must print true
+   git -C seed.git push https://github.com/OWNER/ARCHIVE-REPO.git main:main
+   ```
+6. **Restore drill on GitHub's copy.** `git clone https://github.com/OWNER/ARCHIVE-REPO.git drill`, then
+   `verify --history --store drill`, `restore --store drill --out EMPTY`, and completeness against GitHub's own list:
+   ```
+   gh api --paginate "repos/OWNER/BRIEF-REPO/actions/artifacts?per_page=100" \
+     --jq '.artifacts[] | select(.expired == false)' > live.jsonl
+   archive_store.py compare --store drill --inventory live.jsonl
+   ```
+   All must exit 0.
+7. **Variables.** Brief repository > Settings > Secrets and variables > Actions > *Variables*: `MB_ARCHIVE_REPO` =
+   `OWNER/ARCHIVE-REPO`, then `MB_ARCHIVE_PUSH` = `true`. The next checkpoint run pushes.
+8. **After the first run:** its log shows `"state": "archived"`, its receipt carries `archive_push.state` `archived`, and
+   the archive has a commit `Archive <CHECKPOINT> <run id>`. After the second run the first run's receipt is in the
+   archive.
+9. **After the first full session:** the daily audit shows an `ARCHIVE /` line and no failure; repeat step 6.
+10. **Second place.** Keep a clone off GitHub, and update it with `git fetch origin main:main` in a bare clone: it
+    refuses a rewritten history. Losing the GitHub account would otherwise lose the Brief and its archive together.
+    Keep the laptop capture until ten sessions have passed without a failure and a second drill has succeeded.
 
 ## Reconciling after a failed push
 
 From a laptop, while the 30-day artifacts exist: download the missing runs' artifacts
 (`gh api repos/OWNER/BRIEF-REPO/actions/artifacts/<id>/zip > <created>_<name>_<id>.zip`), then
-`ingest-artifacts --store STORE --batch reconcile-<date> --origin laptop ...zips` and `push` as in step 2. The store
+`ingest-artifacts --store STORE --batch reconcile-<date> --origin laptop ...zips` and `push` to a bare clone of the
+archive, then `git push` that clone, as in step 5. Runs missed within 30 days need none of this: the sweep takes them. The store
 accepts both forms of a run (the workflow's files and the artifact zip); `status` counts either.
 
 ## Rollback

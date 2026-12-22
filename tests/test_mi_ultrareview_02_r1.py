@@ -236,7 +236,7 @@ def test_a_receipt_record_with_its_execution_still_validates():
 def filler(actions, start, count):
     """Newer artifacts of kinds the sweep never takes: they only push older ones down the listing."""
     for number in range(count):
-        actions.add(start + number, f"market-brief-run-HOURLY_1100-{9000 + start + number}")
+        actions.add(start + number, "github-pages", run=9000 + start + number)
 
 
 def receipt_entry(actions, identity):

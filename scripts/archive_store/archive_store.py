@@ -16,7 +16,8 @@ path recorded twice must name the same bytes, or `verify` fails.
     archive_store.py ingest-artifacts --store S --batch B --origin O [--source-manifest M.jsonl ...] ZIP_OR_DIR ...
     archive_store.py ingest-run --store S --batch B --runs runs [--bundle runs/continuity/bundle.json]
                                 [--github-run-id ID] [--github-run-attempt N] [--require-eligible]
-    archive_store.py verify --store S
+    archive_store.py verify --store S [--history]
+    archive_store.py compare --store S --inventory F.jsonl ...
     archive_store.py restore --store S --out DIR [--prefix P]
     archive_store.py status --store S [--recent N]
     archive_store.py push --store S --remote URL --workdir DIR [--message M] [--token-env NAME] [--git-timeout N]
@@ -64,8 +65,12 @@ PASS_ENV = ("PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CE
             "SSH_AUTH_SOCK", "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy")
 GH_ENV = ("GH_TOKEN", "GITHUB_TOKEN", "GH_HOST", "GH_CONFIG_DIR")
 REPOSITORY = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
-# What the scheduled push sweeps from earlier runs: accounting written after (receipt) or apart from (attempt) the push.
-SWEEP_KINDS = ("receipt", "attempt")
+# What the scheduled push sweeps from earlier runs: accounting written after (receipt) or apart from (attempt) the push,
+# and (MI-CHRISTMAS-02) the run and continuity artifacts of any run whose own files the archive does not hold: a push
+# that failed, or a run that published nothing. What a source showed at the time cannot be collected again.
+SWEEP_KINDS = ("receipt", "attempt", "run", "continuity")
+# The archive rows that hold a run's own files, by the artifact kind they make redundant.
+HELD_AS = {"run": "run-file", "continuity": "continuity-bundle"}
 # MI-CONVERGENCE-05 WP1: one artifact whose CONTENT the sweep cannot take (a digest that does not match, bytes that are
 # not a zip) is given up after this many failed attempts, across pushes. A failed DOWNLOAD is never an attempt: it says
 # nothing about the artifact (an outage of the zip endpoint fails every artifact at once and pushes run at every
@@ -466,10 +471,12 @@ def _filename(entry):
 def sweep_artifacts(store, batch, repository, known_ids=(), gh_json=None, gh_bytes=None, kinds=SWEEP_KINDS,
                     branch="main", max_pages=3, limit=50, budget=75.0, max_bytes=5_000_000, clock=time.monotonic,
                     history=None, threshold=QUARANTINE_AFTER, max_listing_pages=None):
-    """Add the receipt and paid-attempt artifacts of earlier runs that the archive does not hold yet.
+    """Add the receipt, paid-attempt, run and continuity artifacts the archive does not hold yet.
 
     The receipt is written after the push step and the attempt record is uploaded after it (both pinned last in the
-    workflow), so a run cannot push its own; the next run's push sweeps them. Reads the source repository's artifact
+    workflow), so a run cannot push its own; the next run's push sweeps them. A run or continuity artifact is taken
+    only when the archive does not hold that run's own files (`HELD_AS`): its push failed, or it was not eligible. Reads
+    the source repository's artifact
     list (read-only), keeps unexpired artifacts of the wanted kinds from this repository's own `branch` runs whose
     artifact id is not in `known_ids`, downloads at most `limit` of them oldest first inside `budget` seconds, and
     checks each sha256 against the digest GitHub reports before storing it under the same
@@ -510,6 +517,15 @@ def sweep_artifacts(store, batch, repository, known_ids=(), gh_json=None, gh_byt
     outstanding = {identity: name for identity, name in pending.items()
                    if identity not in known and identity not in given_up}
     baseline = watermark is None
+    # Runs pushed as files, by this push (its rows are in the local store already) or an earlier one: their artifact
+    # is the same content zipped, and is not taken a second time.
+    pushed = {(row.get("kind"), str(row.get("run_id"))) for row in (*history, *(r for _, _, r in rows(store)))
+              if row.get("kind") in HELD_AS.values()}
+
+    def held(entry):
+        """An artifact already owed (pending) is never dropped here: it stays pending until archived or quarantined."""
+        return (str(entry.get("id")) not in outstanding
+                and (HELD_AS.get(artifact_kind(entry["name"])), str(entry["workflow_run"].get("id"))) in pushed)
 
     def wanted(entry):
         run = entry.get("workflow_run")
@@ -519,7 +535,8 @@ def sweep_artifacts(store, batch, repository, known_ids=(), gh_json=None, gh_byt
                 and isinstance(run, dict) and run.get("head_branch") == branch
                 # A fork's pull-request run can upload an artifact of any name from a branch it called main.
                 and type(run.get("repository_id")) is int and run.get("repository_id") == run.get("head_repository_id")
-                and ARTIFACT.match(_filename(entry)) is not None and type(size) is int and size <= max_bytes)
+                and ARTIFACT.match(_filename(entry)) is not None and type(size) is int and size <= max_bytes
+                and not held(entry))
 
     def lost(identity):
         """An expired wanted artifact is the sweep's to report when it was owed (pending) or is not older than the
@@ -696,6 +713,77 @@ def verify(store, present=None):
     if present:
         report["objects_not_reread"] = len((referenced & present) - set(objects))
     return report
+
+
+def history_problems(store):
+    """Commits of a cloned archive that did anything but add files or extend a manifest shard (`verify --history`).
+
+    `verify` compares the rows with the objects, so a manifest row deleted together with its object leaves nothing for
+    it to notice; the clone's own history does. A rewritten (force-pushed) history shows nothing here either: only an
+    inventory kept somewhere else can (`compare`)."""
+    top = git("rev-parse", "--show-toplevel", cwd=store, check=False).stdout.strip()
+    if not top or Path(top).resolve() != Path(store).resolve():
+        return ["no git history of this store here: --history needs a full clone"]
+    if git("rev-parse", "--is-shallow-repository", cwd=store).stdout.strip() != "false":
+        return ["the clone is shallow: --history needs a full clone"]
+    log = git("log", "--format=commit %H", "--no-renames", "--numstat", "--diff-filter=MDT", "-m", "HEAD", cwd=store)
+    problems, commit = [], None
+    for line in log.stdout.splitlines():
+        if line.startswith("commit "):
+            commit = line.split()[1][:12]
+        elif line.strip():
+            _, removed, name = line.split("\t", 2)
+            if removed != "0" or not name.startswith("manifests/"):
+                problems.append(f"commit {commit} rewrote or deleted {name}")
+    if git("status", "--porcelain", cwd=store).stdout.strip():
+        problems.append("the working tree differs from its last commit")
+    return problems
+
+
+def compare(store, inventories):
+    """The archive against inventories that do not come from it: what they list and it lacks.
+
+    A line is either a logical file (`path`, `sha256`) of an inventory kept elsewhere, or a GitHub artifact (`id`,
+    `name`, `digest`, `workflow_run`), as `gh api --paginate repos/O/R/actions/artifacts --jq '.artifacts[]'` prints
+    it. A run or continuity artifact counts as held when the archive has that run's own files."""
+    by_path, by_artifact, pushed = {}, {}, set()
+    for _, _, row in rows(store):
+        intact = object_path(store, row["sha256"]).is_file()
+        if not intact:
+            continue
+        by_path[row["path"]] = row["sha256"]
+        if row.get("artifact_id"):
+            by_artifact[str(row["artifact_id"])] = row["sha256"]
+        pushed.add((row.get("kind"), str(row.get("run_id"))))
+    listed, held, as_files, ignored, problems = 0, 0, 0, 0, []
+    for inventory in inventories:
+        for line in Path(inventory).read_text().splitlines():
+            if not line.strip():
+                continue
+            entry = json.loads(line)
+            if "path" in entry:
+                listed += 1
+                name, expected, actual = entry["path"], entry.get("sha256"), by_path.get(entry["path"])
+            elif artifact_kind(str(entry.get("name"))) != "other":
+                listed += 1
+                name = f"{entry['name']} (artifact {entry['id']})"
+                expected = str(entry.get("digest") or "").removeprefix("sha256:") or None
+                actual = by_artifact.get(str(entry["id"]))
+                run = str((entry.get("workflow_run") or {}).get("id"))
+                if actual is None and (HELD_AS.get(artifact_kind(entry["name"])), run) in pushed:
+                    as_files += 1
+                    continue
+            else:
+                ignored += 1
+                continue
+            if actual is None:
+                problems.append(f"{name}: not in the archive")
+            elif expected and expected != actual:
+                problems.append(f"{name}: the archive holds other bytes")
+            else:
+                held += 1
+    return dict(ok=listed > 0 and not problems, listed=listed, held=held, held_as_run_files=as_files, ignored=ignored,
+                problems=problems)
 
 
 def restore(store, out, prefix=""):
@@ -995,7 +1083,8 @@ def archive_run(runs, scratch, bundle=None, remote=None, source_repository=None,
             if repository.lower() == (environment.get("GITHUB_REPOSITORY") or "").lower():
                 raise SystemExit("refusing to push: the archive repository is the Brief repository itself")
             if not private_check(repository, token):
-                raise SystemExit("refusing to push: the archive repository could not be confirmed private")
+                raise SystemExit("refusing to push: the archive repository could not be confirmed private (first check "
+                                 "whether the token has expired or been revoked)")
             remote = f"https://github.com/{repository}.git"
         if scratch.exists():
             shutil.rmtree(scratch)
@@ -1097,6 +1186,10 @@ def main(argv=None):
     r.add_argument("--require-eligible", action="store_true")
     v = sub.add_parser("verify")
     v.add_argument("--store", required=True)
+    v.add_argument("--history", action="store_true", help="also refuse a clone whose history removed or rewrote a row")
+    c = sub.add_parser("compare")
+    c.add_argument("--store", required=True)
+    c.add_argument("--inventory", action="append", required=True)
     s = sub.add_parser("restore")
     s.add_argument("--store", required=True)
     s.add_argument("--out", required=True)
@@ -1129,6 +1222,12 @@ def main(argv=None):
         ok = True
     elif args.command == "verify":
         result = verify(args.store)
+        if args.history:
+            result["problems"] += history_problems(args.store)
+            result["ok"] = not result["problems"]
+        ok = result["ok"]
+    elif args.command == "compare":
+        result = compare(args.store, args.inventory)
         ok = result["ok"]
     elif args.command == "restore":
         result = restore(args.store, args.out, args.prefix)

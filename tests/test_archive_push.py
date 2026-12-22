@@ -312,7 +312,7 @@ def test_a_failed_push_is_reported_and_never_raises(tmp_path, monkeypatch, capsy
     (dict(MB_ARCHIVE_REPO="not a repository", MB_ARCHIVE_TOKEN=TOKEN), "must be OWNER/NAME"),
     (dict(MB_ARCHIVE_REPO="Owner/Brief", MB_ARCHIVE_TOKEN=TOKEN, GITHUB_REPOSITORY="owner/brief"),
      "the Brief repository itself"),
-    (dict(MB_ARCHIVE_REPO="owner/archive", MB_ARCHIVE_TOKEN=TOKEN), "could not be confirmed private"),
+    (dict(MB_ARCHIVE_REPO="owner/archive", MB_ARCHIVE_TOKEN=TOKEN), "expired or been revoked"),
 ])
 def test_a_switched_on_push_that_is_misconfigured_fails_visibly_before_any_git_command(tmp_path, monkeypatch,
                                                                                      environment, message):
@@ -385,8 +385,8 @@ def test_the_sweep_adds_earlier_runs_receipts_and_attempt_records_digest_checked
     actions = Actions()
     receipt = actions.add(11, "market-brief-receipt-2026-12-09-PREMARKET-500", dict(outcome="published"))
     attempt = actions.add(12, "market-brief-attempt-2026-12-09-PREMARKET")
-    actions.add(13, "market-brief-run-PREMARKET-500")            # the run folder is pushed by its own run
-    actions.add(14, "market-brief-continuity")
+    actions.add(13, "github-pages")
+    actions.add(14, "github-pages")
     actions.add(15, "market-brief-receipt-2026-12-09-OPEN_1M-501", expired=True)
     actions.add(16, "market-brief-receipt-2026-12-09-OPEN_1M-502", branch="feature")
     actions.add(17, "market-brief-receipt-2026-12-09-OPEN_1M-503", head=2)   # a fork's run
@@ -411,6 +411,90 @@ def test_the_sweep_adds_earlier_runs_receipts_and_attempt_records_digest_checked
     # Only the two wanted artifacts were downloaded, and a second sweep downloads nothing.
     assert sum("/zip" in request for request in actions.requests) == 2
     assert sweep(store, actions, known={"18"})["candidates"] == 0
+
+
+def test_the_sweep_takes_the_run_and_continuity_artifacts_of_a_run_the_archive_does_not_hold(tmp_path):
+    """MI-CHRISTMAS-02: a run whose push failed, or that was not eligible, is recovered by the next push."""
+    remote, actions = bare(tmp_path / "remote.git"), Actions()
+
+    def push_run(number, *, published=True, remote_url=remote):
+        runs = tmp_path / f"runs-{number}" / "runs"
+        run_folder(runs, published=published, continuity=dict(advanced=published))
+        (runs / "continuity").mkdir()
+        (runs / "continuity" / "bundle.json").write_text(json.dumps(dict(updated_by_run=f"live-{number}")))
+        # The run artifact is uploaded before the push step runs, as in the workflow.
+        actions.add(number * 10, f"market-brief-run-PREMARKET-{number}", run=number)
+        actions.add(number * 10 + 1, "market-brief-continuity", run=number)
+        bundle = runs / "continuity" / "bundle.json"
+        return tool.archive_run(runs, tmp_path / "scratch", bundle, str(remote_url), SOURCE,
+                                dict(GITHUB_RUN_ID=str(number), GITHUB_RUN_ATTEMPT="1"),
+                                gh_json=actions.json, gh_bytes=actions.bytes)
+
+    first = push_run(600)
+    assert first["state"] == "archived" and first["sweep"]["ingested"] == 0      # its own files are never taken twice
+    assert push_run(601, remote_url=tmp_path / "gone.git")["state"] == "failed"
+    third = push_run(602)
+    assert third["state"] == "archived" and third["sweep"]["ingested"] == 2      # run 601, both artifacts
+    rejected = push_run(603, published=False)
+    assert rejected["state"] == "not_eligible" and rejected["sweep"]["ingested"] == 2   # its evidence is kept
+    assert push_run(604)["sweep"]["ingested"] == 0
+    clone = full_clone(remote, tmp_path / "clone")
+    taken = {(row["kind"], row["run_id"]) for _, _, row in tool.rows(clone) if row["path"].startswith("artifacts/")}
+    assert taken == {("run", "601"), ("continuity", "601"), ("run", "603"), ("continuity", "603")}
+    listing = tmp_path / "github.jsonl"
+    listing.write_text("".join(json.dumps(entry) + "\n" for entry in actions.entries))
+    report = tool.compare(clone, [listing])
+    assert report["ok"] and (report["listed"], report["held"], report["held_as_run_files"]) == (10, 4, 6)
+
+
+def test_a_pending_run_artifact_stays_owed_after_a_rerun_pushed_the_runs_own_files(tmp_path):
+    actions, store = Actions(), tmp_path / "store"
+    actions.add(70, "market-brief-run-PREMARKET-700", run=700)
+    kept = actions.blobs.pop(70)
+    assert sweep(store, actions)["pending"] == 1
+    row = dict(path="runs/x", kind="run-file", run_id="700", size=1, sha256=tool.put(store, b"x"))
+    tool.add_rows(store, "rerun", [row])
+    actions.blobs[70] = kept
+    result = sweep(store, actions)
+    assert (result["ingested"], result["pending"], result["unresolved"]) == (1, 0, 0)
+
+
+def test_compare_names_what_an_outside_inventory_lists_and_the_archive_lacks(tmp_path):
+    store = small_store(tmp_path / "store")
+    row = tool.rows(store)[0][2]
+    inventory = tmp_path / "inventory.jsonl"
+
+    def report(*entries):
+        inventory.write_text("".join(json.dumps(entry) + "\n" for entry in entries))
+        return tool.compare(store, [inventory])
+
+    good = dict(path=row["path"], sha256=row["sha256"])
+    assert report(good)["ok"] and report(good)["held"] == 1
+    assert not report()["ok"]                                                    # an empty inventory proves nothing
+    assert "not in the archive" in report(good, dict(path="missing", sha256="0" * 64))["problems"][0]
+    assert "other bytes" in report(dict(good, sha256="0" * 64))["problems"][0]
+    absent = dict(id=9, name="market-brief-receipt-2026-12-09-PREMARKET-9", digest="sha256:0", workflow_run=dict(id=9))
+    assert "artifact 9" in report(absent)["problems"][0]
+    assert report(good, dict(absent, name="github-pages"))["ignored"] == 1
+    tool.object_path(store, row["sha256"]).unlink()
+    assert "not in the archive" in report(good)["problems"][0]
+
+
+def test_verify_history_catches_a_row_deleted_together_with_its_object(tmp_path, capsys):
+    remote = bare(tmp_path / "remote.git")
+    store = small_store(tmp_path / "store")
+    tool.push(store, str(remote), tmp_path / "work", "one")
+    clone = full_clone(remote, tmp_path / "clone")
+    assert tool.main(["verify", "--history", "--store", str(clone)]) == 0
+    shard, _, row = tool.rows(clone)[0]
+    git("rm", "-q", f"objects/{row['sha256'][:2]}/{row['sha256']}", f"manifests/{shard}", cwd=clone)
+    git("-c", "user.name=x", "-c", "user.email=x@invalid", "commit", "-qm", "gone", cwd=clone)
+    (clone / "manifests").mkdir(exist_ok=True)
+    assert tool.verify(clone)["ok"]                                              # nothing left to notice
+    capsys.readouterr()
+    assert tool.main(["verify", "--history", "--store", str(clone)]) == 1
+    assert "rewrote or deleted" in capsys.readouterr().out
+    assert tool.main(["verify", "--history", "--store", str(store)]) == 1        # not a clone: says so
 
 
 def test_the_sweep_stores_the_same_path_the_laptop_capture_uses(tmp_path):

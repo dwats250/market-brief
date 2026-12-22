@@ -59,7 +59,7 @@ def status(confirmation, run=None, rows=None, **changes):
     ("SPY outperforms QQQ into the close.", "not_met"),
     ("SLV stays higher and GLD and GDX trade positive.", "not_met"),
     ("SLV and GDX stay ahead of GLD", "met"),
-    ("XLRE and XLU stay atop sector returns into the close", "met"),
+    ("XLRE and XLU stay atop sector returns", "met"),
     ("XLRE stays the top sector", "met"),
     ("XLU stays the top sector", "not_met"),
     ("XLI closes below its 50DMA.", "met"),
@@ -109,6 +109,20 @@ def test_no_answer_where_the_prices_do_not_give_one():
     assert status("QQQ stays higher through the session") == "undecided"
     assert status("SPY stays higher through the session") == "not_met"
     assert status("QQQ stays higher for the session") == "undecided"
+    # So can "stays ... into the close": where it stood at noon is not in a closing price (Dec 15: XLRE and XLU).
+    for test in ("QQQ stays higher into the close", "QQQ holds above its prior close to the close",
+                 "QQQ remains ahead of SPY into the regular close", "QQQ is still positive into the close",
+                 "XLRE and XLU stay atop sector returns into the close", "QQQ positive into the close",
+                 "QQQ trades above its prior close into the close", "QQQ is higher as SPY stays lower into the close",
+                 "QQQ stays higher along with SLV into the close", "XLI stays below its 50DMA into the close"):
+        assert status(test) == "undecided", test
+    for test in ("SPY stays higher into the close", "SPY remains ahead of QQQ to the close",
+                 "XLU stays the top sector into the close", "XLI holds above its 50DMA into the close"):
+        assert status(test) == "not_met", test
+    # What happens at the close, or is a result of the day, is still proved by it.
+    for test in ("QQQ stays higher at the close", "QQQ stays higher by the close", "QQQ turns positive into the close",
+                 "QQQ closes higher into the close together with SLV", "QQQ outperforms SPY into the close"):
+        assert status(test) == "met", test
     # "In the session" can be proved by the close, never refuted by it: an earlier hour may have met it.
     for test in ("SPY turns positive in the session", "SPY reclaims its prior close in the session",
                  "SPY beats QQQ in the session", "SPY closes higher with QQQ in the session"):

@@ -1,5 +1,5 @@
 {% from "_amon_publication.html.j2" import disclosure, footer %}{% from "_amon_depth.html.j2" import depth_read, depth_held, depth_watch_prints %}<!doctype html>
-<html lang="en" data-session-date="{{ session.date }}"{% if not native %} data-checkpoint="{{ marker_checkpoint }}" data-evidence-cutoff="{{ technical.evidence_cutoff_utc }}"{% endif %}{% if data_only %} data-analysis="unavailable"{% endif %}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en" data-session-date="{{ session.date }}"{% if not native %} data-checkpoint="{{ marker_checkpoint }}" data-evidence-cutoff="{{ technical.evidence_cutoff_utc }}"{% endif %}{% if data_only %} data-analysis="unavailable"{% if earlier_analysis and not native %} data-earlier-analysis="published"{% endif %}{% endif %}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>{{ banner.title }} · Market Brief{% if native %} · Amon Hen{% endif %}</title>
 <style>

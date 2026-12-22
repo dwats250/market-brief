@@ -302,6 +302,7 @@ def _close_reason(record, packet):
 
 
 CARRY_PAST_PREMARKET = "carry_past_premarket"
+FIRST_WORDING = "first_analysis_wording"
 PAST_PREMARKET = ("there is no premarket read: no analysis of this session was accepted before this one; the prior "
                   "state is the previous session's close")
 
@@ -383,12 +384,30 @@ def admit_prior_state(bundle, packet, first=False):
 PAGE_TAG = re.compile(r"<html[^>]*>")
 
 
+def analysis_was_out(page, today):
+    """Whether `page`, the one main holds, shows that an analysis of the session `today` was published: it carries one,
+    or it has none itself and is marked as having replaced one (`earlier_analysis`)."""
+    tag = PAGE_TAG.search(page or "")
+    return bool(tag and f'data-session-date="{today}"' in tag[0]
+                and ('data-analysis="unavailable"' not in tag[0] or "data-earlier-analysis=" in tag[0]))
+
+
+def earlier_analysis(page, packet):
+    """What a page without an analysis must remember of the page it replaces: that one of this session was out.
+
+    An analysis can be published and its run still end cancelled. Its state is then not restored, and the next page has
+    no analysis; without the mark, nothing would be left to show that one was accepted. Only the two flags that rest
+    on "no analysis was accepted before" need it, so with both off no page has it."""
+    needed = experiments.enabled(FIRST_WORDING) or experiments.analysis_enabled(CARRY_PAST_PREMARKET)
+    return bool(needed and analysis_was_out(page, packet["run"]["session"]["date"]))
+
+
 def none_accepted_today(bundle, packet, note="", page=""):
     """Whether the stored state proves that no analysis of this session was accepted before this run.
 
     Proved only by the premarket and latest records both being sound and of earlier sessions: a record that is absent,
     was dropped (`note`, from `load_bundle`) or fails a check may have been this session's. `page` is the page main
-    holds: one of this session that is not marked as having no analysis shows that one was accepted.
+    holds: one that carries an analysis of this session, or replaced one, shows that one was accepted.
     """
     today = packet["run"]["session"]["date"]
     if note or ((bundle.get("interpretation") or {}).get("session") or {}).get("date") == today:
@@ -397,8 +416,7 @@ def none_accepted_today(bundle, packet, note="", page=""):
         record = bundle.get(slot)
         if _origin_reason(record, packet, "edition_state") or record["session"]["date"] >= today:
             return False
-    tag = PAGE_TAG.search(page or "")
-    return not (tag and f'data-session-date="{today}"' in tag[0] and 'data-analysis="unavailable"' not in tag[0])
+    return not analysis_was_out(page, today)
 
 
 def first_analysis(bundle, packet, note="", page=""):

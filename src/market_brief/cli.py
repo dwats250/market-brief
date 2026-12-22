@@ -17,6 +17,7 @@ from .collect import ALPACA_UNIVERSE, SourceError, alpaca_probe, collect_live, c
 from .context import analyst_context, edition_profile
 from .continuity import (
     ARTIFACT_NAME,
+    FIRST_WORDING,
     SLOTS,
     WORKFLOW_PATH,
     admit_interpretation,
@@ -26,6 +27,7 @@ from .continuity import (
     carried_state,
     compare_all,
     continuity_context,
+    earlier_analysis,
     edition_state,
     first_analysis,
     interpretation_record,
@@ -645,7 +647,10 @@ def run(args):
     packet["continuity"] = dict(status=prior["status"], reason=prior["reason"], anchors=prior["anchors"],
                                 comparisons=comparisons,
                                 unpublished=unpublished_anchors(prior["anchors"], published_page))
-    if kind == "synthesis" and checkpoint != "PREMARKET" and prior["status"] != "available":
+    # A page without an analysis keeps the mark that one of this session was out before it.
+    mark = dict(earlier_analysis=True) if earlier_analysis(published_page, packet) else {}
+    if (kind == "synthesis" and checkpoint != "PREMARKET" and prior["status"] != "available"
+            and experiments.enabled(FIRST_WORDING)):
         packet["continuity"]["first_analysis"] = first_analysis(bundle, packet, bundle_note, published_page)
     elif kind != "synthesis" and prior.get("first_analysis"):
         packet["continuity"]["first_analysis"] = prior["first_analysis"]  # the analysis this page will carry
@@ -788,7 +793,7 @@ def run(args):
                         raise
                     if not skipped:
                         record_rejection(folder, metadata, exc)  # a skipped synthesis sent nothing to reject
-                    return publish_data_only(packet, data_only, metadata, folder, mode, overseas)
+                    return publish_data_only(packet, dict(data_only, **mark), metadata, folder, mode, overseas)
                 if interpretation["origin"].get("checkpoint") == checkpoint:
                     # This checkpoint's own analysis already stands.
                     raise
@@ -813,7 +818,7 @@ def run(args):
                     # F2 (flag `source_health_gate`): the run's recorded error is the refusal that decided it, not the
                     # absent interpretation that merely preceded it.
                     raise ValueError(refusal if experiments.enabled("source_health_gate") else interpretation_note)
-                return publish_data_only(packet, data_only, metadata, folder, mode, overseas)
+                return publish_data_only(packet, dict(data_only, **mark), metadata, folder, mode, overseas)
             if kind == "refresh" or degraded:
                 if interpretation is None:
                     raise ValueError(interpretation_note)

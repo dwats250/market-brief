@@ -62,6 +62,9 @@ _LEG = re.compile(
 # "QQQ and XLK turn positive alongside XLC": the companions do the same. Nothing but a time or "while" may follow them,
 # so that "with XLK and XLU negative" is never read as XLK being positive.
 _BESIDE = re.compile(rf" (?:alongside|along with|together with|with) (?P<others>{_LIST}){_TIME}(?=$| while )")
+# "Stays ahead into the close" is about the way there. Only what happens at one moment ("closes", "turns", "reclaims")
+# or is a result of the day ("beats") is settled by the closing price whatever came before it.
+_AT_ONCE = re.compile(r" (?:clos|finish|end|turn|fall|reclaim|beat|outperform|outpace|trail|lag)")
 _JOIN = re.compile(r" (?:while|as|with|and) ")
 _UP = {"positive", "higher", "above", "ahead of", "stronger than", "beat", "beats", "outperform", "outperforms",
        "outpace", "outpaces"}
@@ -71,8 +74,10 @@ def _symbols(text):
     return [NAMES.get(name.lower(), name) for name in re.findall(_ONE, text)]
 
 
-def _whole(time):
-    return (time or "").startswith(("for ", "through"))
+def _whole(time, verb=""):
+    """Whether the words are about the whole way to the close; `verb` is the text that follows the instruments."""
+    time = time or ""
+    return time.startswith(("for ", "through")) or (time.startswith(("into ", "to ")) and not _AT_ONCE.match(verb))
 
 
 def _during(time):
@@ -84,7 +89,8 @@ def read_test(text):
 
     A clause is `dict(kind, who, up, whom, path)`: `sign` (against the prior close), `average` (against the 50-session
     average), `relative` (each of `who` against each of `whom`) or `rank` (`who` are the strongest, or weakest, of the
-    eleven sector funds). `path` marks "through the session", which a closing price can refute but not prove, `during`
+    eleven sector funds). `path` marks "through the session" and "stays ... into the close", which a closing price can
+    refute but not prove, `during`
     "in the session", which an earlier hour may have met, so that a closing price can prove it but not refute it.
     `beside` marks the companions of the clause before it ("alongside XLC"): the test is met only if they did the same,
     but it is not said to have failed on their account."""
@@ -103,14 +109,15 @@ def read_test(text):
             kind = ("average" if match["average"] or match["reclaimed"]
                     else "sign" if side or match["sign"] or match["reclaim"]
                     else "rank" if match["rank"] else "relative")
+        verb = text[match.end("who"):]
         word = side or match["sign"] or match["rel"] or match["relverb"] or "above"
         clauses.append(dict(kind=kind, who=_symbols(match["who"]), whom=_symbols(match["whom"] or ""),
                             line=bool(side or match["reclaim"]),
                             up="weakest" not in match["rank"] if match["rank"] else word in _UP,
-                            path=_whole(match["time"]), during=_during(match["time"]), beside=False))
+                            path=_whole(match["time"], verb), during=_during(match["time"]), beside=False))
         at = match.end()
         if match["sign"] and (beside := _BESIDE.match(text, at)):
-            clauses[-1]["path"] |= _whole(beside["time"])
+            clauses[-1]["path"] |= _whole(beside["time"], verb)
             clauses[-1]["during"] |= _during(beside["time"])
             clauses.append(dict(clauses[-1], who=_symbols(beside["others"]), beside=True))
             at = beside.end()

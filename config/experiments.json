@@ -17,7 +17,8 @@
     "distribution_adjusted_proxies": false,
     "distribution_note": false,
     "breadth_line": false,
-    "verdict_check": false
+    "verdict_check": false,
+    "first_analysis_wording": false
   },
   "analysis": {
     "context_projection": false,

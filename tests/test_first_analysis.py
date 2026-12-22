@@ -8,8 +8,15 @@ import json
 import pytest
 from test_cadence import TUE, Day, utc
 
-from market_brief import continuity
-from market_brief.continuity import advance_bundle, bundle_path, empty_bundle, write_bundle
+from market_brief import continuity, experiments
+from market_brief.continuity import (
+    CARRY_PAST_PREMARKET,
+    FIRST_WORDING,
+    advance_bundle,
+    bundle_path,
+    empty_bundle,
+    write_bundle,
+)
 from market_brief.render import render
 
 FRI = "2026-09-04"
@@ -21,6 +28,14 @@ OPENING, HOURLY = f"{TUE}T14:01:00+00:00", f"{TUE}T17:01:00+00:00"
 @pytest.fixture
 def day(monkeypatch, tmp_path):
     return Day(monkeypatch, tmp_path)
+
+
+@pytest.fixture(autouse=True)
+def wording(monkeypatch):
+    """The flag `first_analysis_wording` is on in these tests; the committed file has it off (tested below)."""
+    real = experiments.enabled
+    monkeypatch.setattr(experiments, "enabled", lambda name: name == FIRST_WORDING or real(name))
+    return real
 
 
 def friday(day):
@@ -123,3 +138,82 @@ def test_a_first_analysis_after_a_session_without_a_close(day):
     assert day.run(OPENING, "OPEN_30M") == 0
     assert ("First accepted analysis of this session; no earlier calls were available to review."
             in day.page("OPEN_30M"))
+
+
+def test_with_the_flag_off_nothing_changes_at_the_merge(day, monkeypatch, wording):
+    monkeypatch.setattr(experiments, "enabled", wording)
+    assert experiments.enabled(FIRST_WORDING) is False
+    friday(day)
+    day.run(f"{TUE}T13:01:00+00:00", "PREMARKET", fail_synthesis=True)
+    published(day, TUE, analysis=False)
+    assert day.run(OPENING, "OPEN_30M") == 0
+    assert "first_analysis" not in (day.folder("OPEN_30M") / "evidence.json").read_text()
+    assert "first_analysis" not in json.dumps(day.bundle())
+    assert OLD in day.page("OPEN_30M") and "accepted analysis" not in day.page("OPEN_30M")
+
+
+def test_turning_the_flag_off_does_not_reword_an_analysis_already_out(day, monkeypatch, wording):
+    friday(day)
+    assert day.run(OPENING, "OPEN_30M") == 0
+    monkeypatch.setattr(experiments, "enabled", wording)
+    assert day.run(HOURLY, "HOURLY_1300") == 0
+    assert "The 7:01 AM Vancouver time read was the first accepted analysis" in day.page("HOURLY_1300")
+
+
+MARK = ' data-earlier-analysis="published"'
+
+
+def cancelled_premarket(day):
+    """The premarket analysis was accepted and published, but its run ended cancelled, so the 9:31 run restores the
+    older bundle, finds no analysis of the session and replaces the page by one without an analysis."""
+    friday(day)
+    old, live = day.bundle(), day.root / "publish" / "index.html"
+    assert day.run(f"{TUE}T13:01:00+00:00", "PREMARKET", command="schedule") == 0
+    live.parent.mkdir(exist_ok=True)
+    live.write_text(day.page("PREMARKET"))
+    write_bundle(bundle_path(day.root), old)
+    assert day.run(f"{TUE}T13:31:00+00:00", "OPEN_1M", command="schedule") == 0
+    assert 'data-analysis="unavailable"' in day.page("OPEN_1M")
+    live.write_text(day.page("OPEN_1M"))
+
+
+def test_an_analysis_replaced_after_a_cancelled_run_is_remembered_by_the_page(day):
+    cancelled_premarket(day)
+    assert MARK in day.page("OPEN_1M").split("<head>")[0]
+    assert day.run(OPENING, "OPEN_30M") == 0
+    assert "First accepted analysis" not in day.page("OPEN_30M")
+    assert "This analysis had no earlier analysis to compare with" in day.page("OPEN_30M")
+
+
+def test_a_cancelled_run_does_not_give_the_same_watches_out_twice(day, monkeypatch, wording):
+    monkeypatch.setattr(experiments, "enabled", wording)  # the carry-over alone is enough to keep the mark
+    real = experiments.analysis_enabled
+    monkeypatch.setattr(experiments, "analysis_enabled",
+                        lambda name, path=None: name == CARRY_PAST_PREMARKET or real(name, path))
+    cancelled_premarket(day)
+    assert day.run(OPENING, "OPEN_30M") == 0
+    context = json.loads((day.folder("OPEN_30M") / "analyst_context.json").read_text())
+    assert context["prior_state"]["status"] == "cold_start"
+
+
+def test_the_mark_passes_from_one_page_without_an_analysis_to_the_next_and_not_to_amon_hen(day):
+    cancelled_premarket(day)
+    assert day.run(f"{TUE}T15:01:00+00:00", "HOURLY_1100", command="schedule") == 0
+    assert MARK in day.page("HOURLY_1100")
+    details = day.metadata("HOURLY_1100")["data_only"]
+    packet = json.loads((day.folder("HOURLY_1100") / "evidence.json").read_text())
+    assert MARK not in render(packet, data_only=details, target="amon_hen")[1]
+
+
+def test_no_mark_with_both_flags_off_or_where_no_analysis_was_out(day, monkeypatch, wording):
+    friday(day)
+    day.run(f"{TUE}T13:01:00+00:00", "PREMARKET", fail_synthesis=True)
+    published(day, TUE, analysis=False)
+    assert day.run(f"{TUE}T13:31:00+00:00", "OPEN_1M", command="schedule") == 0
+    assert "data-earlier-analysis" not in day.page("OPEN_1M")
+    monkeypatch.setattr(experiments, "enabled", wording)
+    published(day, TUE)
+    assert day.run(f"{TUE}T15:01:00+00:00", "HOURLY_1100", command="schedule") == 0
+    assert 'data-analysis="unavailable"' in day.page("HOURLY_1100")
+    assert "data-earlier-analysis" not in day.page("HOURLY_1100")
+    assert "earlier_analysis" not in day.metadata("HOURLY_1100")["data_only"]

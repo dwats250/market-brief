@@ -2246,7 +2246,8 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
                       if interpreted["checkpoint"] == "PREMARKET"
                       else first_analysis_note(first, pacific_time(interpreted["target_time"]) if carried else None)
                       if (first := (packet.get("continuity") or {}).get("first_analysis"))
-                      # Evidence stored before MI-CHRISTMAS-02: its published pages are rendered again as they were.
+                      # Evidence without the key (flag `first_analysis_wording` off, or older than it): its published
+                      # pages are rendered again as they were.
                       else "First edition of this session; nothing is carried forward yet.")
 
     cuttingboard = packet["cuttingboard"]
@@ -2530,7 +2531,7 @@ def data_only_view(packet, data_only, view, prices, upcoming):
         why = (f"No analysis of this session has been accepted, so the {clock} update carries no analysis and no "
                "analysis was requested for it")
     return dict(
-        data_only=True,
+        data_only=True, earlier_analysis=bool(data_only.get("earlier_analysis")),
         banner=dict(title=DATA_ONLY_HEADING, limitation="", refs=[], evidence_ids=[]),
         character=f"{day:%A, %B} {day.day}, {day.year} · {edition} ({checkpoint})",
         character_ids=[], character_refs=[], summary=[], take=None, rates_lead=None, shift=None,

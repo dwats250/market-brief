@@ -53,6 +53,10 @@ page the section names its source ("From the 8:01 AM read"). Nothing is re-worde
 **Session-start note (-02).** "First edition of this session; nothing is carried forward yet." is omitted when
 the record shows what the read inherited from an earlier session (it would contradict it). On a page that carries
 the read it is dated to the read: "The 8:01 AM read had no earlier edition of this session to carry forward."
+An edition whose evidence has `continuity.first_analysis` (docs/BRIEF_SCHEMA.md) says instead "First accepted analysis
+of this session; earlier calls from the previous session were not reviewed." or one of its variants, and "The 8:01 AM
+Vancouver time read was the first accepted analysis of this session; ..." on a page that carries the read. That note is
+printed as it comes: the omission above does not apply to it.
 
 **Change windows (-02).** What changed shows the read's own window (since the analysis) before the latest step
 (since the preceding edition). The same windows, rows and words.

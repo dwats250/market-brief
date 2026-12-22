@@ -31,7 +31,10 @@ FLAGS = ("source_health_gate", "session_handoff_line", "continuity_line", "sessi
          "breadth_line",
          # MI-CHRISTMAS-02: says under a verdict on an earlier watch when the closing prices contradict the watch's own
          # stated confirmation (`verdict_check`). Stored with the analysis; no request, verdict or word changes.
-         "verdict_check")
+         "verdict_check",
+         # MI-CHRISTMAS-03, reader wording: an analysis written with no earlier one of its session says so, and that the
+         # previous session's calls were not reviewed (`continuity.first_analysis`). No request or record changes.
+         "first_analysis_wording")
 
 
 def section(name, path=None):

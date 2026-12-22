@@ -99,16 +99,33 @@ only inside the three continuity records above.
 
 ### An analysis with no earlier edition of its session
 
-`continuity.first_analysis` in the evidence, kept in the edition state (`observed`) for the refreshes that follow, is
-present only on an analysis written after the premarket checkpoint with no accepted state of its session. `first` is
+`continuity.first_analysis` (flag `first_analysis_wording` in `config/experiments.json`, off) in the evidence, kept in the
+edition state (`observed`) for the refreshes that follow, is present only on an analysis written after the premarket
+checkpoint with no accepted state of its session. `first` is
 true only when the stored state proves that no analysis of the session was accepted before it; `unreviewed` is true when
 the previous session's close held watches or relationships, which this analysis was not given. The page then says "First
 accepted analysis of this session; earlier calls from the previous session were not reviewed." It is reader wording:
 the analyst's context never holds it, and neither does the interpretation record, which Amon Hen works out again with
-its own code. Evidence without the key was written before it existed, and its pages keep the sentence they were
-published with, so no published page changes. **Amon Hen first:** until its copy of `render.py` knows the key it prints
-the old sentence; bringing the change there after such a page is out would change that page, and its sealed history
-refuses that.
+its own code. Evidence without the key (the flag was off, or it did not exist yet) keeps the old sentence, "First edition
+of this session; nothing is carried forward yet.", so no published page changes. Refreshes follow the analysis they
+carry, whatever the flag says by then.
+
+**Amon Hen first, and then not back.** Two limits, both rehearsed on a copy of the publication (2026-12-22):
+
+- Until Amon Hen's copy of `render.py` knows the key it prints the old sentence. Bringing the change there after such a
+  page is out would change that page, and its sealed history refuses that. So Amon Hen's release must be live and
+  verified before the flag goes on here.
+- Once a page with the new sentence is out on Amon Hen, Amon Hen cannot go back to a release before this one (its commit
+  must hold `render.first_analysis_note`): the older code would print the old sentence on that page, sealed history
+  refuses the build, and **no later edition is published** until the newer code is back. To undo the wording, set the
+  flag to `false` here and leave Amon Hen's code in place.
+
+**A run that ends cancelled.** An analysis can be published and its run still end cancelled; its state is then not
+restored, and the next page has no analysis and replaces it. While this flag or `carry_past_premarket` is on, a page
+without an analysis therefore carries `data-earlier-analysis="published"` on its `html` element (and
+`data_only.earlier_analysis` in `metadata.json`) when the page it replaces showed an analysis of the same session or
+carried that mark. `none_accepted_today` reads it, so `first` is not claimed and the previous session's watches are not
+given out a second time. No reader sees it, and Amon Hen's pages do not have it.
 
 ### A verdict the closing prices contradict
 
@@ -122,7 +139,12 @@ it is in the grammar of `market_brief.verdict_check`. Anything else is left with
 the line than the SMALL magnitude of `config/magnitude.json` (0.25 points), a session outside the `covered` period of
 `config/ex_dates.json`, and a result that a payout could have made. A payout can only lower a fund's price, so a fund
 that closed above a line, or ahead of an instrument that made no payout, did so whatever the payout was; that it closed
-below or behind decides nothing. A fund may have made one when a record of any status lists it, on any day when no
+below or behind decides nothing. A closing price cannot prove a test about the way there: "through the session", or
+"stays", "holds", "remains", "trades" or "is" with "into the close" or "to the close", can be refuted by it and is
+otherwise left without a word. "Closes", "turns", "falls", "reclaims" and comparisons of the day ("beats", "outperforms")
+are read at the close. Two limits are accepted and are why the line begins "On closing prices": "stays higher" with no
+word of time is read at the close, and "turns positive", "reclaims" or "trades above", unless "in the session" is added,
+is refuted by the close although an earlier hour may have met it. A fund may have made one when a record of any status lists it, on any day when no
 issuer's schedule in the table covers it (individual shares, and QQQ, whose one date comes from vendors), or, for an
 average, when its fifty sessions reach outside the period. The absence of an
 entry does not mean that a verdict was found right.
@@ -152,7 +174,8 @@ in full, and no second request is made. An unlisted rule changes nothing.
   other measure is admitted, nor an instrument the test only mentions, and a test whose subject is not plain admits
   nothing (`continuity.averaged`). The watch must be declared for a close (SESSION or NEXT_CLOSE) and its horizon be
   that session's official one; the row must carry a date and no time, and that exact date. A horizon print is still
-  required beside it. It does not judge whether the verdict is right.
+  required beside it. It does not judge whether the verdict is right, so **it is not to be listed while the flag
+  `verdict_check` is off**: alone it would have published "weakened" on 2026-12-22 for a test that was met.
 
 Absent source evidence cannot be recovered through model confidence. "No major
 news" is forbidden when collection only checked Fed releases. "No matching

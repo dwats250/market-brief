@@ -1,4 +1,4 @@
-"""`raised_input_limit` (analysis flag, off): an edition over its input budget is sent instead of refused."""
+"""`raised_input_limit` (analysis flag, on): an edition over its input budget is sent instead of refused."""
 
 import json
 
@@ -26,12 +26,23 @@ def sized(size):
     return packet, context
 
 
-def test_ships_off_and_the_raised_limit_covers_both_analyst_editions():
+def test_is_on_as_committed_and_the_raised_limit_covers_only_the_two_analyst_editions():
     listed = json.loads((ROOT / "config/experiments.json").read_text())["analysis"]
-    assert listed["raised_input_limit"] is False
+    assert listed["raised_input_limit"] is True and experiments.analysis_enabled("raised_input_limit") is True
+    profiles = editions_config()["profiles"]
+    assert {name for name, profile in profiles.items() if "input_limit_raised_bytes" in profile} == {"rich", "opening"}
     for name in ("rich", "opening"):
-        profile = editions_config()["profiles"][name]
-        assert (profile["input_limit_bytes"], profile["input_limit_raised_bytes"]) == (64000, 80000)
+        assert (profiles[name]["input_limit_bytes"], profiles[name]["input_limit_raised_bytes"]) == (64000, 80000)
+
+
+def test_the_committed_switch_sends_up_to_the_raised_limit_and_no_further():
+    """No stand-in here: the committed files decide."""
+    for size in (64001, 80000):
+        packet, context = sized(size)
+        assert len(synthesize.construct_prompt(packet, context=context)[1].encode()) == size
+    context["padding"] += "x"
+    with pytest.raises(ValueError, match="exceeds the rich edition budget: 80001 bytes > 80000"):
+        synthesize.construct_prompt(packet, context=context)
 
 
 @pytest.mark.parametrize("on", [False, True])

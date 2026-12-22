@@ -1,4 +1,4 @@
-"""One faulty optional record no longer costs the whole paid analysis (rule `optional-record.v1`, off unless listed).
+"""One faulty optional record no longer costs the whole paid analysis (rule `optional-record.v1`, enabled).
 
 On 2026-12-21 the PREMARKET analysis was discarded because one watch of three cited only SMALL observations. With the
 rule on, that one record is withheld and the unchanged validator runs in full on the rest. These tests pin what must
@@ -225,7 +225,7 @@ def receipt(day, checkpoint, now):
 
 
 def test_a_contained_day_says_so_everywhere_and_carries_nothing_of_the_withheld_watch(day, monkeypatch, capsys):
-    monkeypatch.setattr(synthesize, "enabled_repairs", lambda config=None: ON)
+    assert synthesize.enabled_repairs() == ON  # the committed configuration, not a stand-in
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
     contexts = {}
     returned = answering(day, contexts)
@@ -260,7 +260,8 @@ def test_a_contained_day_says_so_everywhere_and_carries_nothing_of_the_withheld_
     assert "withheld" not in receipt(day, "OPEN_30M", f"{TUE}T14:05:00+00:00")["synthesis"]
 
 
-def test_the_same_day_with_the_committed_configuration_is_rejected_as_before(day):
+def test_the_same_day_with_the_rule_unlisted_is_rejected_as_before(day, monkeypatch):
+    monkeypatch.setattr(synthesize, "enabled_repairs", lambda config=None: {COMPARISON_ALIAS})  # the rollback
     contexts = {}
     returned = answering(day, contexts)
     assert day.run(f"{TUE}T13:01:00+00:00", "PREMARKET", command="schedule", wire=True) == 0

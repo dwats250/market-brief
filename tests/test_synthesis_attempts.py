@@ -452,7 +452,8 @@ def test_no_hook_and_no_attempt_when_nothing_is_sent(monkeypatch):
         synthesize_openrouter(fixture_packet(), requester=must_not_send, on_request=hooks.append)
     assert not hasattr(exc.value, "attempt")
     real = module.edition_profile
-    monkeypatch.setattr(module, "edition_profile", lambda checkpoint: dict(real(checkpoint), input_limit_bytes=100))
+    monkeypatch.setattr(module, "edition_profile", lambda checkpoint: dict(
+        real(checkpoint), input_limit_bytes=90, input_limit_raised_bytes=100))
     with pytest.raises(ValueError, match="exceeds the rich edition budget") as exc:
         synthesize_openrouter(fixture_packet(), api_key="k", requester=must_not_send, on_request=hooks.append)
     assert not hasattr(exc.value, "attempt") and hooks == []

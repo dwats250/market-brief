@@ -167,9 +167,9 @@ def test_a_repair_that_does_not_rescue_the_response_archives_the_original():
     assert [r["path"] for r in excinfo.value.attempt["repairs"]] == ["watch_updates[0].evidence_ids"]
 
 
-def test_the_repair_is_enabled_in_configuration():
-    from market_brief.synthesize import enabled_repairs
-    assert enabled_repairs() == {COMPARISON_ALIAS}
+def test_only_this_repair_and_the_optional_record_rule_are_enabled_in_configuration():
+    from market_brief.synthesize import OPTIONAL_RECORD, enabled_repairs
+    assert enabled_repairs() == {COMPARISON_ALIAS, OPTIONAL_RECORD}
 
 
 def test_the_page_and_its_markdown_disclose_the_rewrite():

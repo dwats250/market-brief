@@ -1110,7 +1110,7 @@ DB25_EDITS = {
         "actions/upload-artifact@v4",
     "actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0":
         "actions/configure-pages@v5",
-    "actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1":
+    "actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0":
         "actions/upload-pages-artifact@v3",
     "actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5":
         "actions/deploy-pages@v4",

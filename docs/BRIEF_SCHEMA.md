@@ -97,6 +97,19 @@ only inside the three continuity records above.
 | `metadata.json` | — | Hashes (prompt provenance is the prompt hash), model identity/route/profile/usage, validation, continuity outcome; on synthesis editions, `editorial` overshoots and advisory `style` telemetry, never a gate; a rejected generation keeps its call, route and (when a response arrived) usage and cost |
 | `runs/attempts/<session>-<checkpoint>.json` | `market-brief.synthesis-attempt.v1` | Attempt accounting, never continuity: written before a production synthesis sends its provider request, uploaded as `market-brief-attempt-<session>-<checkpoint>`; the scheduler never pays twice for a checkpoint that has one |
 
+### A verdict the closing prices contradict
+
+`verdict_checks` (flag `verdict_check` in `config/experiments.json`, off; absent when there is nothing to say) lists, in
+the interpretation record, each verdict on an expired watch whose own stated confirmation the completed session
+contradicts: `strengthened` though it was not fully met, or any other verdict though it was met. Each entry has `path`,
+`carried_id`, `assessment`, `status` (`met`, `not_met`), `session`, `facts` (the instruments that decide it) and `text`,
+the sentence printed under the verdict on this page and on every refresh that carries the analysis. The verdict, its
+reason and the analyst's request are never changed, and no analysis is refused. A test is read only when every word of
+it is in the grammar of `market_brief.verdict_check`; anything else, a result within 0.05 points of the line, and a day
+with a listed payout are left without a word, so the absence of an entry does not mean that a verdict was found right.
+Pages print the stored `text`, so turning the flag off never changes an edition already written. A reader that does not
+know the key ignores it and shows the verdict alone.
+
 ### Repairs of a returned response
 
 `analyst.repairs` in `config/editions.json` lists the enabled rules; each is applied to a copy, the validator then runs

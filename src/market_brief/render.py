@@ -2056,6 +2056,7 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
     prior = interpretation["prior_state"]
     available = prior.get("status") == "available"
     updates = {u["carried_id"]: u for u in narrative.get("watch_updates", [])}
+    checks = {check["carried_id"]: check["text"] for check in interpretation.get("verdict_checks") or []}
     carried_watches = []
     for watch in prior.get("watches", []) if available else []:
         update = updates.get(watch["id"])
@@ -2077,6 +2078,7 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
             evaluability=watch["evaluability"], payout_decides=watch.get("payout_decides", []),
             assessment=update["assessment"] if update else "",
             reason=expand(update["reason"]) if update else "",
+            check=checks.get(watch["id"], ""),  # our own line beside the verdict, never a change to it
             evidence_ids=update["evidence_ids"] if update else watch["evidence_refs"],
             refs=(refs(update["evidence_ids"]) if update
                   else [dict(ref, anchor=ref["id"] in (watch.get("values") or {}),
@@ -2136,7 +2138,8 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
         return {i for i in ids if ":" not in i}
 
     ranked = [[dict(kind="watch", text=c["hypothesis"], assessment=c["assessment"], reason=c["reason"],
-                    payout_decides=c["payout_decides"], evidence_ids=c["evidence_ids"], refs=c["refs"])
+                    payout_decides=c["payout_decides"], evidence_ids=c["evidence_ids"], refs=c["refs"],
+                    check=c["check"])
                for c in verdicts],
               [dict(kind="relationship", text=expand(r["statement"]), assessment=r["assessment"],
                     reason=expand(r["reason"]), evidence_ids=r["evidence_ids"], refs=refs(r["evidence_ids"]))
@@ -2584,6 +2587,8 @@ def markdown(view):
                              f"{refs(item['evidence_ids'])}")
             if item.get("payout_decides"):
                 lines.append(f"  - The payout decides this: {esc('; '.join(item['payout_decides']))}.")
+            if item.get("check"):
+                lines.append(f"  - {esc(item['check'])}")
             for move in item.get("moves", []):
                 # Before → after, with its window: two measurements, never a path.
                 lines.append(f"  - {esc(move['label'])} · {move['earlier']['display']} → "
@@ -2620,7 +2625,8 @@ def markdown(view):
     if nxt["retired"]:
         count = len(nxt["retired"])
         lines.append(f"- Earlier watches · {count} ended without a verdict: "
-                     + " · ".join(f"{esc(c['hypothesis'])} {esc(c['reason'])}".strip() for c in nxt["retired"]))
+                     + " · ".join(" ".join(filter(None, (esc(c["hypothesis"]), esc(c["reason"]), esc(c["check"]))))
+                                  for c in nxt["retired"]))
     for a in nxt["attention"]:
         lines.append(f"- **{esc(a['display_symbol'])}** — {esc(a['why'] or a['reason'])} "
                      f"({esc(a['trigger'])} · {esc(a['date_label'])}) {refs(a['evidence_ids'])}")

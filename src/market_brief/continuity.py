@@ -15,7 +15,7 @@ from pathlib import Path
 
 import exchange_calendars as xcals
 
-from . import experiments
+from . import experiments, verdict_check
 from .curve import SPREAD_CHANGE, SPREAD_LEVEL, stale_movement
 from .evidence import (
     ET,
@@ -1219,6 +1219,9 @@ def interpretation_record(packet, narrative, context=None, app_version="", conte
     withheld = withheld_records(repairs)
     if withheld:
         record["withheld"] = withheld
+    checks = verdict_check.findings(packet, narrative, context)
+    if checks:  # absent otherwise (flag `verdict_check`)
+        record["verdict_checks"] = checks
     return _hashed(record)
 
 

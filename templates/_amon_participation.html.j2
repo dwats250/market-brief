@@ -29,6 +29,7 @@
 </figure>
 {% if pv.sentence and not (composition and pv.indexes|selectattr('status', 'equalto', 'measured')|list|length == pv.indexes|length) %}<p class="partic-read">{{ pv.sentence }}</p>{% endif %}
 {% if pv.concentration_sentence %}<p class="partic-note">{{ pv.concentration_sentence }}</p>{% endif %}
+{% if pv.payout_note %}<p class="partic-note">{{ pv.payout_note }}</p>{% endif %}
 {% if pv.not_measured_note %}<p class="fine">{{ pv.not_measured_note }}</p>{% endif %}
 {% call ah.explore('explore-participation', 'Exact values and how this is read', 'The Lab’s figures, the rule and its limits') %}
 {% if composition %}<p class="fine partic-source">{{ pv.source_line }}</p>{% endif %}<dl class="x-rows">{% for v in pv['values'] %}<div><dt>{{ v.label }}<small>{{ v.clock }}</small></dt><dd><b class="ah-num">{{ v.display }}</b></dd></div>{% endfor %}</dl>

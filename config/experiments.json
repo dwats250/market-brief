@@ -15,7 +15,8 @@
     "analysis_depth": false,
     "brief_composition": false,
     "distribution_adjusted_proxies": false,
-    "distribution_note": false
+    "distribution_note": false,
+    "breadth_line": false
   },
   "analysis": {
     "context_projection": false,
@@ -29,6 +30,9 @@
   },
   "session_timeline": {},
   "distribution_note": {
+    "from_session": null
+  },
+  "breadth_line": {
     "from_session": null
   }
 }

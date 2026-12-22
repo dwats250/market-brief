@@ -25,7 +25,10 @@ FLAGS = ("source_health_gate", "session_handoff_line", "continuity_line", "sessi
          "distribution_adjusted_proxies",
          # MI-CHRISTMAS-01 (DB-01), native reading surface only: says which moves may include a payout (`ex_dates`). It
          # also needs `distribution_note.from_session` in the same file; earlier sessions' pages never change.
-         "distribution_note")
+         "distribution_note",
+         # MI-CHRISTMAS-02, native reading surface only: one sentence of S&P 500 breadth at the open (`breadth_line`).
+         # It also needs `breadth_line.from_session` in the same file and the desk's kept Lab figures.
+         "breadth_line")
 
 
 def section(name, path=None):

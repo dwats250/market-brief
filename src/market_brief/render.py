@@ -2920,7 +2920,7 @@ def define_tickers(page):
 
 
 # The views a reading desk may hand the native page (MI-CONVERGENCE-05). Each is None unless its flag is on.
-DESK_VIEWS = ("analysis_depth", "participation_view")
+DESK_VIEWS = ("analysis_depth", "participation_view", "breadth_line")
 
 
 def render(packet, narrative=None, context=None, interpretation=None, glance=None, repairs=None, degraded=None,

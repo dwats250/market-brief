@@ -352,6 +352,7 @@ def _real_shape(session):
     def shape(d):
         d["breadth"]["SPX"].update(adv_pct=adv_s, median_pct=med_s)
         d["breadth"]["NDX"].update(adv_pct=adv_n, median_pct=med_n)
+        d["breadth"]["SPX"]["eqw_mean_pct"] = rsp   # rule /2 reads RSP against its members
         d["index_moves"]["SPX"].update(pct=spy, equal_weight=dict(symbol="RSP", pct=rsp))
         d["index_moves"]["NDX"].update(pct=qqq, equal_weight=dict(symbol="QEW", pct=qew))
         d["spreads"]["RSP/SPY"]["pp"], d["spreads"]["QEW/QQQ"]["pp"] = gap_s, gap_n

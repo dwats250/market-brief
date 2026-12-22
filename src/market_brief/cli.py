@@ -11,7 +11,17 @@ import webbrowser
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from . import __version__, editorial, experiments, glance, official_background, outcomes, payouts, run_archive
+from . import (
+    __version__,
+    beneath,
+    editorial,
+    experiments,
+    glance,
+    official_background,
+    outcomes,
+    payouts,
+    run_archive,
+)
 from . import audit as receipt_audit
 from .collect import ALPACA_UNIVERSE, SourceError, alpaca_probe, collect_live, cuttingboard_record
 from .context import analyst_context, edition_profile
@@ -685,6 +695,9 @@ def run(args):
     glance_record = (glance.resolve(target, packet["run"]["session"], checkpoint)
                      if mode == "LIVE" and not experiment else None)
     overseas = glance.view(glance_record)
+    # Display only, kept in the run's own `beneath.json`: never in the packet, so the evidence, its hash, continuity and
+    # the analyst's context are unchanged; switches off, nothing is measured or written.
+    beside = beneath.resolve(packet, checkpoint) if mode == "LIVE" and not experiment else None
     if kind != "synthesis" and prior.get("market_state"):
         # A deterministic page may need the session's last live market snapshot for "Since the analysis" when its
         # own prints cannot be compared (the close's are all DELAYED). A synthesis's evidence never carries it.
@@ -938,6 +951,7 @@ def run(args):
         metadata["completed_at"] = datetime.now(timezone.utc).isoformat()
         # Run archive v2: the carried interpretation record and the glance as data, beside the page (never a gate).
         run_archive.complete(folder, metadata, interpretation, glance_record, overseas)
+        beneath.write(folder, metadata, beside)
         try:
             write_json(folder / "metadata.json", metadata)
         except OSError:

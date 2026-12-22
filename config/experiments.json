@@ -23,7 +23,12 @@
     "target_range_line": false,
     "nyfed_notice": false,
     "absent_credit_liquidity": false,
-    "official_background": false
+    "official_background": false,
+    "beneath_prices": false,
+    "beneath_participation": false,
+    "beneath_contribution": false,
+    "beneath_markets": false,
+    "beneath_records": false
   },
   "analysis": {
     "context_projection": false,
@@ -56,5 +61,9 @@
   },
   "official_background": {
     "from_session": null
+  },
+  "beneath": {
+    "from_session": null,
+    "rights": "private"
   }
 }

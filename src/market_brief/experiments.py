@@ -49,7 +49,12 @@ FLAGS = ("source_health_gate", "session_handoff_line", "continuity_line", "sessi
          "absent_credit_liquidity",
          # The rate on reserve balances, repo and the financial stress index, kept beside the run after the edition is
          # finished and shown on the native page only. Three more public requests per run.
-         "official_background")
+         "official_background",
+         # MI-CHRISTMAS-03, display only (`beneath`): twelve more funds and companies on the run's own price requests,
+         # kept out of the evidence and the analyst's request; three measures of them; and the rules that decide whether
+         # one earns space. Records also need `beneath.from_session` in the same file. Each does nothing without the
+         # first, and the last nothing without the measures.
+         "beneath_prices", "beneath_participation", "beneath_contribution", "beneath_markets", "beneath_records")
 
 
 def section(name, path=None):

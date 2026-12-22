@@ -127,6 +127,17 @@ def desk_views(editions, input_dir, participation_dir=None, breadth_dir=None):
         for index, edition in enumerate(editions):
             views[index]["official_background"] = official_background.view(
                 official_background.from_archive(input_dir / edition["entry"]["file"]), edition["packet"])
+    if experiments.enabled("beneath_records"):
+        # Read from the edition's own archive; a later page also reads its session's opening edition, never another's.
+        from . import beneath, breadth_line
+        stored = [beneath.read(input_dir / e["entry"]["file"]) for e in editions]
+        opened = {s["session"]: s for s in stored if s and s["checkpoint"] == "OPEN_30M"}
+        for index, found in enumerate(stored):
+            if found and not editions[index]["kwargs"].get("data_only"):
+                kept = Path(breadth_dir) / f'{found["session"]}.json' if breadth_dir is not None else None
+                view = beneath.desk(found, opened.get(found["session"]), kept and breadth_line.reading(kept))
+                if view:
+                    views[index]["beneath"] = view
     return [view or None for view in views]
 
 

@@ -183,17 +183,17 @@ def test_not_met_is_said_only_when_every_part_failed():
 
 
 @pytest.mark.parametrize("text, before, after, state", [
-    ("XLK holds its gain", 1.42, 2.40, "met"),
-    ("XLK holds its gain", 1.42, 1.42, "met"),
-    ("XLK holds most of its gain", 1.42, 2.40, "met"),
-    ("XLK holds its gain", 1.42, 1.41, "needs_judgement"),
-    ("XLK holds its gain", None, 2.40, "needs_judgement"),
-    ("XLK holds its gain", -0.4, 2.40, "needs_judgement"),  # there was no gain to hold
+    ("XLK holds its gain", 1.5, 2.5, "met"),
+    ("XLK holds its gain", 1.5, 1.5, "met"),
+    ("XLK holds most of its gain", 1.5, 2.5, "met"),
+    ("XLK holds its gain", 1.5, 1.4, "needs_judgement"),
+    ("XLK holds its gain", None, 2.5, "needs_judgement"),
+    ("XLK holds its gain", -0.4, 2.5, "needs_judgement"),  # there was no gain to hold
     # The opening's gain, or the premarket's, need not be the one it had when the words were written.
-    ("XLK holds its opening gain", 1.42, 2.40, "needs_judgement"),
+    ("XLK holds its opening gain", 1.5, 2.5, "needs_judgement"),
     # The way there is still not in a closing price.
-    ("XLK holds its gain through the session", 1.42, 2.40, "evidence_missing"),
-    ("XLK holds its gain into the close", 1.42, 2.40, "evidence_missing"),
+    ("XLK holds its gain through the session", 1.5, 2.5, "evidence_missing"),
+    ("XLK holds its gain into the close", 1.5, 2.5, "evidence_missing"),
 ])
 def test_a_gain_at_least_as_large_as_when_the_watch_was_written_is_held(text, before, after, state):
     assert closing(text, "", dict(XLK=after), first={} if before is None else dict(XLK=before))[0] == state
@@ -524,15 +524,15 @@ def test_a_payout_day(text, prints, found):
 
 
 @pytest.mark.parametrize("text, prints, said", [
-    ("QQQ closes lower", dict(QQQ=-5.48), 
-     "we hold no confirmed payout dates for QQQ that cover Dec 15. QQQ −5.48%."),
-    ("QQQ closes behind SPY", dict(QQQ=-5.48, SPY=-3.51),
+    ("QQQ closes lower", dict(QQQ=-5.4), 
+     "we hold no confirmed payout dates for QQQ that cover Dec 15. QQQ −5.40%."),
+    ("QQQ closes behind SPY", dict(QQQ=-5.4, SPY=-3.4),
      "we hold no confirmed payout dates for QQQ that cover Dec 15."),
     ("AMZN closes below its 50-day average", dict(AMZN=-6.0),
      "we hold no confirmed payout dates for AMZN that cover the average’s 50 sessions."),
 ])
 def test_what_an_open_payout_means_is_that_we_hold_no_dates(text, prints, said):
-    """"A payout cannot be ruled out as the reason" was not true in plain words of a fall of 5.48%."""
+    """"A payout cannot be ruled out as the reason" was not true in plain words of a fall of more than five percent."""
     confirm, _, line = closing(text, "", prints)
     assert confirm == "payout" and said in line["text"] and "ruled out" not in line["text"]
 

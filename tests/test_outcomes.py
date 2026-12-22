@@ -33,7 +33,8 @@ def tables(monkeypatch, tmp_path):
     table = json.loads(ex_dates.CONFIG.read_text())
     path = tmp_path / "ex_dates.json"
     path.write_text(json.dumps(table | dict(
-        covered={"from": "2026-01-01", "through": "2027-12-31"},
+        covered=[dict(span, **{"from": "2026-01-01", "through": "2027-12-31"}, admitted_at="2026-01-01T00:00:00+00:00")
+                 for span in table["covered"]],
         records=[dict(row, admitted_at="2026-01-01T00:00:00+00:00") for row in table["records"]])))
     monkeypatch.setattr(ex_dates, "CONFIG", path)
     real = experiments.load
@@ -546,10 +547,21 @@ def test_a_payout_listed_inside_the_average_is_said_so():
 def test_outside_the_payout_tables_period_only_what_stands_in_spite_of_one_is_said(monkeypatch, tmp_path):
     table = json.loads(ex_dates.CONFIG.read_text())
     path = tmp_path / "narrow.json"
-    path.write_text(json.dumps(table | dict(covered={"from": PAID, "through": PAID})))
+    path.write_text(json.dumps(table | dict(covered=[
+        dict(span, **{"from": PAID, "through": PAID}) for span in table["covered"]])))
     monkeypatch.setattr(ex_dates, "CONFIG", path)
     assert closing("SPY closes higher", "SPY closes lower", dict(SPY=1.0))[:2] == ("met", "not_met")
     assert closing("SPY closes higher", "SPY closes lower", dict(SPY=-1.0))[:2] == ("payout", "payout")
+
+
+def test_the_first_sessions_of_2027_are_still_settled(monkeypatch):
+    """With no period after Dec 31, four of five watches would read "Not decided"."""
+    monkeypatch.setattr(ex_dates, "CONFIG", experiments.ROOT / "config/ex_dates.json")
+    day = "2027-01-05"
+    for text, found in (("SPY closes lower", "met"), ("SPY closes higher", "not_met"),
+                        ("QQQ closes lower", "payout")):
+        packet, held = day_of([written(text, day=day)], dict(XLK=-2.0, SPY=-1.0, QQQ=-1.0), day=day)
+        assert settled(packet, held)["today"][0]["confirmation"]["state"] == found
 
 
 # --- what is kept -------------------------------------------------------------------------------------------------

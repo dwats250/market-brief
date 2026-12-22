@@ -10,8 +10,8 @@ changes the analyst's words or verdict and never raises: a finding is stored bes
 the page prints it under the verdict as a fact about the test.
 
 Silence is the default. No finding is made for: a test with any word outside the grammar ("holds most of its gain",
-"near", "sharply", "further"); a session outside the period the payout table (`config/ex_dates.json`, `covered`) is
-kept for; a watch still running, or whose horizon is not a regular close; a missing daily row; a value nearer to the
+"near", "sharply", "further"); a session outside every period of the payout table (`config/ex_dates.json`, `covered`);
+a watch still running, or whose horizon is not a regular close; a missing daily row; a value nearer to the
 line than the project's SMALL magnitude (`config/magnitude.json`), or a daily row and horizon print that disagree; a
 result a payout could have made (below). The contradiction is not read: "weakened" and "reversed" are the analyst's
 choice of strength. Silence therefore never means that a verdict was found right.
@@ -223,27 +223,29 @@ def _first_session(day, sessions):
     return xcals.get_calendar("XNYS").sessions_window(day, -sessions)[0].date().isoformat()
 
 
-def _covered(first, day):
-    """Whether every day from `first` to `day` is inside the period the payout table is kept for. No usable table or
-    period means no: outside it a fund's payout would look like a price that met or missed a test."""
+def _kept(first, day, as_of):
+    """The instruments whose every payout from `first` to `day` is in the payout table, by one of its periods that was
+    added before the run began. No usable table or period means none: outside it an instrument's payout would look like
+    a price that met or missed a test."""
     try:
         if not ex_dates.load()[0]:
-            return False
-        span = json.loads(ex_dates.CONFIG.read_text())["covered"]
-        return span["from"] <= first and day <= span["through"]
+            return set()
+        spans = json.loads(ex_dates.CONFIG.read_text())["covered"]
+        # All are read, so that one malformed entry silences the table and not only its own instruments.
+        spans = [(span["symbols"], span["from"], span["through"], timestamp(span["admitted_at"])) for span in spans]
+        return {symbol for symbols, start, end, added in spans
+                if added <= as_of and start <= first and day <= end for symbol in symbols}
     except Exception:  # any at all
-        return False
+        return set()
 
 
 def _may_have_paid(symbols, day, as_of, sessions=1):
     """Those of `symbols` that may have made a payout in the `sessions` sessions ending on `day`, each with why:
-    `listed` for one, with any status; or `unknown`, when the table does not hold its dates from an issuer's schedule,
-    as individual shares' and QQQ's, whose one date comes from vendors and may be another day's; or any, when a session
-    is outside its period."""
+    `listed` for one, with any status; or `unknown`, when no period of the table names it for all those sessions, as
+    never for QQQ, whose dates come from vendors and may be another day's."""
     records = [row for row in ex_dates.load()[0] if timestamp(row["admitted_at"]) <= as_of]
     first = _first_session(day, sessions)
-    kept = {symbol for row in records if row["status"] != "unconfirmed" for symbol in row["symbols"]} \
-        if _covered(first, day) else set()
+    kept = _kept(first, day, as_of)
     listed = {symbol for row in records if first <= row["ex_date"] <= day for symbol in row["symbols"]}
     return {symbol: "listed" if symbol in listed else "unknown" for symbol in sorted(symbols)
             if symbol not in NO_PAYOUTS and (symbol in listed or symbol not in kept)}
@@ -347,7 +349,7 @@ def judge(watch, packet, prior_rows):
     rows, daily, averages = bars(packet, day)
     prints = {row["topic"]: row["value"] for ref in [*watch.get("horizon_refs", []), *watch.get("comparator_refs", [])]
               if (row := prior_rows.get(ref)) and ref.endswith("-intraday")}
-    if not _covered(day, day):
+    if not _kept(day, day, as_of):
         return dict(status="uncovered", session=day)
     # The completed bars and the last prints before the close, which the analyst was shown, must give the same answer.
     parts = weigh(clauses, [(daily, averages), ({**daily, **prints}, averages)], day, as_of,

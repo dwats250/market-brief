@@ -55,5 +55,5 @@ packet shows that, because it has no `payouts` key; such a run is never given on
   comparison spanning one stays on price for all funds, until the ex-date has left the window (twenty sessions). The issuer
   gives no value on the new share for a day before the ex-date, so do not work one out. Payouts after the split are added
   as usual.
-- **A new year.** Add the issuer's new schedule to `config/ex_dates.json` and move `calendar.through` to its last day,
+- **A new year.** Add the issuer's new schedule to `config/ex_dates.json`, with a new entry in `covered` for its funds, and move `calendar.through` to its last day,
   before the first session.

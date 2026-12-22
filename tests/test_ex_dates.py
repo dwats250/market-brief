@@ -97,6 +97,35 @@ def test_only_the_analyst_switch_is_on_as_committed_and_the_committed_table_is_v
     assert "amount" not in json.dumps(records) and "$" not in text
 
 
+def test_every_period_names_its_issuers_document_and_holds_the_records_of_its_days():
+    """`covered` says for whom, for which days and since when; a listed date inside it cannot be newer than it."""
+    table = json.loads((ROOT / "config/ex_dates.json").read_text())
+    named = {symbol for span in table["covered"] for symbol in span["symbols"]}
+    assert named == {"SPY", "GDX", *SECTORS, "AAPL", "GOOG", "META", "MSFT", "NVDA"}  # never QQQ: vendors only
+    for span in table["covered"]:
+        assert set(span) == {"symbols", "from", "through", "sources", "admitted_at"} and span["from"] < span["through"]
+        assert span["sources"] and all(table["sources"][name]["kind"] == "issuer_schedule" for name in span["sources"])
+        assert "T" in span["admitted_at"]
+        for row in table["records"]:
+            if span["from"] <= row["ex_date"] <= span["through"] and set(row["symbols"]) & set(span["symbols"]):
+                # The first period missed GDX's possible Dec 29; the second, added with that record, holds it.
+                assert row["admitted_at"] <= span["admitted_at"] or (span, row["ex_date"]) == (
+                    table["covered"][0], "2026-12-29")
+
+
+@pytest.mark.parametrize("symbols, said", [
+    (["NVDA"], "On Mar 10, by the company’s announcement, Nvidia NVDA was due"),
+    (["NVDA", "META"], "On Mar 10, by the companies’ announcements, Nvidia NVDA and Meta Platforms META were due"),
+    (["SPY"], "On Mar 10, by the issuer’s schedule, the S&P 500 fund SPY was due"),
+    (["SPY", "NVDA"],
+     "On Mar 10, by the issuers’ schedules and announcements, the S&P 500 fund SPY and Nvidia NVDA were due"),
+])
+def test_a_shares_date_comes_from_its_companys_announcement(symbols, said):
+    """A company announces a payout, and usually gives only the record date: that is no schedule of ex-dates."""
+    text, = ex_dates._sentences(dict(scheduled={s: s for s in symbols}), "2027-03-10", lambda on, one: "changes")
+    assert text.startswith(said)
+
+
 def test_the_adjustment_is_untouched():
     assert not experiments.load()["distribution_adjusted_proxies"]
     assert not experiments.analysis_enabled("distribution_adjusted_prints")

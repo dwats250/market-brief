@@ -23,6 +23,15 @@ RETURNS = {**{s: -1.5 for s in SECTOR_ETFS}, "XLRE": -0.1, "XLU": -0.6, "SPY": -
 
 
 TABLE = json.loads(ex_dates.CONFIG.read_text())
+FUNDS = ["SPY", "GDX", *sorted(SECTOR_ETFS)]
+SHARES = ["AAPL", "GOOG", "META", "MSFT", "NVDA"]
+
+
+def period(symbols, first, last, admitted="2026-01-01T00:00:00+00:00"):
+    return dict({"symbols": symbols, "from": first, "through": last}, admitted_at=admitted)
+
+
+WIDE = [period(FUNDS + SHARES, "2026-01-01", "2027-12-31")]
 
 
 def use_table(monkeypatch, tmp_path, **changes):
@@ -35,7 +44,7 @@ def use_table(monkeypatch, tmp_path, **changes):
 @pytest.fixture(autouse=True)
 def widely_covered(monkeypatch, tmp_path):
     """The reading is tested on any day; the committed period and admission times have their own tests below."""
-    use_table(monkeypatch, tmp_path, covered={"from": "2026-01-01", "through": "2027-12-31"},
+    use_table(monkeypatch, tmp_path, covered=WIDE,
               records=[dict(row, admitted_at="2026-01-01T00:00:00+00:00") for row in TABLE["records"]])
 
 
@@ -225,7 +234,7 @@ def test_counting_a_payout_never_undoes_what_the_check_calls_decided():
 
 
 def test_an_instrument_the_table_does_not_keep_may_have_made_a_payout():
-    """Some shares are not in the table; nor, for a run before their admission, are its own funds."""
+    """Some shares are in no period of the table; nor, for a run before its admission, are its own funds."""
     assert status("AMZN closes higher", packet(RETURNS | dict(AMZN=1.0))) == "met"
     assert status("AMZN closes higher", packet(RETURNS | dict(AMZN=-1.0))) == "payout"
     assert status("AMZN closes stronger than TSLA", packet(RETURNS | dict(AMZN=1.0, TSLA=-1.0))) == "payout"
@@ -235,8 +244,8 @@ def test_an_instrument_the_table_does_not_keep_may_have_made_a_payout():
     assert status("QQQ closes lower", packet(RETURNS | dict(QQQ=-1.0))) == "payout"
     assert status("SPY closes ahead of QQQ", packet(RETURNS | dict(QQQ=-2.0))) == "payout"
     assert status("QQQ closes higher") == "met"
-    assert status("SPY closes higher", packet(target="2025-12-31T00:00:00+00:00")) == "payout"
-    assert status("GLD closes higher", packet(target="2025-12-31T00:00:00+00:00")) == "not_met"  # a metal trust
+    for text in ("SPY closes higher", "GLD closes higher"):  # a run from before the table was kept knows no period
+        assert status(text, packet(target="2025-12-31T00:00:00+00:00")) == "uncovered"
 
 
 @pytest.mark.parametrize("text, returns, answer", [
@@ -267,11 +276,12 @@ def on_day(day, target="2027-12-31T14:00:00+00:00"):
 
 @pytest.mark.parametrize("text", ["XLU closes ahead of SPY", "XLU closes higher", "XLI closes below its 50DMA.",
                                   "NVDA closes higher"])
-@pytest.mark.parametrize("day", ["2026-08-19", "2027-01-04", "2027-03-22"])
-def test_nothing_is_said_outside_the_period_of_the_payout_table(monkeypatch, tmp_path, text, day):
+@pytest.mark.parametrize("day", ["2026-08-19", "2027-03-19", "2027-06-22"])
+def test_nothing_is_said_outside_every_period_of_the_payout_table(monkeypatch, tmp_path, text, day):
     """A payout the table does not list must never decide a line."""
     use_table(monkeypatch, tmp_path)
-    assert TABLE["covered"] == {"from": "2026-08-20", "through": "2026-12-31"}
+    assert min(span["from"] for span in TABLE["covered"]) == "2026-08-20"
+    assert max(span["through"] for span in TABLE["covered"]) == "2027-03-18"
     assert status(text, **on_day(day)) == "uncovered"
     context = dict(prior_state=dict(watches=[watch(text, horizon=on_day(day)["horizon"])], snapshots=[]))
     for verdict in ("strengthened", "weakened"):
@@ -282,7 +292,7 @@ def test_nothing_is_said_outside_the_period_of_the_payout_table(monkeypatch, tmp
 def test_an_average_reaching_outside_the_period_may_hold_a_payout(monkeypatch, tmp_path):
     """Fifty sessions may reach outside the period, where a payout may be missing from the table."""
     early = [dict(row, admitted_at="2026-01-01T00:00:00+00:00") for row in TABLE["records"]]  # XLI is in the table
-    use_table(monkeypatch, tmp_path, records=early, covered={"from": "2026-12-18", "through": "2026-12-31"})
+    use_table(monkeypatch, tmp_path, records=early, covered=[period(FUNDS, "2026-12-18", "2026-12-31")])
     assert status("SLV closes higher", **on_day("2026-12-23")) == "met"
     assert status("SLV closes higher", **on_day("2026-12-31")) == "met"
     on = dict(horizon=dict(declared="SESSION", expires_session="2026-12-18"))
@@ -306,20 +316,66 @@ def test_an_average_reaching_outside_the_period_may_hold_a_payout(monkeypatch, t
 ])
 def test_the_committed_table_reaches_the_averages_of_november(monkeypatch, tmp_path, symbol, day, answer):
     """A close below the average proves nothing while a listed payout is among its fifty sessions, and stands when the
-    issuer's schedule has none there. A run that began before the dates were added still knows none of them."""
+    issuer's schedule has none there. A run that began before the dates were added is told nothing."""
     use_table(monkeypatch, tmp_path)
     on = dict(horizon=dict(declared="SESSION", expires_session=day))
-    for target, expected in (("2026-12-31T21:00:00+00:00", answer), ("2026-12-22T02:00:00+00:00", "payout")):
+    for target, expected in (("2026-12-31T21:00:00+00:00", answer), ("2026-12-22T02:00:00+00:00", "uncovered")):
         run = packet(day=day, averages=((symbol, -2.0),), target=target)
         assert status(f"{symbol} closes below its 50DMA.", run, **on) == expected
 
 
+def test_a_period_counts_only_for_a_run_that_began_after_it_was_added(monkeypatch, tmp_path):
+    """14:00 UTC on Dec 22: the wide period was not yet kept, nor was the payout of Sep 21 inside XLI's average. With a
+    period that has no clock the run would call the test met, where the payout could have decided it."""
+    use_table(monkeypatch, tmp_path)
+    on = dict(horizon=dict(declared="SESSION", expires_session="2026-11-30"))
+    for target, answer in (("2026-12-22T14:00:00+00:00", "uncovered"), ("2026-12-23T14:00:00+00:00", "payout")):
+        run = packet(day="2026-11-30", averages=(("XLI", -2.0),), target=target)
+        assert status("XLI closes below its 50DMA.", run, **on) == answer
+    # Nor may a record count when only the period named it too early.
+    late = [period(FUNDS, "2026-08-20", "2026-12-31", "2026-12-22T20:03:00+00:00"), period(["SPY"], "2026-08-20",
+                                                                                         "2026-12-31")]
+    use_table(monkeypatch, tmp_path, covered=late)
+    run = packet(day="2026-11-30", averages=(("XLI", -2.0),), target="2026-12-22T14:00:00+00:00")
+    assert status("XLI closes below its 50DMA.", run, **on) == "payout"
+
+
+def test_one_instruments_period_says_nothing_of_another(monkeypatch, tmp_path):
+    """Funds publish a year and companies a quarter: a share nobody has announced a date for may still have paid."""
+    use_table(monkeypatch, tmp_path, covered=[period(FUNDS, "2026-08-20", "2027-06-30"),
+                                              period(SHARES, "2026-08-20", "2026-12-31")])
+    on = on_day("2027-02-24")
+    for returns, answers in ((dict(SPY=-1.0, NVDA=-1.0), ("met", "payout")),
+                             (dict(SPY=1.0, NVDA=1.0), ("not_met", "not_met"))):
+        on["run"] = packet(RETURNS | returns, day="2027-02-24", target="2027-12-31T14:00:00+00:00")
+        assert tuple(status(f"{symbol} closes lower", **on) for symbol in ("SPY", "NVDA")) == answers
+
+
+@pytest.mark.parametrize("text, day, answer", [
+    ("SPY closes higher", "2027-01-05", "not_met"),
+    ("SPY closes higher", "2027-03-18", "not_met"),  # its next date is the third Friday of March
+    ("XLI closes below its 50DMA.", "2027-03-05", "payout"),  # December's dates are inside its average to the end
+    ("NVDA closes higher", "2027-01-05", "payout"),
+    ("GDX closes higher", "2027-01-05", "payout"),
+    ("QQQ closes higher", "2027-01-05", "payout"),
+    ("SLV closes higher", "2027-01-05", "not_met"),
+])
+def test_january_does_not_fall_silent(monkeypatch, tmp_path, text, day, answer):
+    """The 2027 schedules are not out. What the issuers' own documents already settle goes on being said."""
+    use_table(monkeypatch, tmp_path)
+    returns = {**{s: -1.0 for s in RETURNS}, "XLU": -3.0}
+    run = packet(returns, day=day, target="2027-12-31T14:00:00+00:00")
+    assert status(text, run, horizon=dict(declared="SESSION", expires_session=day)) == answer
+
+
 @pytest.mark.parametrize("changes", [
-    dict(covered=None), dict(covered={}), dict(covered="2026"), dict(covered={"from": "2026-01-01"}),
+    dict(covered=None), dict(covered=[]), dict(covered="2026"), dict(covered={"from": "2026-01-01"}),
+    dict(covered=[{"from": "2026-01-01", "through": "2027-12-31"}]), dict(covered=[*WIDE, None]),
+    dict(covered=[{k: v for k, v in WIDE[0].items() if k != "admitted_at"}]),
     dict(records=None), dict(schema="other"),
 ])
 def test_a_table_without_a_usable_period_silences_everything(monkeypatch, tmp_path, changes):
-    use_table(monkeypatch, tmp_path, **{"covered": {"from": "2026-01-01", "through": "2027-12-31"}} | changes)
+    use_table(monkeypatch, tmp_path, **dict(covered=WIDE) | changes)
     assert status("QQQ closes higher") == "uncovered"
 
 

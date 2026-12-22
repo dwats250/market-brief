@@ -1,7 +1,20 @@
 {
   "schema": "mb-ex-dates/1",
-  "note": "Dates on which a fund is listed to begin trading without a payout to its holders (DB-01, `market_brief.ex_dates`), for disclosure only: no amount, no adjustment, and nothing here reaches `distribution_gate` or its admission file. No status shows that the payout took place. status: scheduled (the issuer's own schedule lists the date), possible (the issuer's schedule lists it as a date that may be used) or unconfirmed (vendors only). Not complete: SPY and the eleven sector funds from State Street's 2026 schedule, GDX from VanEck's, plus QQQ for Sep 21 and Dec 21 from vendors: its issuer's page could not be retrieved, so QQQ is never known to be free of a payout. Of the individual shares: AAPL, GOOG, META, MSFT and NVDA, from each company's own dividend announcements, which usually give the record date and not the ex-date. Not listed: AMZN, which has announced none, any other share, and the five country funds, which neither consumer shows. The dates before 2026-12-18 were added afterwards, on 2026-12-22, for averages that reach back to them; no edition published before then used them. Add a record before the session it names, with admitted_at the time it was added, never earlier; never edit or remove one, because every published edition is rendered again from this table. A malformed record switches the whole table off. Nothing after 2026-12-31 is listed, although Microsoft has announced 2027-02-18. `covered` is the period, both days included, for which the funds and shares listed from an issuer's own document are kept here; `verdict_check` says nothing outside it, so widen it only after entering every payout of the added days from the issuers.",
-  "covered": {"from": "2026-08-20", "through": "2026-12-31"},
+  "note": "Dates on which a fund is listed to begin trading without a payout to its holders (DB-01, `market_brief.ex_dates`), for disclosure only: no amount, no adjustment, and nothing here reaches `distribution_gate` or its admission file. No status shows that the payout took place. status: scheduled (the issuer's own schedule lists the date), possible (the issuer's schedule lists it as a date that may be used) or unconfirmed (vendors only). Not complete: SPY and the eleven sector funds from State Street's 2026 schedule, GDX from VanEck's, plus QQQ for Sep 21 and Dec 21 from vendors: its issuer's page could not be retrieved, so QQQ is never known to be free of a payout. Of the individual shares: AAPL, GOOG, META, MSFT and NVDA, from each company's own dividend announcements, which usually give the record date and not the ex-date. Not listed: AMZN, for which we found none, any other share, and the five country funds, which neither consumer shows. The dates before 2026-12-18 were added afterwards, on 2026-12-22, for averages that reach back to them; no edition published before then used them. Add a record before the session it names, with admitted_at the time it was added, never earlier; never edit or remove one, because every published edition is rendered again from this table. A malformed record switches the whole table off. Nothing after 2026-12-31 is listed, although Microsoft has announced 2027-02-18. `covered` lists the periods, both days included, for which the payouts of the instruments named are all kept here, each with the issuers' documents it rests on and admitted_at, the time it was added: a run that began earlier does not know it. `verdict_check` and `outcomes` treat an instrument outside its period as one that may have paid. So one instrument's period says nothing of another: funds publish a year, companies a quarter. Add a period only after entering every payout of its days, and give it a new entry; never widen one. The 2027 schedules were not out on 2026-12-22. SPY's period runs to the day before its next ex-date, which its prospectus fixes as the third Friday of March.",
+  "covered": [
+    {"symbols": ["SPY", "XLB", "XLC", "XLE", "XLF", "XLI", "XLK", "XLP", "XLRE", "XLU", "XLV", "XLY", "GDX"],
+     "from": "2026-12-18", "through": "2026-12-31", "sources": ["ssga-schedule-2026", "vaneck-schedule-2026"],
+     "admitted_at": "2026-12-22T14:19:47+00:00"},
+    {"symbols": ["SPY", "XLB", "XLC", "XLE", "XLF", "XLI", "XLK", "XLP", "XLRE", "XLU", "XLV", "XLY", "GDX"],
+     "from": "2026-08-20", "through": "2026-12-31", "sources": ["ssga-schedule-2026", "vaneck-schedule-2026"],
+     "admitted_at": "2026-12-22T20:03:00+00:00"},
+    {"symbols": ["AAPL", "GOOG", "META", "MSFT", "NVDA"],
+     "from": "2026-08-20", "through": "2026-12-31", "sources": ["apple-dividend-history", "alphabet-10q-q2-2026", "alphabet-q3-2026", "meta-20260910", "meta-20261203", "microsoft-20260610", "microsoft-20260915", "nvidia-q2-fy2027", "nvidia-q3-fy2027"],
+     "admitted_at": "2026-12-22T20:10:00+00:00"},
+    {"symbols": ["SPY"],
+     "from": "2026-08-20", "through": "2027-03-18", "sources": ["ssga-schedule-2026", "spy-prospectus-20260126"],
+     "admitted_at": "2026-12-22T22:55:00+00:00"}
+  ],
   "sources": {
     "ssga-schedule-2026": {
       "kind": "issuer_schedule",
@@ -18,6 +31,14 @@
       "url": "https://www.vaneck.com/us/en/vaneck-etfs-distributions-schedule-2026.pdf",
       "retrieved_at": "2026-12-22T02:37:21Z",
       "sha256": "9637b88285a6b0d9412135ab88784d9552b2f490d84e60e6ac9bc8537b8cf49e"
+    },
+    "spy-prospectus-20260126": {
+      "kind": "issuer_schedule",
+      "issuer": "State Street",
+      "document": "SPY prospectus of 2026-01-26: the regular quarterly ex-date is the third Friday of March, June, September and December, or the business day before",
+      "url": "https://www.sec.gov/Archives/edgar/data/884394/000119312526022775/d77353d497.htm",
+      "retrieved_at": "2026-12-22T19:58:24Z",
+      "sha256": "0f1ff62dad98bd0ef8b760d18a15a4fd4e42e46a783f5837bb7414ec49144a1d"
     },
     "vendors-20261215": {
       "kind": "vendor",

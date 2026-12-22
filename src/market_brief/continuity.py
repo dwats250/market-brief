@@ -489,7 +489,78 @@ def named_prints(watch, rows):
     cited = set(watch.get("evidence_refs", []))
     return {ident for ident, row in rows.items()
             if row.get("frequency") == "intraday" and ident not in cited and row.get("topic")
-            and re.search(rf"(?<![\w.]){re.escape(row['topic'])}(?!\w)", tests)}
+            and _named(row["topic"], tests)}
+
+
+def _named(symbol, text):
+    return re.search(rf"(?<![\w.]){re.escape(symbol)}(?!\w)", text)
+
+
+# What a clause of a test must say for a daily row to be about it. A clause that names the fifty-session average is
+# about that alone; one that names a window or a rate no phrase here reads is about nothing (`_OTHER_MEASURE`). A test
+# of one instrument against another ("QQQ outperforms SPY") is not read: the horizon prints decide it.
+_AVERAGE = re.compile(r"\b(?:50|fifty)[- ]?(?:DMAs?|(?:day|session)s?(?: moving)? averages?)\b", re.I)
+_SESSION_MOVE = re.compile(
+    r"\b(?:prior closes?|daily returns?|session returns?|positive|negative|higher|lower)\b", re.I)
+_OTHER_MEASURE = re.compile(
+    r"\b(?:averages?|\d*DMAs?|yields?|spreads?|(?:five|ten|twenty|thirty|fifty|\d+)[- ](?:day|session)s?|"
+    r"weeks?|weekly|months?|monthly|highs?|lows?)\b", re.I)
+_CLAUSE_END = re.compile(r"[;:.](?=\s|$)|\b(?:while|whereas|as|with|despite|but|though|although|when|if|unless|after|"
+                         r"before)\b", re.I)
+_LIST_JOIN = re.compile(r",|\b(?:and|or)\b", re.I)
+
+
+def _clauses(text):
+    """The clauses of a test. "and" joins instruments ("XLY and XLK close above"), so it ends a clause only once the
+    clause has named its measure."""
+    for part in _CLAUSE_END.split(text):
+        held = ""
+        for piece in _LIST_JOIN.split(part):
+            held = f"{held} , {piece}" if held else piece
+            if _AVERAGE.search(held) or _SESSION_MOVE.search(held) or _OTHER_MEASURE.search(held):
+                yield held
+                held = ""
+        if held:
+            yield held
+
+
+def session_rows(watch, rows):
+    """The ids of the daily `rows` (`{id: row}`, this edition's evidence) that measure an expired watch's own test on
+    the session its horizon closed (rule `horizon-daily-row.v1`).
+
+    On Dec 22, 2026 "XLY closes above its fifty-session average" was to be judged on XLY's last print, a return, which
+    cannot say where the average was; the row dated Dec 21 could, and citing it cost the paid analysis. A row counts
+    only when the horizon is that session's official close (an opening hour or an event ends before the daily bar does;
+    an early close is the calendar's), the row is a daily one with a date and no time, that date is the horizon's
+    session, and one clause of the confirmation or contradiction names both its instrument, by symbol, and its measure:
+    the fifty-session average, or the move against the prior close. Any doubt means no."""
+    horizon = watch.get("horizon") or {}
+    session = horizon.get("expires_session")
+    try:
+        calendar = xcals.get_calendar("XNYS")
+        if (watch.get("lifecycle") != "expired" or not calendar.is_session(session)
+                or timestamp(horizon["expires_at"]) != calendar.session_close(session).to_pydatetime()):
+            return []
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return []
+    clauses = [clause for key in ("confirmation", "contradiction") for clause in _clauses(str(watch.get(key) or ""))]
+
+    def tested(row):
+        for clause in clauses:
+            if _AVERAGE.search(clause):
+                metrics = ("distance from 50DMA", "fifty-session average")
+            elif _SESSION_MOVE.search(clause) and not _OTHER_MEASURE.search(clause):
+                metrics = ("daily return",)
+            else:
+                continue
+            if row.get("metric") in metrics and _named(row["topic"], clause):
+                return True
+        return False
+
+    return sorted(ident for ident, row in rows.items()
+                  if row.get("frequency") == "daily" and row.get("observed_at") == session
+                  and row.get("status") in USABLE and isinstance(row.get("value"), (int, float))
+                  and row.get("topic") and tested(row))
 
 
 def comparator_refs(watch, prior):
@@ -749,8 +820,12 @@ def prior_values(context):
 
 # --- validation of the analyst's continuity records ------------------------------------------
 
-def validate_state(narrative, context, shown, topics):
-    """Carried IDs, allowed transitions, evaluability, and prior-ref namespacing."""
+def validate_state(narrative, context, shown, topics, dated=None):
+    """Carried IDs, allowed transitions, evaluability, and prior-ref namespacing.
+
+    `dated` is the supplied evidence (`{id: row}`) when the rule `horizon-daily-row.v1` is enabled, else None: a verdict
+    decided at its horizon may then also cite its `session_rows`, always beside a horizon print. The print stays
+    required: it is what made the watch assessable, and it shows from a second source that the session was seen."""
     prior = (context or {}).get("prior_state", {"status": "cold_start"})
     available = prior.get("status") == "available"
     carried_watches = {w["id"]: w for w in prior.get("watches", [])} if available else {}
@@ -784,6 +859,7 @@ def validate_state(narrative, context, shown, topics):
             background = {ref for ref in cited if ":" in ref and "T" not in str(
                 (prior_values(context).get(ref) or {}).get("observed_at") or "T")}
             required, beside = set(watch["horizon_refs"]), set(watch.get("comparator_refs", []))
+            beside |= set(session_rows(watch, dated)) if dated else set()
             foreign = cited - required - beside - background
             if update["assessment"] != "unresolved" and (foreign or not cited & required):
                 found = [f"not allowed {', '.join(sorted(foreign))}"] if foreign else []

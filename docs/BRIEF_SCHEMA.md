@@ -116,6 +116,12 @@ in full, and no second request is made. An unlisted rule changes nothing.
   Amon Hen's reader must understand the rule while it is enabled here: readers without `repairs` in
   `interpretation_record` refuse such an archive. To turn it off, remove the name from the list; archives already made
   with it still need the newer reader.
+- `horizon-daily-row.v1` (**off**, not listed) changes no response: it widens what the validator accepts. A verdict on an
+  expired watch may also cite the daily row that measures the watch's own test on the session its horizon closed, for
+  example an instrument's distance from its fifty-session average. The horizon must be that session's official close; the
+  row must carry a date and no time, and that exact date; one clause of the test must name the instrument by symbol
+  and the measure (the fifty-session average, or the move against the prior close). A horizon print is still required
+  beside it. It does not judge whether the verdict is right.
 
 Absent source evidence cannot be recovered through model confidence. "No major
 news" is forbidden when collection only checked Fed releases. "No matching

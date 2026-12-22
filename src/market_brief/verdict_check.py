@@ -37,16 +37,21 @@ NAMES = {"nvidia": "NVDA", "microsoft": "MSFT", "apple": "AAPL", "meta": "META"}
 
 _ONE = r"(?:[A-Z]{2,5}|Nvidia|NVIDIA|Microsoft|Apple|Meta)"
 _LIST = rf"{_ONE}(?:(?:, and |, | and ){_ONE})*"
-_VERB = (r"(?:(?:closes?|finish(?:es)?|ends?)(?: the (?:session|day))?|stays?|remains?|trades?|turns?|holds?|falls?|"
-         r"is|are)(?: back| still| both)?")
+_PLAIN = (r"(?:(?:closes?|finish(?:es)?|ends?)(?: the (?:session|day))?|stays?|remains?|trades?|turns?|holds?|falls?|"
+          r"is|are)")
+_VERB = rf"{_PLAIN}(?: back| still| both)?"
 _TIME = (r"(?: (?P<time>(?:at|by|into|to) the (?:regular |shortened )?close|on the (?:day|session)|"
          r"(?:in|for|through|throughout) the session))?")
 _PRIOR = r"(?:(?:its|their|the) )?prior closes?"
 _AVERAGE = r"(?:its|their|the) (?:50DMAs?|fifty-session averages?|50-day averages?)"
 _LEG = re.compile(
     rf"(?P<who>{_LIST}) "
-    # A change of direction or a further move is measured from where things stood, not from the prior close.
-    r"(?!(?:turns?|falls?)(?: back| still| both)? (?:higher|lower)\b|falls? still\b)(?:"
+    # A change of direction or a further move is measured from where things stood, not from the prior close: "turns
+    # lower", "closes still higher", "is back lower". So may "trades higher into the close" be, a rise late in the day.
+    r"(?!(?:turns?|falls?)(?: back| still| both)? (?:higher|lower)\b|falls? still\b"
+    rf"|{_PLAIN} back (?:higher|lower)\b"
+    r"|(?:closes?|finish(?:es)?|ends?|trades?|holds?)(?: the (?:session|day))? still (?:higher|lower|stronger|weaker)\b"
+    r"|(?:trades? )?(?:higher|lower)\b[^.]* (?:into|to) the )(?:"
     rf"(?:(?:{_VERB}|still) )?(?P<sign>positive|higher|negative|lower)"
     rf"|(?P<reclaim>reclaims?) (?:{_PRIOR}|(?P<reclaimed>{_AVERAGE}))"
     rf"|{_VERB} (?P<side>above|below)(?: (?:(?P<prior>{_PRIOR})|(?P<average>{_AVERAGE})))?(?= |$)(?! {_ONE}\b)"
@@ -66,14 +71,23 @@ def _symbols(text):
     return [NAMES.get(name.lower(), name) for name in re.findall(_ONE, text)]
 
 
+def _whole(time):
+    return (time or "").startswith(("for ", "through"))
+
+
+def _during(time):
+    return (time or "").startswith("in ")
+
+
 def read_test(text):
     """The clauses of a test, or None unless the whole of it is in the grammar.
 
     A clause is `dict(kind, who, up, whom, path)`: `sign` (against the prior close), `average` (against the 50-session
     average), `relative` (each of `who` against each of `whom`) or `rank` (`who` are the strongest, or weakest, of the
-    eleven sector funds). `path` marks "through the session", which a closing price can refute but not prove. `beside`
-    marks the companions of the clause before it ("alongside XLC"): the test is met only if they did the same, but it is
-    not said to have failed on their account."""
+    eleven sector funds). `path` marks "through the session", which a closing price can refute but not prove, `during`
+    "in the session", which an earlier hour may have met, so that a closing price can prove it but not refute it.
+    `beside` marks the companions of the clause before it ("alongside XLC"): the test is met only if they did the same,
+    but it is not said to have failed on their account."""
     text, at, clauses = (text or "").strip().removesuffix("."), 0, []
     while True:
         match = _LEG.match(text, at)
@@ -93,10 +107,11 @@ def read_test(text):
         clauses.append(dict(kind=kind, who=_symbols(match["who"]), whom=_symbols(match["whom"] or ""),
                             line=bool(side or match["reclaim"]),
                             up="weakest" not in match["rank"] if match["rank"] else word in _UP,
-                            path="through" in (match["time"] or ""), beside=False))
+                            path=_whole(match["time"]), during=_during(match["time"]), beside=False))
         at = match.end()
         if match["sign"] and (beside := _BESIDE.match(text, at)):
-            clauses[-1]["path"] |= "through" in (beside["time"] or "")
+            clauses[-1]["path"] |= _whole(beside["time"])
+            clauses[-1]["during"] |= _during(beside["time"])
             clauses.append(dict(clauses[-1], who=_symbols(beside["others"]), beside=True))
             at = beside.end()
         if at == len(text):
@@ -165,10 +180,12 @@ def _covered(first, day):
 
 def _may_have_paid(symbols, day, as_of, sessions=1):
     """Those of `symbols` that may have made a payout in the `sessions` sessions ending on `day`: listed for one, with
-    any status; not in the table at all, as individual shares are not; or any, when a session is outside its period."""
+    any status; not in the table from an issuer's schedule, as individual shares are not, nor QQQ, whose one date comes
+    from vendors and may be another day's; or any, when a session is outside its period."""
     records = [row for row in ex_dates.load()[0] if timestamp(row["admitted_at"]) <= as_of]
     first = _first_session(day, sessions)
-    kept = {symbol for row in records for symbol in row["symbols"]} if _covered(first, day) else set()
+    kept = {symbol for row in records if row["status"] != "unconfirmed" for symbol in row["symbols"]} \
+        if _covered(first, day) else set()
     listed = {symbol for row in records if first <= row["ex_date"] <= day for symbol in row["symbols"]}
     return {symbol for symbol in symbols if symbol not in NO_PAYOUTS and (symbol in listed or symbol not in kept)}
 
@@ -181,9 +198,9 @@ def _agreed(clause, daily, prints, averages, small, *payers):
 
 
 def _answer(clause, found):
-    """One clause's part in the test: what a closing price cannot prove, or a companion cannot refute, is None."""
+    """One clause's part in the test: what a closing price cannot prove or refute, or a companion refute, is None."""
     met = _together(found.values())
-    return None if (met and clause["path"]) or (met is False and clause["beside"]) else met
+    return None if (met and clause["path"]) or (met is False and (clause["beside"] or clause["during"])) else met
 
 
 def judge(watch, packet, prior_rows):

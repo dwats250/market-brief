@@ -86,6 +86,10 @@ def test_a_plain_test_is_read_exactly(text, answer):
     "QQQ closes higher alongside XLC and XLU lower",
     "QQQ closes higher alongside XLC as SPY closes lower", "QQQ closes higher alongside a firmer XLC",
     "QQQ and XLK turn higher alongside XLC", "QQQ closes higher not alongside XLC",
+    # "Still higher" after a close is higher yet, and "trades higher into the close" may be a rise late in the day.
+    "SPY closes still higher", "GLD ends still lower", "XLK finishes still stronger than SPY", "GLD closes back lower",
+    "SPY trades back higher at the close", "SPY trades higher into the close", "SPY trades lower to the close",
+    "SPY higher into the close", "SPY trades higher with QQQ into the close",
     "SPY stays higher for the full session", "SPY stays higher in the whole session",
 ])
 def test_a_test_with_any_other_word_is_not_read(text):
@@ -104,6 +108,18 @@ def test_no_answer_where_the_prices_do_not_give_one():
     # "Through the session" can be refuted by the close, never proved by it.
     assert status("QQQ stays higher through the session") == "undecided"
     assert status("SPY stays higher through the session") == "not_met"
+    assert status("QQQ stays higher for the session") == "undecided"
+    # "In the session" can be proved by the close, never refuted by it: an earlier hour may have met it.
+    for test in ("SPY turns positive in the session", "SPY reclaims its prior close in the session",
+                 "SPY beats QQQ in the session", "SPY closes higher with QQQ in the session"):
+        assert status(test) == "undecided"
+    assert status("QQQ turns positive in the session") == "met"
+
+
+@pytest.mark.parametrize("text", ["XLK trades higher while XLU trades lower", "GLD is still lower at the close",
+                                  "QQQ stays higher into the close", "QQQ trades higher by the close"])
+def test_plain_levels_are_still_read(text):
+    assert read_test(text)
 
 
 def test_the_print_the_analyst_saw_must_agree_with_the_completed_bar():
@@ -200,6 +216,10 @@ def test_an_instrument_the_table_does_not_keep_may_have_made_a_payout():
     assert status("NVDA closes higher", packet(RETURNS | dict(NVDA=-1.0))) == "payout"
     assert status("NVDA closes stronger than META", packet(RETURNS | dict(NVDA=1.0, META=-1.0))) == "payout"
     assert status("SPY closes higher") == "not_met"
+    # QQQ's one date comes from vendors, not from its issuer's schedule: the true one may be any other day.
+    assert status("QQQ closes lower", packet(RETURNS | dict(QQQ=-1.0))) == "payout"
+    assert status("SPY closes ahead of QQQ", packet(RETURNS | dict(QQQ=-2.0))) == "payout"
+    assert status("QQQ closes higher") == "met"
     assert status("SPY closes higher", packet(target="2025-12-31T00:00:00+00:00")) == "payout"
     assert status("GLD closes higher", packet(target="2025-12-31T00:00:00+00:00")) == "not_met"  # a metal trust
 

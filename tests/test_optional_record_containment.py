@@ -17,7 +17,7 @@ from test_continuity import carried_setup
 from test_sustained_failure_audit import World
 
 from market_brief import synthesize
-from market_brief.continuity import admit_interpretation, interpretation_record
+from market_brief.continuity import admit_interpretation, interpretation_record, withheld_records
 from market_brief.receipts import build_receipt
 from market_brief.render import render
 from market_brief.synthesize import (
@@ -142,7 +142,10 @@ def test_every_other_fault_is_still_fatal(case, setup):
     assert str(excinfo.value) == str(strict.value)
 
 
-@pytest.mark.parametrize("text", ["The first watch is the whole read.", "The condition named below decides it."])
+@pytest.mark.parametrize("text", [
+    "The first watch is the whole read.", "The condition named below decides it.",
+    "The first condition below, whether SPY holds its gain, decides the read.", "The first test settles it.",
+    "Both new signals have to hold.", "The second one matters more.", "The item above comes first."])
 def test_prose_that_may_point_at_the_withheld_watch_keeps_the_rejection(text, setup):
     value = with_fault("watches", bad_watch())
     value["take"]["text"] = text
@@ -286,6 +289,21 @@ def test_the_native_page_carries_the_note_and_a_carried_record_still_verifies(se
     live = json.loads(json.dumps(packet))
     live["run"]["mode"] = "SAMPLE"
     assert admit_interpretation(dict(interpretation=dict(record, withheld=[])), live)[0] is None  # hash-protected
+
+
+def test_what_the_analyst_wrote_never_comes_back_through_the_reason(setup):
+    """Independent review, Dec 21: an invented attention id is free text, and the validator's message quotes it."""
+    packet, context = setup
+    claim = "SPY fell 20 percent today"
+    accepted, withheld = admit(with_fault("attention", dict(id=claim, why="Silver lags.")), setup)
+    assert claim in withheld[0]["reason"]  # the run's own record keeps it
+    record = interpretation_record(packet, accepted, context, repairs=withheld)
+    assert record["withheld"] == [dict(path="attention[0]", reason="unknown attention trigger")]
+    for target in ("legacy", "amon_hen"):
+        assert claim not in "".join(render(packet, accepted, context, interpretation=record, repairs=withheld,
+                                           target=target))
+    unlisted = [dict(path="watches[0]", reason=f"a new rule: {claim}", record={})]
+    assert withheld_records(unlisted) == [dict(path="watches[0]", reason="a rule of the evidence contract")]
 
 
 def test_the_audit_never_reads_a_contained_analysis_as_a_clean_pass():

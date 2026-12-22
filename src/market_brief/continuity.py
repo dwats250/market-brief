@@ -1048,10 +1048,24 @@ def cited_ids(narrative, attention=(), carried=()):
     return ids
 
 
+# Why a record was withheld, in our words. The validator's own message can quote what the analyst wrote (an invented
+# attention id, a cited reference), so only these openings are repeated; any other reason is stated in general.
+WITHHELD_REASONS = (
+    "SMALL observations cannot anchor a watch", "unknown attention trigger", "repeated attention trigger",
+    "literal numeric claim in attention reason", "trade language in attention reason",
+    "watch references unknown event horizon", "literal numeric claim or malformed evidence placeholder",
+    "numeric placeholder not grounded in cited observation",
+    "unknown, unavailable, or unsupplied evidence reference")
+
+
 def withheld_records(repairs):
-    """What the page must say of each analyst record left out of an accepted analysis (`synthesize.withhold_record`):
-    its place and why. Never its text: a rejected record is not carried anywhere."""
-    return [dict(path=r["path"], reason=r["reason"]) for r in repairs or [] if "record" in r]
+    """What the page, the receipt and the audit say of each analyst record left out of an accepted analysis
+    (`synthesize.withhold_record`): its place and why, never its text or a part of it. The full reason and the record
+    stay in the run's own `repairs`."""
+    def said(reason):
+        return next((known for known in WITHHELD_REASONS if reason.startswith(known)),
+                    "a rule of the evidence contract")
+    return [dict(path=r["path"], reason=said(r["reason"])) for r in repairs or [] if "record" in r]
 
 
 def interpretation_record(packet, narrative, context=None, app_version="", context_hash=None, origin=None,

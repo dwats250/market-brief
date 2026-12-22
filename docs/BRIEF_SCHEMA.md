@@ -109,7 +109,8 @@ in full, and no second request is made. An unlisted rule changes nothing.
   verdict on an earlier watch or relationship, and every `changes` item are never withheld, and never more than one
   record. The repair keeps the record and the reason; the page's coverage limitations and technical details (also on
   refreshes that carry the analysis), the receipt's `synthesis.withheld`, the audit's `SYNTHESIS` line and a run
-  warning each say what was withheld and why. The record's text is on none of them and never reaches continuity.
+  warning each say what was withheld and why, in fixed words (the validator's own message can quote the analyst and stays in the run's
+  `repairs`). The record's text is on none of them and never reaches continuity.
   Amon Hen's reader must understand the rule before it is enabled here: older readers refuse such an archive.
 
 Absent source evidence cannot be recovered through model confidence. "No major

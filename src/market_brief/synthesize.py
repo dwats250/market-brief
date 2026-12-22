@@ -542,12 +542,18 @@ WITHHOLDABLE = {
 # record that is gone, so the response is rejected whole, as it is today. A screen, not understanding: a paraphrase
 # passes. "Test" is not listed, because the analyst uses it of prices ("a test of the 50DMA").
 POINTERS = {
-    "watches": re.compile(r"\bwatch(?:es|list)?\b", re.I),
+    "watches": re.compile(r"\b(?:watch(?:es|list)?|conditions?)\b", re.I),
     "attention": re.compile(r"\b(?:attention|flag(?:s|ged)?|triggers?)\b", re.I),
     "relationships": re.compile(r"\brelationships?\b", re.I),
 }
+_LISTED = r"(?:conditions?|tests?|points?|items?|signals?|checks?|questions?|entr(?:y|ies)|calls?|setups?)"
 PLACE_POINTER = re.compile(
-    r"\b(?:see|named|listed|noted|described|flagged|set out|shown|tested)\s+(?:above|below)\b", re.I)
+    r"\b(?:see|named|listed|noted|described|flagged|set out|shown|tested)\s+(?:above|below)\b"
+    # By place or by number: leaving a record out moves every later one up, so "the first test" would name another.
+    rf"|\b{_LISTED}\s+(?:above|below)\b"
+    r"|\b(?:first|second|third|fourth|former|latter|both|either|two|three)\s+(?:[a-z-]+\s+)?"
+    rf"{_LISTED}\b"
+    r"|\b(?:the\s+(?:former|latter)|(?:first|second|third)\s+(?:one|above|below))\b", re.I)
 # In a verdict's own reason these name the carried record it judges ("this watch has expired"), not a new one.
 CARRIED_POINTER = re.compile(r"\b(?:this|the|that|carried|earlier|prior)\s+(?:watch|relationship)\b", re.I)
 

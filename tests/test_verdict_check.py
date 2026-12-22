@@ -404,8 +404,13 @@ def test_a_production_day_logs_the_place_alone_and_every_later_page_keeps_the_li
 # --- plain forms added with `outcomes`, which settles both sides with this grammar ------------------------------------
 
 @pytest.mark.parametrize("text, answer", [
-    ("QQQ keeps outpacing SPY into the close", "met"), ("QQQ keeps lagging SPY into the close", "not_met"),
-    ("QQQ leads SPY into the close", "met"), ("SLV and GLD both trade above the prior close", "not_met"),
+    ("QQQ keeps outpacing SPY at the close", "met"), ("QQQ keeps lagging SPY into the close", "not_met"),
+    # "Keeps" is about the way there; "leads", like "beats", and a change of place are settled by the close.
+    ("QQQ keeps outpacing SPY into the close", "undecided"), ("QQQ keeps leading SPY into the close", "undecided"),
+    ("QQQ leads SPY into the close", "met"), ("XLK slips below its prior close into the close", "met"),
+    ("SLV recovers its prior close into the close", "met"), ("XLK fades to flat or lower into the close", "met"),
+    ("SPY gives back its gain into the close", "met"), ("QQQ prints above its prior close into the close", "met"),
+    ("SLV and GLD both trade above the prior close", "not_met"),
     ("GLD recovers its prior close", "not_met"), ("XLK slips below its prior close", "met"),
     ("QQQ fades below its prior close", "not_met"), ("XLRE slips to flat or lower", "undecided"),
     ("XLK slips to flat or lower", "met"), ("XLU remains the bottom sector", "not_met"),
@@ -423,6 +428,13 @@ def test_other_plain_forms(text, answer):
 ])
 def test_a_gain_kept_or_lost_is_decided_only_the_way_a_price_can(text, answer):
     assert status(text) == answer
+
+
+@pytest.mark.parametrize("before, session, answer", [(0.4, DAY, "met"), (0.6, DAY, "undecided"),
+                                                     (0.4, "2026-12-14", "undecided")])
+def test_a_gain_at_least_as_large_as_when_the_watch_was_written_was_held(before, session, answer):
+    values = {"SLV-intraday": dict(topic="SLV", value=before)}
+    assert status("SLV holds its gain", values=values, first_observed_at=f"{session}T14:02:00+00:00") == answer
 
 
 @pytest.mark.parametrize("before, answer", [(0.4, "met"), (-0.4, "undecided"), (None, "undecided")])

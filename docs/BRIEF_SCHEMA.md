@@ -129,25 +129,28 @@ given out a second time. No reader sees it, and Amon Hen's pages do not have it.
 
 ### How a watch ended
 
-`continuity.watch_outcomes` (flag `watch_outcomes` in `config/experiments.json`, off; absent when there is nothing to
-say) holds how each accepted watch's own two tests ended, settled by the edition that holds the prices, analysis or not
-(`market_brief.outcomes`; one grammar and one judge with `verdict_check`). `rule` is its version; `today` lists this
-session's settled watches, `pending` those not due, and `previous` {`session`, `items`} the previous session's closing
-watches up to the 10:02 edition; `groups` is the text of the page, printed as stored. An item keeps the watch as
-written and, for `confirmation` and `contradiction`, `words`, `state`, `why`, `parts` and `evidence` (value, row
-reference, clock, status). `basis` says which prices: `closing_prints` (the last fifteen minutes), `completed_bars`
-(the next morning), `either_side` (before and after the end of the opening hour) or `edition` (the first after the
-horizon). `settled` is the run that did it and, when a completed bar changed the answer of the close, `earlier` keeps
-the first one.
+`continuity.watch_outcomes` (flag `watch_outcomes` in `config/experiments.json`, off; absent when there is nothing
+to say) holds how each accepted watch's own two tests ended, settled by the edition that holds the prices, analysis
+or not (`market_brief.outcomes`; one grammar and one judge with `verdict_check`). `rule` is its version; `today`
+lists this session's settled watches, `pending` those not due, and `previous` {`session`, `items`} the previous
+session's closing watches up to the 10:02 edition; `groups` is the text of the page, printed as stored. An item
+keeps the watch as written and, for `confirmation` and `contradiction`, `words`, `state`, `why`, `parts` and
+`evidence` (value, row reference, clock, status). `basis` says which prices: `closing_prints` (the last fifteen
+minutes), `completed_bars` (the next morning), `either_side` (one from the last half hour before the end of the
+opening hour and one after it) or `edition` (the first after the horizon). `settled` is the run that did it and,
+when a completed bar changed the answer of the close, `earlier` keeps the first one.
 
-States: `met`, `partly_met`, `not_met`, `too_close` (within SMALL of `config/magnitude.json`, or two prices held
-disagree), `payout` (a possible payout could change the answer), `evidence_missing` (no price, or the words ask about
-the time before the horizon, which is not checked) and `needs_judgement` (words no rule reads). They are about the words
-of the test, never about the idea or the analyst.
+States: `met`, `partly_met` (a companion, "alongside NVDA", that did its part is not a part that came true),
+`not_met` (the page says "not met" when every part is known to have failed, else "not fully met"), `too_close`
+(within SMALL of `config/magnitude.json`, or two prices held disagree), `payout` (a possible payout could change the
+answer), `evidence_missing` (no price, or the words ask about the time before the horizon, which is not checked) and
+`needs_judgement` (words no rule reads). For `payout` the page says which it is: a date listed for the instrument,
+or no confirmed dates held for it. "Holds its gain" is met only by a gain at least as large as when the watch was
+written, in the same session. They are about the words of the test, never about the idea or the analyst.
 
 The edition state keeps the record without `groups` (`observed.watch_outcomes`), so a later page never works it out
-again. A page without an analysis stores no state, and the next edition settles the same bars again. The record is in
-neither the interpretation record nor the analyst's context; both change only in `evidence_hash`, the seal of the
+again. A page without an analysis stores no state, and the next edition settles the same bars again. The record is
+in neither the interpretation record nor the analyst's context; both change only in `evidence_hash`, the seal of the
 evidence they were made from.
 
 ### A verdict the closing prices contradict
@@ -164,8 +167,8 @@ the line than the SMALL magnitude of `config/magnitude.json` (0.25 points), a se
 that closed above a line, or ahead of an instrument that made no payout, did so whatever the payout was; that it closed
 below or behind decides nothing. A closing price cannot prove a test about the way there: "through the session", or
 "stays", "holds", "remains", "trades" or "is" with "into the close" or "to the close", can be refuted by it and is
-otherwise left without a word. "Closes", "turns", "falls", "reclaims" and comparisons of the day ("beats",
-"outperforms") are read at the close. Two limits are accepted and are why the line begins "On closing prices": "stays
+otherwise left without a word. "Closes", "turns", "falls", "slips", "reclaims", "recovers" and comparisons of the
+day ("beats", "leads", "outperforms") are read at the close, but "keeps leading" is not. Two limits are accepted and are why the line begins "On closing prices": "stays
 higher" with no word of time is read at the close, and "turns positive", "reclaims" or "trades above", unless "in the
 session" is added, is refuted by the close although an earlier hour may have met it. A fund may have made one when a
 record of any status lists it, on any day when no issuer's schedule in the table covers it (individual shares, and QQQ,

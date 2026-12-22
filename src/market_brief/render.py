@@ -1431,6 +1431,19 @@ def since_caption(anchors, unpublished=()):
     return "vs " + " and ".join(parts) if parts else None
 
 
+def first_analysis_note(known, clock=None):
+    """What a page says of an analysis written with no earlier state of its session (`continuity.first_analysis`):
+    never that it is the session's first edition, because pages without an analysis may precede it. `clock` is the
+    analysis's own on a page that carries it."""
+    reviewed = ("earlier calls from the previous session were not reviewed" if known["unreviewed"]
+                else "no earlier calls were available to review")
+    if known["first"]:
+        said = f"The {clock} read was the first" if clock else "First"
+        return f"{said} accepted analysis of this session; {reviewed}."
+    said = f"The {clock} read" if clock else "This analysis"
+    return f"{said} had no earlier analysis to compare with; {reviewed}."
+
+
 def state_notice(interpretation, packet, carried, refs, catalog):
     """The compact "since the analysis" notice (`state.divergence`) for a page that carries an earlier analysis, or
     None. Deterministic fact on the inset surface: both clocks, the measures at each, and the rows behind them; the
@@ -2076,6 +2089,7 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
     prior = interpretation["prior_state"]
     available = prior.get("status") == "available"
     updates = {u["carried_id"]: u for u in narrative.get("watch_updates", [])}
+    checks = {check["carried_id"]: check["text"] for check in interpretation.get("verdict_checks") or []}
     carried_watches = []
     for watch in prior.get("watches", []) if available else []:
         update = updates.get(watch["id"])
@@ -2097,6 +2111,7 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
             evaluability=watch["evaluability"], payout_decides=watch.get("payout_decides", []),
             assessment=update["assessment"] if update else "",
             reason=expand(update["reason"]) if update else "",
+            check=checks.get(watch["id"], ""),  # our own line beside the verdict, never a change to it
             evidence_ids=update["evidence_ids"] if update else watch["evidence_refs"],
             refs=(refs(update["evidence_ids"]) if update
                   else [dict(ref, anchor=ref["id"] in (watch.get("values") or {}),
@@ -2156,7 +2171,8 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
         return {i for i in ids if ":" not in i}
 
     ranked = [[dict(kind="watch", text=c["hypothesis"], assessment=c["assessment"], reason=c["reason"],
-                    payout_decides=c["payout_decides"], evidence_ids=c["evidence_ids"], refs=c["refs"])
+                    payout_decides=c["payout_decides"], evidence_ids=c["evidence_ids"], refs=c["refs"],
+                    check=c["check"])
                for c in verdicts],
               [dict(kind="relationship", text=expand(r["statement"]), assessment=r["assessment"],
                     reason=expand(r["reason"]), evidence_ids=r["evidence_ids"], refs=refs(r["evidence_ids"]))
@@ -2228,6 +2244,9 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
         # Reader copy; the admission reason stays in Technical details.
         since_note = ("No accepted close to carry forward, so this is a baseline read."
                       if interpreted["checkpoint"] == "PREMARKET"
+                      else first_analysis_note(first, pacific_time(interpreted["target_time"]) if carried else None)
+                      if (first := (packet.get("continuity") or {}).get("first_analysis"))
+                      # Evidence stored before MI-CHRISTMAS-02: its published pages are rendered again as they were.
                       else "First edition of this session; nothing is carried forward yet.")
 
     cuttingboard = packet["cuttingboard"]
@@ -2604,6 +2623,8 @@ def markdown(view):
                              f"{refs(item['evidence_ids'])}")
             if item.get("payout_decides"):
                 lines.append(f"  - The payout decides this: {esc('; '.join(item['payout_decides']))}.")
+            if item.get("check"):
+                lines.append(f"  - {esc(item['check'])}")
             for move in item.get("moves", []):
                 # Before → after, with its window: two measurements, never a path.
                 lines.append(f"  - {esc(move['label'])} · {move['earlier']['display']} → "
@@ -2640,7 +2661,8 @@ def markdown(view):
     if nxt["retired"]:
         count = len(nxt["retired"])
         lines.append(f"- Earlier watches · {count} ended without a verdict: "
-                     + " · ".join(f"{esc(c['hypothesis'])} {esc(c['reason'])}".strip() for c in nxt["retired"]))
+                     + " · ".join(" ".join(filter(None, (esc(c["hypothesis"]), esc(c["reason"]), esc(c["check"]))))
+                                  for c in nxt["retired"]))
     for a in nxt["attention"]:
         lines.append(f"- **{esc(a['display_symbol'])}** — {esc(a['why'] or a['reason'])} "
                      f"({esc(a['trigger'])} · {esc(a['date_label'])}) {refs(a['evidence_ids'])}")

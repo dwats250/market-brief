@@ -28,7 +28,10 @@ FLAGS = ("source_health_gate", "session_handoff_line", "continuity_line", "sessi
          "distribution_note",
          # MI-CHRISTMAS-02, native reading surface only: one sentence of S&P 500 breadth at the open (`breadth_line`).
          # It also needs `breadth_line.from_session` in the same file and the desk's kept Lab figures.
-         "breadth_line")
+         "breadth_line",
+         # MI-CHRISTMAS-02: says under a verdict on an earlier watch when the closing prices contradict the watch's own
+         # stated confirmation (`verdict_check`). Stored with the analysis; no request, verdict or word changes.
+         "verdict_check")
 
 
 def section(name, path=None):
@@ -61,7 +64,13 @@ ANALYSIS_FLAGS = ("context_projection", "usage_record", "session_basis_labels", 
                   "raised_input_limit",
                   # MI-CHRISTMAS-02 (DB-01): returns with payouts counted, beside the price rows; funds are compared on
                   # them (`payouts`). It reaches the page too, because one ranking serves both.
-                  "payout_companion")
+                  "payout_companion",
+                  # MI-CHRISTMAS-02: names, per expired watch, the daily rows a verdict may cite. It needs the rule
+                  # `horizon-daily-row.v1` in config/editions.json and does nothing without it.
+                  "horizon_row_names",
+                  # MI-CHRISTMAS-02: when no analysis of this session was accepted before the opening one, the opening
+                  # one is given the previous close's watches and relationships, as the premarket was.
+                  "carry_past_premarket")
 
 
 def analysis_enabled(name, path=None):

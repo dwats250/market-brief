@@ -15,7 +15,7 @@ from pathlib import Path
 
 import exchange_calendars as xcals
 
-from . import experiments
+from . import experiments, verdict_check
 from .curve import SPREAD_CHANGE, SPREAD_LEVEL, stale_movement
 from .evidence import (
     ET,
@@ -28,7 +28,14 @@ from .evidence import (
     read_json,
     timestamp,
 )
-from .schedule import CHECKPOINT_TITLES, VANCOUVER, VANCOUVER_LABEL, next_session_date, next_synthesis
+from .schedule import (
+    CHECKPOINT_TITLES,
+    VANCOUVER,
+    VANCOUVER_LABEL,
+    checkpoint_kind,
+    next_session_date,
+    next_synthesis,
+)
 from .state import live_snapshot
 from .state import snapshot as market_snapshot
 
@@ -284,11 +291,31 @@ def _anchor_summary(record):
                 data_status=record["observed"]["data_status"])
 
 
-def admit_prior_state(bundle, packet):
+def _close_reason(record, packet):
+    """Why a stored close handoff is not the previous exchange session's, or None."""
+    reason = _origin_reason(record, packet, "session_handoff")
+    previous = packet["run"]["session"]["previous_session"]
+    if reason is None and record["session"]["date"] != previous:
+        reason = (f"last accepted close handoff is for {record['session']['date']}, "
+                  f"not the previous exchange session {previous}")
+    return reason
+
+
+CARRY_PAST_PREMARKET = "carry_past_premarket"
+PAST_PREMARKET = ("there is no premarket read: no analysis of this session was accepted before this one; the prior "
+                  "state is the previous session's close")
+
+
+def admit_prior_state(bundle, packet, first=False):
     """Choose which persisted records this run may see, by exchange session and checkpoint.
 
     Premarket admits only the previous exchange session's accepted close handoff. Later
     checkpoints admit this session's premarket anchor and its latest accepted edition.
+
+    With the flag `carry_past_premarket`, a later synthesis that is proved to be the session's first accepted analysis
+    (`first`, from `none_accepted_today`) admits the close handoff through the premarket's own branch, so watches no
+    edition has reviewed are not lost. An edition accepted earlier today would have reviewed them, and then this
+    session's own state is admitted instead: nothing is carried twice.
     """
     now = timestamp(packet["run"]["target_time"])
     session = packet["run"]["session"]
@@ -296,12 +323,12 @@ def admit_prior_state(bundle, packet):
     result = dict(status="cold_start", reason="", anchors={}, snapshots={}, watches=[], relationships=[],
                   closing_character=None, next_events=[])
     carrier = None
-    if checkpoint == "PREMARKET":
+    late = (first and checkpoint != "PREMARKET" and checkpoint_kind(checkpoint) == "synthesis"
+            and experiments.analysis_enabled(CARRY_PAST_PREMARKET)
+            and _close_reason(bundle.get("close"), packet) is None)
+    if checkpoint == "PREMARKET" or late:
         record = bundle.get("close")
-        reason = _origin_reason(record, packet, "session_handoff")
-        if reason is None and record["session"]["date"] != session["previous_session"]:
-            reason = (f"last accepted close handoff is for {record['session']['date']}, "
-                      f"not the previous exchange session {session['previous_session']}")
+        reason = _close_reason(record, packet)
         if reason:
             result["reason"] = f"close continuity unavailable: {reason}"
             return result
@@ -310,6 +337,8 @@ def admit_prior_state(bundle, packet):
         result["closing_character"] = record["assessment"]["closing_character"]
         result["next_events"] = record.get("next_events", [])
         carrier = record
+        if late:
+            result.update(reason=PAST_PREMARKET, past_premarket=True)
     else:
         reasons = []
         for slot in ("premarket", "latest"):
@@ -329,6 +358,8 @@ def admit_prior_state(bundle, packet):
             if record["observed"].get("market_state"):
                 # The last live market snapshot a refresh kept (`state.live_snapshot`), for this session's pages.
                 result["market_state"] = record["observed"]["market_state"]
+            if record["observed"].get("first_analysis"):
+                result["first_analysis"] = record["observed"]["first_analysis"]  # reader wording for the same pages
         if not result["anchors"]:
             result["reason"] = "same-session continuity unavailable: " + "; ".join(reasons)
             return result
@@ -347,6 +378,41 @@ def admit_prior_state(bundle, packet):
         # the analyst's request nor any state written from this prior (rollback; see `depth_enabled`).
         result["read"] = json.loads(json.dumps(carrier["assessment"]["read"]))
     return result
+
+
+PAGE_TAG = re.compile(r"<html[^>]*>")
+
+
+def none_accepted_today(bundle, packet, note="", page=""):
+    """Whether the stored state proves that no analysis of this session was accepted before this run.
+
+    Proved only by the premarket and latest records both being sound and of earlier sessions: a record that is absent,
+    was dropped (`note`, from `load_bundle`) or fails a check may have been this session's. `page` is the page main
+    holds: one of this session that is not marked as having no analysis shows that one was accepted.
+    """
+    today = packet["run"]["session"]["date"]
+    if note or ((bundle.get("interpretation") or {}).get("session") or {}).get("date") == today:
+        return False
+    for slot in ("premarket", "latest"):
+        record = bundle.get(slot)
+        if _origin_reason(record, packet, "edition_state") or record["session"]["date"] >= today:
+            return False
+    tag = PAGE_TAG.search(page or "")
+    return not (tag and f'data-session-date="{today}"' in tag[0] and 'data-analysis="unavailable"' not in tag[0])
+
+
+def first_analysis(bundle, packet, note="", page=""):
+    """What the page may say of an analysis written with no earlier state of its session (reader wording only, never
+    in the analyst's context): `first`, that it is proved to be the session's first accepted one, and `unreviewed`,
+    that the previous session's close held watches or relationships, which this analysis was not given.
+
+    It travels in the evidence (`continuity`) and the edition state, from which each later refresh takes it. It is not
+    in the interpretation record: Amon Hen works that record out again with its own copy of this module, and one field
+    more in it refuses every page that carries the analysis."""
+    record = bundle.get("close")
+    held = _close_reason(record, packet) is None and any(
+        record["assessment"].get(key) for key in ("watches", "relationships"))
+    return dict(first=none_accepted_today(bundle, packet, note, page), unreviewed=bool(held))
 
 
 def admit_interpretation(bundle, packet):
@@ -489,7 +555,92 @@ def named_prints(watch, rows):
     cited = set(watch.get("evidence_refs", []))
     return {ident for ident, row in rows.items()
             if row.get("frequency") == "intraday" and ident not in cited and row.get("topic")
-            and re.search(rf"(?<![\w.]){re.escape(row['topic'])}(?!\w)", tests)}
+            and _named(row["topic"], tests)}
+
+
+def _named(symbol, text):
+    return re.search(rf"(?<![\w.]){re.escape(symbol)}(?!\w)", text)
+
+
+# How a clause says that an instrument closes above or below its own fifty-session average, for `averaged`. The words
+# are few on purpose: a clause that needs any other word to be understood admits nothing.
+_PART_END = re.compile(r"([;:.](?=\s|$)|\b(?:while|whereas|as|with|despite|but|though|although|when|if|unless|after|"
+                       r"before)\b)", re.I)
+# After one of these words a list of instruments may belong to the word: "despite SPY, XLY and XLK close above ...".
+_TAKES_A_LIST = {"as", "with", "despite", "but", "after", "before"}
+_JOINED = r"(?:, and |, | and )"
+_ONE = r"[A-Z]{2,5}"
+_MANY, _ANY = (rf"{_ONE}(?:{_JOINED}{_ONE}){times}" for times in "+*")
+_AT = (r"(?: (?:(?:at|by|into|to) the (?:regular |shortened )?close|on the (?:day|session)|"
+       r"(?:for|through|throughout) the session))?")
+_MEAN = r"(?:50|fifty)[- ]?(?:DMA|(?:day|session)(?: moving)? average)"
+_CLOSES = r"(?:closes|finishes|ends|stays|remains|holds|trades|falls|moves|rises|is)(?: the (?:session|day))?"
+_CLOSE = r"(?:close|finish|end|stay|remain|hold|trade|fall|move|rise|are)(?: the (?:session|day))?"
+_TESTED = re.compile(
+    rf"(?<!\S)(?:(?P<many>{_MANY}) (?:both |all )?"
+    rf"(?:{_CLOSE}(?: back| still)? (?:above|below)|reclaim|regain|hold|lose) (?:their|the) {_MEAN}s?"
+    rf"|(?P<one>{_ONE}) (?:{_CLOSES}(?: back| still)? (?:above|below)|reclaims|regains|holds|loses) "
+    rf"(?:its|the) {_MEAN})"
+    rf"{_AT}(?=\s*$|,? and |, (?:{_ONE}\b|(?:beating|leading|outpacing|outperforming|trailing|lagging) ))")
+# What may stand before such a clause and end where its subject begins: whole clauses about one level each and, before
+# a single instrument with a singular verb, a comparison ("XLK beats SPY and XLY closes above ...").
+_ONE_LEVEL = (rf"{_ANY} (?:(?:(?:{_CLOSES}|{_CLOSE}|turns?)(?: back| still| both)? )?(?:positive|negative|higher|lower)"
+              rf"|(?:{_CLOSES}|{_CLOSE})(?: back| still| both)? (?:above|below) (?:its|their|the) "
+              rf"(?:prior closes?|{_MEAN}s?)|leads?|lags?){_AT}")
+_COMPARED = (rf"{_ANY} (?:beats?|outperforms?|outpaces?|leads?|trails?|lags?|(?:{_CLOSES}|{_CLOSE}) "
+             rf"(?:ahead of|behind|above|below|stronger than|weaker than)) {_ANY}{_AT}")
+_BEFORE_MANY = re.compile(rf"(?:{_ONE_LEVEL}{_JOINED})*")
+_BEFORE_ONE = re.compile(rf"(?:(?:{_ONE_LEVEL}|{_COMPARED}){_JOINED})*")
+
+
+def averaged(text):
+    """The instruments, by symbol, that a test says close above or below their own fifty-session average.
+
+    An instrument only mentioned beside such a clause is not one: "XLK beats SPY and XLY closes above its
+    fifty-session average" gives XLY alone. Where the subject cannot be told, it gives nothing: words before it that
+    are not read, a list with a singular verb, a list that may be the object of a comparison, or a word after the
+    average that changes what is measured ("... relative to SPY")."""
+    found, word = set(), ""
+    pieces = _PART_END.split(str(text or ""))
+    for part, following in zip(pieces[::2], [*pieces[1::2], ""], strict=True):
+        part = part.strip()
+        for match in _TESTED.finditer(part):
+            before = part[:match.start()]
+            if match["many"]:
+                if word not in _TAKES_A_LIST and _BEFORE_MANY.fullmatch(before):
+                    found |= set(re.findall(_ONE, match["many"]))
+            elif _BEFORE_ONE.fullmatch(before):
+                found.add(match["one"])
+        word = following.lower()
+    return found
+
+
+def session_rows(watch, rows):
+    """The ids of the daily `rows` (`{id: row}`, this edition's evidence) that measure an expired watch's own test on
+    the session its horizon closed (rule `horizon-daily-row.v1`).
+
+    On Dec 22, 2026 "XLY closes above its fifty-session average" was to be judged on XLY's last print, a return, which
+    cannot say where the average was; the row dated Dec 21 could, and citing it cost the paid analysis. A row counts
+    only when the watch was declared for a close and its horizon is that session's official one (an opening hour or an
+    event is not; an early close is the calendar's), the row is an instrument's distance from its fifty-session
+    average, a daily one with a date and no time, that date is the horizon's session, and the confirmation or the
+    contradiction tests that very instrument against that average (`averaged`). A test of a day's move needs no such
+    row: the horizon prints decide it. Any doubt means no."""
+    horizon = watch.get("horizon") or {}
+    session = horizon.get("expires_session")
+    try:
+        calendar = xcals.get_calendar("XNYS")
+        if (watch.get("lifecycle") != "expired" or horizon.get("declared") not in ("SESSION", "NEXT_CLOSE")
+                or not calendar.is_session(session)
+                or timestamp(horizon["expires_at"]) != calendar.session_close(session).to_pydatetime()):
+            return []
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return []
+    tested = averaged(watch.get("confirmation")) | averaged(watch.get("contradiction"))
+    return sorted(ident for ident, row in rows.items()
+                  if row.get("metric") == "distance from 50DMA" and row.get("topic") in tested
+                  and row.get("frequency") == "daily" and row.get("observed_at") == session
+                  and row.get("status") in USABLE and isinstance(row.get("value"), (int, float)))
 
 
 def comparator_refs(watch, prior):
@@ -551,6 +702,10 @@ def evaluability(watch, prior, comparisons):
                                                     if c["prior_ref"].split(":", 1)[1] in refs])]
     if not statuses or all(status == "unavailable" for status in statuses):
         return "missing_evidence"
+    if expired_session and prior.get("past_premarket"):
+        # Reviewed an hour later than the premarket would have: a horizon that ended this morning (a release) has passed
+        # by then, and only a print taken by an earlier edition can stand for it, never this run's later one.
+        return "not_comparable"
     if any(status == "changed" for status in statuses):
         return "assessable"
     return "not_comparable"
@@ -638,13 +793,16 @@ def _citable_idents(prior, comparisons):
     return idents
 
 
-def continuity_context(prior, comparisons, profile=None):
+def continuity_context(prior, comparisons, profile=None, dated=None):
     """Prior state as bounded hypotheses plus deterministic comparisons, separately namespaced.
 
     A "changed" (light) profile keeps every comparison's identity and status but supplies the full
     record only for `changed` comparisons, the only ones a narrative may interpret, and supplies prior
     snapshots only for identities a carried record or a changed comparison depends on. Evaluability
     is computed from the complete comparison list before that projection. Rich profiles are unchanged.
+
+    `dated` is the supplied evidence (`{id: row}`) when the analyst is to be told which daily rows a verdict on each
+    expired watch may cite (`synthesize.rows_to_name`), else None and the context is what it was.
     """
     if prior["status"] != "available":
         return dict(prior_state=dict(status="cold_start", reason=prior["reason"]), comparisons=[])
@@ -655,7 +813,7 @@ def continuity_context(prior, comparisons, profile=None):
     changed_refs = {c["prior_ref"] for c in comparisons if c["status"] == "changed"}
     observed = set()
     watches = []
-    deciding, relative = set(), False
+    deciding, relative, measured = set(), False, False
     for watch in prior["watches"]:
         record = dict(id=watch["id"], lifecycle=watch["lifecycle"],
                       evaluability=evaluability(watch, prior, comparisons),
@@ -674,6 +832,9 @@ def continuity_context(prior, comparisons, profile=None):
                 record["comparator_refs"] = compared_with
                 deciding |= set(compared_with)
                 relative = True
+            if by_day := session_rows(watch, dated or {}):
+                record["session_rows"] = by_day
+                measured = True
         if watch.get("values"):
             # The numbers the criteria quote, as the author saw them, with the identity that labels them;
             # they are not current evidence.
@@ -724,6 +885,9 @@ def continuity_context(prior, comparisons, profile=None):
     if relative:
         prior_state["note"] += (" It may also cite its comparator_refs, the same prints for the instruments its test "
                                 "names, beside a horizon ref.")
+    if measured:
+        prior_state["note"] += (" It may also cite its session_rows, this edition's daily rows dated the horizon's own "
+                                "session that measure its test, beside a horizon ref; no other current row.")
     if prior.get("reason"):
         prior_state["limitation"] = prior["reason"]
     if not bounded:
@@ -749,8 +913,12 @@ def prior_values(context):
 
 # --- validation of the analyst's continuity records ------------------------------------------
 
-def validate_state(narrative, context, shown, topics):
-    """Carried IDs, allowed transitions, evaluability, and prior-ref namespacing."""
+def validate_state(narrative, context, shown, topics, dated=None):
+    """Carried IDs, allowed transitions, evaluability, and prior-ref namespacing.
+
+    `dated` is the supplied evidence (`{id: row}`) when the rule `horizon-daily-row.v1` is enabled, else None: a verdict
+    decided at its horizon may then also cite its `session_rows`, always beside a horizon print. The print stays
+    required: it is what made the watch assessable, and it shows from a second source that the session was seen."""
     prior = (context or {}).get("prior_state", {"status": "cold_start"})
     available = prior.get("status") == "available"
     carried_watches = {w["id"]: w for w in prior.get("watches", [])} if available else {}
@@ -784,6 +952,7 @@ def validate_state(narrative, context, shown, topics):
             background = {ref for ref in cited if ":" in ref and "T" not in str(
                 (prior_values(context).get(ref) or {}).get("observed_at") or "T")}
             required, beside = set(watch["horizon_refs"]), set(watch.get("comparator_refs", []))
+            beside |= set(session_rows(watch, dated)) if dated else set()
             foreign = cited - required - beside - background
             if update["assessment"] != "unresolved" and (foreign or not cited & required):
                 found = [f"not allowed {', '.join(sorted(foreign))}"] if foreign else []
@@ -891,6 +1060,12 @@ def _watch_record(watch, run_id, now, packet, catalog, ordinal):
                                   current_refs=refs, previous_refs=[], reason="", origin="analyst")])
 
 
+def _first_analysis_kept(packet):
+    """The packet's `first_analysis` for the state written from it; no key when there is none."""
+    known = (packet.get("continuity") or {}).get("first_analysis")
+    return dict(first_analysis=known) if known else {}
+
+
 def edition_state(packet, narrative, prior, comparisons, context_hash, narrative_hash, app_version):
     """Package one accepted edition. Model-authored records are labeled interpretation."""
     run = packet["run"]
@@ -980,7 +1155,7 @@ def edition_state(packet, narrative, prior, comparisons, context_hash, narrative
                      evidence_cutoff=run["target_time"]),
         observed=dict(data_status=data_status(packet), anchors=prior.get("anchors", {}),
                       continuity=prior["status"], continuity_reason=prior.get("reason", ""),
-                      comparisons=comparisons, snapshots=snapshots),
+                      comparisons=comparisons, snapshots=snapshots, **_first_analysis_kept(packet)),
         assessment={"class": "INTERPRETATION", "origin": "analyst",
                     "character": dict(text=narrative["character"]["text"],
                                       label=narrative["banner"]["label"],
@@ -1134,6 +1309,9 @@ def interpretation_record(packet, narrative, context=None, app_version="", conte
     withheld = withheld_records(repairs)
     if withheld:
         record["withheld"] = withheld
+    checks = verdict_check.findings(packet, narrative, context)
+    if checks:  # absent otherwise (flag `verdict_check`)
+        record["verdict_checks"] = checks
     return _hashed(record)
 
 
@@ -1197,7 +1375,8 @@ def carried_state(packet, prior, comparisons, interpretation, app_version=""):
                       # comparable, else the one an earlier refresh kept. Display evidence only; never compared as
                       # continuity and never shown to the analyst.
                       market_state=live_snapshot(market_snapshot(packet), prior.get("market_state"),
-                                                 (interpretation or {}).get("market_state"))),
+                                                 (interpretation or {}).get("market_state")),
+                      **_first_analysis_kept(packet)),
         assessment={"class": "INTERPRETATION", "origin": "carried", "interpretation_run_id": interpreted_by,
                     "character": character, "relationships": relationships, "watches": watches,
                     "retired": [], "changes": []},

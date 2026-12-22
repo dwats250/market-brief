@@ -97,6 +97,38 @@ only inside the three continuity records above.
 | `metadata.json` | — | Hashes (prompt provenance is the prompt hash), model identity/route/profile/usage, validation, continuity outcome; on synthesis editions, `editorial` overshoots and advisory `style` telemetry, never a gate; a rejected generation keeps its call, route and (when a response arrived) usage and cost |
 | `runs/attempts/<session>-<checkpoint>.json` | `market-brief.synthesis-attempt.v1` | Attempt accounting, never continuity: written before a production synthesis sends its provider request, uploaded as `market-brief-attempt-<session>-<checkpoint>`; the scheduler never pays twice for a checkpoint that has one |
 
+### An analysis with no earlier edition of its session
+
+`continuity.first_analysis` in the evidence, kept in the edition state (`observed`) for the refreshes that follow, is
+present only on an analysis written after the premarket checkpoint with no accepted state of its session. `first` is
+true only when the stored state proves that no analysis of the session was accepted before it; `unreviewed` is true when
+the previous session's close held watches or relationships, which this analysis was not given. The page then says "First
+accepted analysis of this session; earlier calls from the previous session were not reviewed." It is reader wording:
+the analyst's context never holds it, and neither does the interpretation record, which Amon Hen works out again with
+its own code. Evidence without the key was written before it existed, and its pages keep the sentence they were
+published with, so no published page changes. **Amon Hen first:** until its copy of `render.py` knows the key it prints
+the old sentence; bringing the change there after such a page is out would change that page, and its sealed history
+refuses that.
+
+### A verdict the closing prices contradict
+
+`verdict_checks` (flag `verdict_check` in `config/experiments.json`, off; absent when there is nothing to say) lists, in
+the interpretation record, each verdict on an expired watch whose own stated confirmation the completed session
+contradicts: `strengthened` though it was not fully met, or any other verdict though it was met. Each entry has `path`,
+`carried_id`, `assessment`, `status` (`met`, `not_met`), `session`, `facts` (the instruments that decide it) and `text`,
+the sentence printed under the verdict on this page and on every refresh that carries the analysis. The verdict, its
+reason and the analyst's request are never changed, and no analysis is refused. A test is read only when every word of
+it is in the grammar of `market_brief.verdict_check`. Anything else is left without a word, and so is a result nearer to
+the line than the SMALL magnitude of `config/magnitude.json` (0.25 points), a session outside the `covered` period of
+`config/ex_dates.json`, and a result that a payout could have made. A payout can only lower a fund's price, so a fund
+that closed above a line, or ahead of an instrument that made no payout, did so whatever the payout was; that it closed
+below or behind decides nothing. A fund may have made one when a record of any status lists it, on any day when no
+issuer's schedule in the table covers it (individual shares, and QQQ, whose one date comes from vendors), or, for an
+average, when its fifty sessions reach outside the period. The absence of an
+entry does not mean that a verdict was found right.
+Pages print the stored `text`, so turning the flag off never changes an edition already written. A reader that does not
+know the key ignores it and shows the verdict alone.
+
 ### Repairs of a returned response
 
 `analyst.repairs` in `config/editions.json` lists the enabled rules; each is applied to a copy, the validator then runs
@@ -114,6 +146,13 @@ in full, and no second request is made. An unlisted rule changes nothing.
   beside the watches or the flagged names, wherever a watch or an attention item is missing. It is the renderer's own
   (`render.PLAIN_REASONS`); the interpretation record is unchanged. A new relationship is listed on no page and has none.
   Amon Hen's reader must understand the rule before it is enabled here: older readers refuse such an archive.
+- `horizon-daily-row.v1` (**off**, not listed) changes no response: it widens what the validator accepts. A verdict on an
+  expired watch may also cite an instrument's distance from its fifty-session average, dated the session its horizon
+  closed, when the watch's own test is that this instrument, named by symbol, closes above or below that average. No
+  other measure is admitted, nor an instrument the test only mentions, and a test whose subject is not plain admits
+  nothing (`continuity.averaged`). The watch must be declared for a close (SESSION or NEXT_CLOSE) and its horizon be
+  that session's official one; the row must carry a date and no time, and that exact date. A horizon print is still
+  required beside it. It does not judge whether the verdict is right.
 
 Absent source evidence cannot be recovered through model confidence. "No major
 news" is forbidden when collection only checked Fed releases. "No matching

@@ -27,8 +27,10 @@ from .continuity import (
     compare_all,
     continuity_context,
     edition_state,
+    first_analysis,
     interpretation_record,
     load_bundle,
+    none_accepted_today,
     own_repository_run,
     restore_bundle,
     select_artifact,
@@ -65,6 +67,7 @@ from .synthesize import (
     projection_record,
     recorded_depth,
     recorded_projection,
+    rows_to_name,
     style_notes,
     synthesize,
     validate_narrative,
@@ -631,17 +634,21 @@ def run(args):
     continuity_source = (getattr(args, "continuity", None) or SAMPLE_CONTINUITY) if args.replay \
         else bundle_path(RUN_ROOT)
     bundle, bundle_note = load_bundle(continuity_source)
-    prior = admit_prior_state(bundle, packet)
+    page = Path(RUN_ROOT) / "publish" / "index.html"
+    published_page = page.read_text() if page.is_file() else ""
+    prior = admit_prior_state(bundle, packet, first=none_accepted_today(bundle, packet, bundle_note, published_page))
     if bundle_note and prior["status"] != "available":
         prior["reason"] = f"{prior['reason']}; {bundle_note}" if prior["reason"] else bundle_note
     if marks := payouts.watch_marks(packet, prior):
         prior["payout_marks"] = marks
     comparisons = compare_all(prior, packet)
-    page = Path(RUN_ROOT) / "publish" / "index.html"
     packet["continuity"] = dict(status=prior["status"], reason=prior["reason"], anchors=prior["anchors"],
                                 comparisons=comparisons,
-                                unpublished=unpublished_anchors(prior["anchors"],
-                                                                page.read_text() if page.is_file() else ""))
+                                unpublished=unpublished_anchors(prior["anchors"], published_page))
+    if kind == "synthesis" and checkpoint != "PREMARKET" and prior["status"] != "available":
+        packet["continuity"]["first_analysis"] = first_analysis(bundle, packet, bundle_note, published_page)
+    elif kind != "synthesis" and prior.get("first_analysis"):
+        packet["continuity"]["first_analysis"] = prior["first_analysis"]  # the analysis this page will carry
     # Optional Global Equity Proxies line (five US-listed country ETFs): display only, never in the packet, so
     # evidence, continuity and the analyst's context are unchanged; any failure is a quiet line, never a failed run.
     glance_record = (glance.resolve(target, packet["run"]["session"], checkpoint)
@@ -657,8 +664,8 @@ def run(args):
     if kind == "synthesis":
         # The analyst reads exactly this saved projection; the validator checks references against it.
         profile = edition_profile(checkpoint)
-        context = dict(analyst_context(packet, profile, comparisons, prior),
-                       **continuity_context(prior, comparisons, profile))
+        context = analyst_context(packet, profile, comparisons, prior)
+        context.update(continuity_context(prior, comparisons, profile, dated=rows_to_name(packet, context)))
         write_json(folder / "analyst_context.json", context)
     else:
         # A deterministic checkpoint renders the last accepted synthesis of this session, unchanged.
@@ -751,6 +758,9 @@ def run(args):
                                       metadata["narrative_hash"], __version__)
                 interpretation = interpretation_record(packet, narrative, context, __version__,
                                                        metadata["context_hash"], repairs=repairs)
+                for check in interpretation.get("verdict_checks", []):  # the public log: the place, no text
+                    print(f"Verdict check: {check['path']} {check['assessment']}, confirmation {check['status']}",
+                          flush=True)
             except ValueError as exc:
                 # A rejected opening analysis still publishes the checkpoint: the deterministic refresh of this same
                 # collection under the session's last accepted interpretation (owner ruling OD-1). No second model

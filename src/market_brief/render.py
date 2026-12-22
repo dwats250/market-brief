@@ -34,7 +34,7 @@ from .actuals import (
     event_family,
     period_name,
 )
-from .continuity import CARRY_LIMIT, interpretation_record
+from .continuity import CARRY_LIMIT, WITHHELD_REASONS, interpretation_record
 from .curve import (
     CHANGE,
     IC_CHANGE,
@@ -199,6 +199,15 @@ AFTER_HOURS_REASON = "after-hours trade, after the regular-session close"
 SHARED_CLOCK_TOLERANCE = timedelta(minutes=5)
 # The header's three clocks. The interpretation is named by the synthesis edition that wrote it.
 WITHHELD_LABELS = {"watches": "watch", "attention": "attention item", "relationships": "relationship"}
+# The fixed reasons (`continuity.WITHHELD_REASONS`, in its order) in a reader's words, for the note beside the list
+# the record is missing from. Said here and not in the record: Amon Hen recomputes that record from a run's archive,
+# and another key in it would refuse every edition that carries the analysis.
+PLAIN_REASONS = dict(zip(WITHHELD_REASONS, (
+    "it rested only on moves rated small", "it named an item that was not in the evidence",
+    "it named the same item twice", "it held a number not tied to the evidence", "it read as trade advice",
+    "it named an event that was not in the evidence", "it held a number not tied to the evidence",
+    "it quoted a number from an observation it did not cite", "it cited evidence this analysis did not have"),
+    strict=True))
 EDITION_WORDS = {"PREMARKET": "premarket", "OPEN_30M": "opening structure"}
 # WP-MB-RECOVERY-01: the page a rejected PREMARKET / OPEN_30M publishes when no analysis of this session was accepted.
 DATA_ONLY_HEADING = "Analysis unavailable — current market observations only"
@@ -2222,6 +2231,12 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
     closes = [row["daily"]["observed_at"] for row in table_rows if row["daily"]["id"]] if daily_today else []
     prices = (pacific_time(max(prints).isoformat()) if prints
               else f"prior close {short_date(max(closes))}" if closes else NO_PRINT)
+    # The short form, beside the list the record is missing from. A new relationship is not listed on any page, so
+    # nothing visible is missing and the drawer alone says it.
+    beside = {key: [f"One {WITHHELD_LABELS[key]} was withheld from this analysis: "
+                    f"{PLAIN_REASONS.get(w['reason'], 'it failed an evidence check')}."
+                    for w in withheld if w["path"].split("[")[0] == key]
+              for key in ("watches", "attention")}
     edition_word = EDITION_WORDS.get(interpreted.get("checkpoint")) or EDITION_LABELS.get(
         interpreted.get("checkpoint"), "analysis").removesuffix(" edition").lower()
     analysis = f"{interpretation_clock} · {edition_word}"
@@ -2273,7 +2288,7 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
         since=dict(heading="What changed", label=since_label, entries=since_entries, note=since_note,
                    status=prior.get("status", "cold_start")),
         next=dict(watches=watches, carried=live_carried, retired=retired_watches, attention=attention,
-                  events=events,
+                  events=events, withheld=beside,
                   paragraphs=[paragraph(p) for key in ("attention", "events") for p in narrative["sections"][key]]),
         equities=dict(paragraphs=[paragraph(p) for p in narrative["sections"]["equities"]],
                       rows=mega_rows, change_label=mega_change, asof=mega_asof, proof=proof(mega_rows),
@@ -2467,6 +2482,7 @@ def markdown(view):
         passed = " · horizon passed" if w["expired"] else ""
         lines.append(f"- **WATCH · {esc(w['phrase'])}{passed}** — {esc(w['condition'])} Confirm: "
                      f"{esc(w['confirmation'])}{changes_it} {refs(w['evidence_ids'])}")
+    lines += [f"- {esc(note)} Details in Sources & coverage." for note in nxt["withheld"]["watches"]]
     for c in nxt["carried"]:
         passed = " · horizon passed" if c["expired"] else ""
         status = f" · {c['assessment']}" if c["assessment"] else ""
@@ -2487,6 +2503,7 @@ def markdown(view):
     for a in nxt["attention"]:
         lines.append(f"- **{esc(a['display_symbol'])}** — {esc(a['why'] or a['reason'])} "
                      f"({esc(a['trigger'])} · {esc(a['date_label'])}) {refs(a['evidence_ids'])}")
+    lines += [f"- {esc(note)} Details in Sources & coverage." for note in nxt["withheld"]["attention"]]
     for e in nxt["events"]:
         passed = f" · {esc(e['passed'])}" if e["passed"] else ""
         lines.append(f"- **Event** — {esc(e['title'])} · {esc(e['scheduled_label'])} · {esc(e['relation_label'])}"

@@ -60,6 +60,7 @@ from .synthesize import (
     construct_prompt,
     editorial_notes,
     failure_kind,
+    log_reason,
     narrative_schema,
     projection_record,
     recorded_depth,
@@ -782,8 +783,8 @@ def run(args):
                     record_rejection(folder, metadata, exc)
                 degraded = dict(checkpoint=checkpoint, scheduled_at=checkpoint_data["scheduled_at"], reason=str(exc))
                 narrative = None
-                print(f"Synthesis {'skipped' if isinstance(exc, SynthesisSkipped) else 'not accepted'} ({exc}); "
-                      f"publishing the deterministic refresh under interpretation "
+                print(f"Synthesis {'skipped' if isinstance(exc, SynthesisSkipped) else 'not accepted'} "
+                      f"({log_reason(exc)}); publishing the deterministic refresh under interpretation "
                       f"{interpretation['origin']['run_id']}.", flush=True)
         if kind != "synthesis" or degraded:
             if interpretation is None and args.replay:
@@ -834,7 +835,10 @@ def run(args):
             except Exception as exc:  # noqa: BLE001 - any rendering defect is diagnosed like a rejection
                 # The accepted narrative is already on disk; nothing has been published.
                 stage = "the degraded refresh" if degraded else "acceptance"
-                raise ValueError(f"render failed after {stage} ({type(exc).__name__}: {exc})") from None
+                failure = ValueError(f"render failed after {stage} ({type(exc).__name__}: {exc})")
+                # The defect's own message may quote the analysis; the public log names its type alone.
+                failure.public = f"render failed after {stage} ({type(exc).__name__})"
+                raise failure from None
             (folder / "brief.md").write_text(markdown)
             (folder / "brief.html").write_text(page)
             update_latest(RUN_ROOT, page)
@@ -875,7 +879,7 @@ def run(args):
         (folder / MEMORY_FILE).unlink(missing_ok=True)
         metadata.pop("memory", None)
         record_rejection(folder, metadata, exc)
-        print(f"Brief not accepted: {exc}. Diagnostic: {folder}", file=sys.stderr)
+        print(f"Brief not accepted: {log_reason(exc)}. Diagnostic: {folder}", file=sys.stderr)
         return 2
     finally:
         if not metadata["continuity"]["advanced"]:

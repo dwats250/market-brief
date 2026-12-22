@@ -16,7 +16,14 @@ from jsonschema import Draft202012Validator
 
 from . import experiments, synopsis, usage
 from .context import CONTEXT_PROJECTIONS, analyst_context, edition_profile, project_context, supplied_ids
-from .continuity import ASSESSMENTS, CARRIED_ASSESSMENTS, depth_records, prior_values, validate_state
+from .continuity import (
+    ASSESSMENTS,
+    CARRIED_ASSESSMENTS,
+    WITHHELD_REASONS,
+    depth_records,
+    prior_values,
+    validate_state,
+)
 from .evidence import (
     PLACEHOLDER,
     ROOT,
@@ -286,6 +293,39 @@ class NarrativeRejected(ValueError):
     def __init__(self, message, narrative):
         super().__init__(message)
         self.narrative = narrative
+
+
+# What the public run log may say of a rejection: these openings of the validator's messages, which are ours, and the
+# place. The rest of a message can quote what the analyst wrote, and a quoted line can be a command to GitHub Actions
+# ("::error ...", or "##[" anywhere in a line). A reason that is not listed is stated in general.
+REJECTION_REASONS = WITHHELD_REASONS + (
+    "malformed narrative", "sample/live narrative mode mismatch", "headline must be one claim without a semicolon",
+    "take text and evidence must be both present or both empty", "analyst context does not match the evidence record",
+    "prior evidence reference not admitted for this record", "watch update names an unknown or repeated carried watch",
+    "a watch without comparable current evidence can only be unresolved",
+    "a verdict on an expired watch must cite only its horizon prints", "an assessed watch must cite current evidence",
+    "a new relationship must be assessed as new",
+    "relationship names an unknown carried record or restarts it as new",
+    "relationship names an instrument outside the supplied evidence", "change names an unknown or repeated comparison",
+    "only a deterministic changed comparison can be interpreted as a change",
+    "change names a comparison that is not a move", "change cites evidence outside its comparison",
+    "current-language claim in sample narrative", "Cuttingboard is quoted only by the deterministic renderer",
+    "trade language in the take")
+# Our own path into the response's schema, as the validator writes it: `watch_updates[0]`, `watches.0.condition`.
+REJECTION_PLACE = re.compile(r" at ([a-z_]+(?:\[\d{1,3}\]|\.[a-z_]+|\.\d{1,3})*)(?=:|;|$)")
+
+
+def log_reason(exc):
+    """One line of the public run log for a failed run. A rejected analysis is described in fixed words and by place,
+    never by the validator's message; the run's metadata keeps that message whole. Any other failure keeps its message,
+    or the shorter `public` one it carries, on one line that cannot start a workflow command."""
+    if not isinstance(exc, NarrativeRejected):
+        return " ".join(str(getattr(exc, "public", exc)).split()).replace("##[", "# [")
+    message = str(exc)
+    reason = next((known for known in REJECTION_REASONS if message.startswith(known)), None)
+    place = REJECTION_PLACE.match(message, len(reason)) if reason else None
+    return (f"analysis rejected: {reason or 'a rule of the evidence contract'}"
+            + (f" at {place[1]}" if place else "") + "; the full message is in the run's metadata.json")
 
 
 def compact_json(value):

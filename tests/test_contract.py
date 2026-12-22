@@ -171,10 +171,10 @@ def test_a_context_over_its_edition_budget_fails_with_diagnostics_not_truncation
     from market_brief import context as context_module
     from market_brief import synthesize
     packet = fixture_packet()
-    tight = dict(synthesize.edition_profile("PREMARKET"), input_limit_bytes=1000)
+    tight = dict(synthesize.edition_profile("PREMARKET"), input_limit_bytes=900, input_limit_raised_bytes=1000)
     monkeypatch.setattr(synthesize, "edition_profile", lambda checkpoint: tight)
     monkeypatch.setattr(context_module, "edition_profile", lambda checkpoint, config=None: tight)
-    with pytest.raises(ValueError, match="exceeds the rich edition budget"):
+    with pytest.raises(ValueError, match=r"exceeds the rich edition budget: \d+ bytes > 1000"):
         construct_prompt(packet)
 
 

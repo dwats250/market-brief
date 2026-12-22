@@ -24,7 +24,7 @@
     "depth_fields": false,
     "distribution_adjusted_prints": false,
     "distribution_context": true,
-    "raised_input_limit": false
+    "raised_input_limit": true
   },
   "session_timeline": {},
   "distribution_note": {

@@ -31,6 +31,10 @@ FAMILIES = {
     "productivity": dict(title="Productivity and Costs", url="https://www.bls.gov/news.release/prod2.nr0.htm",
                          source="bls-productivity", name="BLS Productivity and Costs",
                          heading="Productivity and Costs", enabled=False),
+    # MI-CHRISTMAS-02: off until "ppi" is listed in config/economic_actuals.json.
+    "ppi": dict(title="Producer Price Index", url="https://www.bls.gov/news.release/ppi.nr0.htm", source="bls-ppi",
+                name="BLS Producer Price Index", heading="PRODUCER PRICE INDEXES",
+                page_title="Producer Price Index News Release summary", enabled=False),
 }
 RELEASE_PAGES = tuple(family["url"] for family in FAMILIES.values())
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
@@ -40,7 +44,7 @@ MONTH = "(" + "|".join(MONTHS) + ")"
 # The calendar names a release by its family alone (the ICS file) or with its reference month (the List View).
 QUARTERS = ("First", "Second", "Third", "Fourth")
 EVENT_TITLE = re.compile(
-    rf"(Employment Situation|Consumer Price Index|Job Openings and Labor Turnover(?: Survey)?|"
+    rf"(Employment Situation|Consumer Price Index|Producer Price Index|Job Openings and Labor Turnover(?: Survey)?|"
     rf"Productivity and Costs(?: \([PR]\))?)(?: for (?:(?:{MONTH}) (\d{{4}})|"
     rf"({'|'.join(QUARTERS)}) Quarter (\d{{4}}))?)?"
 )
@@ -94,7 +98,8 @@ UNREAD_REVISIONS = "payroll revisions not read cleanly"
 EARNINGS_TOLERANCE = 0.08
 # Bounds no real release crosses (payrolls in thousands of jobs; the rest in percent). A value outside one is a misread.
 LIMITS = dict(payrolls=25_000, unemployment=30, earnings_mm=10, earnings_yy=25, revision=5_000,
-              all_items_mm=5, all_items_yy=30, core_mm=5, core_yy=30)
+              all_items_mm=5, all_items_yy=30, core_mm=5, core_yy=30,
+              final_demand_mm=10, final_demand_yy=40, final_core_mm=10, final_core_yy=40)
 
 # The CPI's Table A, in BLS's own words.
 TABLE_A = "cpi_pressa"
@@ -113,6 +118,9 @@ CPI_OCTOBER_2026_UNAVAILABLE = (
 
 # The evidence rows each release yields: (value key, evidence ID, metric, unit, baseline).
 JOBS, PERCENT, CHANGE = "thousand jobs", "percent", "percent change"
+PPI_MONTHLY = ("change from the previous month, seasonally adjusted; prior_value is the previous month as this release "
+               "now states it")
+PPI_YEARLY = "change over the past 12 months, not seasonally adjusted"
 MEASURES = {
     "empsit": (
         ("payrolls", "bls-empsit-payrolls", "nonfarm payroll change", JOBS,
@@ -134,6 +142,14 @@ MEASURES = {
         ("core_yy", "bls-cpi-core-yy", "CPI-U all items less food and energy, 12-month change", CHANGE,
          "U.S. city average, change over the past 12 months, not seasonally adjusted"),
     ),
+    "ppi": (
+        ("final_demand_mm", "bls-ppi-final-demand-mm", "PPI final demand, monthly change", CHANGE, PPI_MONTHLY),
+        ("final_demand_yy", "bls-ppi-final-demand-yy", "PPI final demand, 12-month change", CHANGE, PPI_YEARLY),
+        ("final_core_mm", "bls-ppi-core-mm",
+         "PPI final demand less foods, energy and trade services, monthly change", CHANGE, PPI_MONTHLY),
+        ("final_core_yy", "bls-ppi-core-yy",
+         "PPI final demand less foods, energy and trade services, 12-month change", CHANGE, PPI_YEARLY),
+    ),
     "jolts": (
         ("openings", "bls-jolts-openings", "job openings level", "million openings",
          "total nonfarm, level on the last business day, seasonally adjusted"),
@@ -152,7 +168,9 @@ JOLTS_REVISION, PRODUCTIVITY_REVISION = "job openings revision", "productivity r
 READER_NAMES = dict(unemployment="unemployment rate", earnings_mm="monthly earnings change",
                     earnings_yy="12-month earnings change", all_items_mm="monthly CPI change",
                     all_items_yy="12-month CPI change", core_mm="monthly core CPI change",
-                    core_yy="12-month core CPI change")
+                    core_yy="12-month core CPI change", final_demand_mm="monthly PPI change",
+                    final_demand_yy="12-month PPI change", final_core_mm="monthly core PPI change",
+                    final_core_yy="12-month core PPI change")
 
 
 class ReleaseError(ValueError):
@@ -430,6 +448,37 @@ def cpi_values(tables, period, text=""):
     return values, unavailable
 
 
+def cpi_prior(tables, period):
+    """The previous month's headline and core monthly change from the same Table A, or {} when any part is unsure.
+    Read only after `cpi_values` accepted the table (switch `cpi_prior_month`)."""
+    found = {}
+    try:
+        table = next(table for table in tables if table["id"] == TABLE_A)
+        head = [row["cells"] for row in table["rows"] if row["section"] == "thead"][1]
+        if not re.fullmatch(table_label(shifted(period, -1)), plain("".join(head[5]["text"]))):
+            return {}
+        for row in (row["cells"] for row in table["rows"] if row["section"] == "tbody"):
+            name = FOOTNOTE.sub("", plain("".join(row[0]["text"])))
+            key = {"All items": "all_items_mm", "All items less food and energy": "core_mm"}.get(name)
+            if key:
+                found[key] = bounded(float(plain("".join(row[6]["text"]))), key)
+    except (StopIteration, IndexError, ValueError):
+        return {}
+    return found
+
+
+def legacy_text(exc):
+    """`(text, note)` for a release page whose bytes are not UTF-8, from the UnicodeDecodeError that refused them
+    (switch `release_page_encoding`). It is read as Windows-1252, the web's default for such pages, with its dashes and
+    non-breaking spaces made plain; bytes that mean nothing there stay unreadable. The readers' own checks then decide,
+    exactly as for any page. The note records the first refused byte."""
+    data = bytes(exc.object)
+    text = data.decode("cp1252", errors="replace").translate(
+        {0x2013: "-", 0x2014: "-", 0xA0: " ", 0x2018: "'", 0x2019: "'"})
+    return text, (f"the page is not valid UTF-8 (byte 0x{data[exc.start]:02x} at position {exc.start}); "
+                  "read as Windows-1252")
+
+
 def identity(family, text):
     """A release text's official release time (its embargo line) and reference month (its heading)."""
     embargo = EMBARGO.findall(text)
@@ -465,7 +514,7 @@ def release_text(family, text):
     return release
 
 
-def read_release(family, page):
+def read_release(family, page, with_prior=False):
     """One current-edition release page, read as `family`'s release, or ReleaseError. The page's title and its
     release text must name the same month before any value is read."""
     spec = FAMILIES[family]
@@ -491,6 +540,14 @@ def read_release(family, page):
             raise ReleaseError("the productivity page title and release text name different quarters")
         release["edition"] = title[3].lower()
         return release
+    if family == "ppi":
+        title = re.fullmatch(rf"{spec['page_title']} - (\d{{4}}) M(0[1-9]|1[0-2]) Results", parts["title"], re.I)
+        if not title or parts["heading"].lower() != spec["page_title"].lower():
+            raise ReleaseError("not the Producer Price Index release page")
+        release = ppi_release(plain(parts["text"]))
+        if release["period"] != f"{title[1]}-{title[2]}":
+            raise ReleaseError("the page's title and its release text name different months")
+        return release
     title = PAGE_TITLE.fullmatch(parts["title"])
     if not title or title[1] != spec["title"] or parts["heading"] != f"{spec['title']} Summary":
         raise ReleaseError(f"not the {spec['title']} release page")
@@ -499,6 +556,8 @@ def read_release(family, page):
     release = release_text(family, parts["text"])
     if family == "cpi":
         release["values"], release["unavailable"] = cpi_values(parts["tables"], release["period"], parts["text"])
+        if with_prior:
+            release["prior"] = cpi_prior(parts["tables"], release["period"])
     return release
 
 
@@ -534,6 +593,70 @@ UNIT_COST_REVISION = re.compile(
     rf"({'|'.join(QUARTERS)}) quarter of (\d{{4}}) rather than increasing ([\d.]+) percent as previously reported",
     re.I
 )
+
+
+# The PPI's standard sentences. BLS varies its verbs more here than in the Employment Situation; one outside these lists
+# is not read. The narrower measure is final demand less foods, energy, and trade services, the one BLS leads with.
+PPI_UP = ("increased", "rose", "advanced", "moved up", "edged up", "inched up", "climbed", "jumped", "grew")
+PPI_DOWN = ("decreased", "declined", "fell", "moved down", "edged down", "inched down", "dropped")
+PPI_MOVE = (rf"(?:({'|'.join(PPI_UP + PPI_DOWN)}) (\d{{1,2}}\.\d) percent"
+            r"|(?:was|were|remained) (unchanged))")
+PPI_CORE = r"(?:[Tt]he index|[Pp]rices) for final demand less foods, energy, and trade services"
+PPI_EMBARGO = re.compile(
+    r"embargoed until (?:USDL[- ]\d{2}-\d{3,5} )?"
+    rf"(\d{{1,2}}):([0-5]\d) (a\.m\.|p\.m\.) \(ET\),? ({'|'.join(WEEKDAYS)}), {MONTH} (\d{{1,2}}), (\d{{4}})")
+PPI_NUMBER = re.compile(r"\bUSDL[- ](?!00-0000)\d{2}-\d{3,5}\b")
+PPI_HEADING = re.compile(
+    rf"\bPRODUCER PRICE INDEXES (?:-{{1,2}}|\u2013) ({'|'.join(m.upper() for m in MONTHS)}) (\d{{4}})\b")
+PPI_MONTH = re.compile(rf"The Producer Price Index for final demand {PPI_MOVE} in {MONTH}, seasonally adjusted")
+PPI_PRIOR = re.compile(rf"(?:Final demand prices|The index for final demand) {PPI_MOVE} in {MONTH}\b")
+PPI_YEAR = re.compile(
+    rf"On an unadjusted basis, (?:the index for final demand|final demand prices) {PPI_MOVE} (?:for|over|during) the "
+    rf"12 months ended (?:in )?{MONTH}\b")
+PPI_CORE_MONTH = re.compile(rf"{PPI_CORE} {PPI_MOVE} in {MONTH}\b")
+PPI_CORE_YEAR = (re.compile(rf"{PPI_CORE} {PPI_MOVE} (?:for|over|during) the 12 months ended (?:in )?{MONTH}\b"),
+                 re.compile(rf"For the 12 months ended (?:in )?(?P<month>{MONTH[1:-1]}), {PPI_CORE} {PPI_MOVE}"))
+UNREAD_PPI = "not read cleanly: "
+
+
+def ppi_change(verb, percent, unchanged):
+    return 0.0 if unchanged else float(percent) * (-1 if verb in PPI_DOWN else 1)
+
+
+def ppi_release(text):
+    """The PPI's headline changes, required, and its narrower measure and the prior month's change, each left out and
+    named in `note` when its sentence does not read. The page's own release time and month are required."""
+    embargo, headings = PPI_EMBARGO.findall(text), PPI_HEADING.findall(text)
+    if len(embargo) != 1 or not PPI_NUMBER.search(text) or len(headings) != 1:
+        raise ReleaseError("the PPI page lacks one verifiable embargo time and reference month")
+    released = release_clock(embargo[0], "PPI")
+    period = f"{headings[0][1]}-{MONTHS.index(headings[0][0].title()) + 1:02d}"
+    month, before = MONTHS[int(period[5:]) - 1], MONTHS[int(shifted(period, -1)[5:]) - 1]
+
+    def read(patterns, wanted, name):
+        # A sentence about another month is not this one; two that disagree read as none (`agree`).
+        found = []
+        for pattern in patterns:
+            for match in pattern.finditer(text):
+                groups = match.groups()
+                named, move = (groups[0], groups[1:]) if "month" in pattern.groupindex else (groups[-1], groups[:3])
+                if named == wanted:
+                    found.append(ppi_change(*move))
+        return agree(name, found)
+
+    values = {key: bounded(read([pattern], month, READER_NAMES[key]), key)
+              for key, pattern in (("final_demand_mm", PPI_MONTH), ("final_demand_yy", PPI_YEAR))}
+    prior, unread = {}, []
+    for target, key, patterns, wanted, name in (
+            (values, "final_core_mm", [PPI_CORE_MONTH], month, READER_NAMES["final_core_mm"]),
+            (values, "final_core_yy", PPI_CORE_YEAR, month, READER_NAMES["final_core_yy"]),
+            (prior, "final_demand_mm", [PPI_PRIOR], before, "prior month's PPI change")):
+        try:
+            target[key] = bounded(read(patterns, wanted, name), key)
+        except ReleaseError:
+            unread.append(name)
+    return dict(family="ppi", title=FAMILIES["ppi"]["title"], period=period, released_at=released, values=values,
+                prior=prior, revisions=[], combined=None, note=UNREAD_PPI + ", ".join(unread) if unread else "")
 
 
 def release_clock(match, name):
@@ -641,6 +764,7 @@ EVENT_FAMILIES = {
     "Job Openings and Labor Turnover": "jolts",
     "Job Openings and Labor Turnover Survey": "jolts",
     "Productivity and Costs": "productivity",
+    "Producer Price Index": "ppi",
 }
 
 
@@ -685,9 +809,12 @@ def release_rows(release, retrieved):
     # A measure the release itself states is unpublished is an explicit unavailable row carrying BLS's explanation, with
     # the same identity, baseline and reference month it would have had; it never carries a number.
     unavailable = release.get("unavailable", {})
+    # `prior` (the previous month's change, as this release states it) is carried only by the readers that read it.
+    prior = release.get("prior", {})
     rows = [dict(common, id=ident, metric=metric, value=release["values"][key], unit=unit, baseline=baseline,
-                 **(dict(status="UNAVAILABLE", reason=unavailable[key]) if key in unavailable else {}))
-            for key, ident, metric, unit, baseline in MEASURES[release["family"]]]
+                 **(dict(status="UNAVAILABLE", reason=unavailable[key]) if key in unavailable else {}),
+                 **(dict(prior_value=prior[key], prior_period=shifted(release["period"], -1)) if key in prior else {}))
+            for key, ident, metric, unit, baseline in MEASURES[release["family"]] if key in release["values"]]
     for revision in release["revisions"]:
         revised_period = revision.get("period") or revision.get("month")
         fields = ({"revised_period": revised_period} if "-Q" in revised_period else

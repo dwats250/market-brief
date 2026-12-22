@@ -106,6 +106,13 @@ unavailable. Optional failures are visible and do not invite invented facts.
   Release values come from BLS's fixed current-edition pages for the
   Employment Situation and the CPI (`news.release/empsit.nr0.htm`,
   `news.release/cpi.nr0.htm`), read once the calendar's release time passes.
+  Built and off (MI-CHRISTMAS-02), each with its own switch: the Producer Price
+  Index page (`news.release/ppi.nr0.htm`; add `"ppi"` to `enabled_families` in
+  `config/economic_actuals.json`), and in `config/sources.json`
+  `release_page_encoding` (reads a BLS release page that is not valid UTF-8 as
+  Windows-1252 and says so), `cpi_prior_month` (the previous month beside the
+  CPI's monthly changes) and `fed_target_range` (the range the FOMC statement
+  sets, from the statement page the press feed names, for two days).
   [BLS iCal](https://www.bls.gov/help/hlpiCAL.htm),
   [BLS robot policy](https://www.bls.gov/bls/pss.htm),
   [BEA schedule](https://www.bea.gov/news/schedule),

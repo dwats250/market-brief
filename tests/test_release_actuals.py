@@ -373,7 +373,7 @@ def test_each_release_page_is_requested_with_the_owner_contact(monkeypatch, url)
 
 @pytest.mark.parametrize("url", [
     "https://www.bls.gov/news.release/empsit.nr1.htm", "https://www.bls.gov/news.release/empsit.t01.htm",
-    "https://www.bls.gov/news.release/archives/empsit_10022026.htm", "https://www.bls.gov/news.release/ppi.nr0.htm",
+    "https://www.bls.gov/news.release/archives/empsit_10022026.htm", "https://www.bls.gov/news.release/ximpim.nr0.htm",
     "http://www.bls.gov/news.release/empsit.nr0.htm", "https://www.bls.gov/news.release/empsit.nr0.htm?x=1",
     "https://www.bls.gov/news.release/cpi.nr0.htm#a", "https://www.bls.gov/news.release/cpi.nr0.html",
     "https://data.bls.gov/news.release/cpi.nr0.htm"])

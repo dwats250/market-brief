@@ -11,7 +11,7 @@ import webbrowser
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from . import __version__, editorial, experiments, glance, run_archive
+from . import __version__, editorial, experiments, glance, payouts, run_archive
 from . import audit as receipt_audit
 from .collect import ALPACA_UNIVERSE, SourceError, alpaca_probe, collect_live, cuttingboard_record
 from .context import analyst_context, edition_profile
@@ -605,6 +605,7 @@ def run(args):
     thresholds = read_json(ROOT / "config/magnitude.json")
     derive(packet, universe, thresholds)
     annotate_magnitude(packet, thresholds)
+    payouts.attach(packet)  # switch `analysis.payout_companion`, off: the packet is returned as it came
     finalize_coverage(packet)
     if experiments.enabled("session_relative_label"):
         editorial.label_return_bases(packet)  # WP2-B C4: additive field, the metric string is untouched
@@ -633,6 +634,8 @@ def run(args):
     prior = admit_prior_state(bundle, packet)
     if bundle_note and prior["status"] != "available":
         prior["reason"] = f"{prior['reason']}; {bundle_note}" if prior["reason"] else bundle_note
+    if marks := payouts.watch_marks(packet, prior):
+        prior["payout_marks"] = marks
     comparisons = compare_all(prior, packet)
     page = Path(RUN_ROOT) / "publish" / "index.html"
     packet["continuity"] = dict(status=prior["status"], reason=prior["reason"], anchors=prior["anchors"],

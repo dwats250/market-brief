@@ -22,6 +22,7 @@
     "usage_record": false,
     "session_basis_labels": false,
     "depth_fields": false,
+    "payout_companion": false,
     "distribution_adjusted_prints": false,
     "distribution_context": true,
     "raised_input_limit": true

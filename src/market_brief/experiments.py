@@ -67,7 +67,10 @@ ANALYSIS_FLAGS = ("context_projection", "usage_record", "session_basis_labels", 
                   "payout_companion",
                   # MI-CHRISTMAS-02: names, per expired watch, the daily rows a verdict may cite. It needs the rule
                   # `horizon-daily-row.v1` in config/editions.json and does nothing without it.
-                  "horizon_row_names")
+                  "horizon_row_names",
+                  # MI-CHRISTMAS-02: when no analysis of this session was accepted before the opening one, the opening
+                  # one is given the previous close's watches and relationships, as the premarket was.
+                  "carry_past_premarket")
 
 
 def analysis_enabled(name, path=None):

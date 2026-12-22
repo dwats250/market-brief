@@ -28,7 +28,14 @@ from .evidence import (
     read_json,
     timestamp,
 )
-from .schedule import CHECKPOINT_TITLES, VANCOUVER, VANCOUVER_LABEL, next_session_date, next_synthesis
+from .schedule import (
+    CHECKPOINT_TITLES,
+    VANCOUVER,
+    VANCOUVER_LABEL,
+    checkpoint_kind,
+    next_session_date,
+    next_synthesis,
+)
 from .state import live_snapshot
 from .state import snapshot as market_snapshot
 
@@ -294,11 +301,21 @@ def _close_reason(record, packet):
     return reason
 
 
-def admit_prior_state(bundle, packet):
+CARRY_PAST_PREMARKET = "carry_past_premarket"
+PAST_PREMARKET = ("there is no premarket read: no analysis of this session was accepted before this one; the prior "
+                  "state is the previous session's close")
+
+
+def admit_prior_state(bundle, packet, first=False):
     """Choose which persisted records this run may see, by exchange session and checkpoint.
 
     Premarket admits only the previous exchange session's accepted close handoff. Later
     checkpoints admit this session's premarket anchor and its latest accepted edition.
+
+    With the flag `carry_past_premarket`, a later synthesis that is proved to be the session's first accepted analysis
+    (`first`, from `none_accepted_today`) admits the close handoff through the premarket's own branch, so watches no
+    edition has reviewed are not lost. An edition accepted earlier today would have reviewed them, and then this
+    session's own state is admitted instead: nothing is carried twice.
     """
     now = timestamp(packet["run"]["target_time"])
     session = packet["run"]["session"]
@@ -306,7 +323,10 @@ def admit_prior_state(bundle, packet):
     result = dict(status="cold_start", reason="", anchors={}, snapshots={}, watches=[], relationships=[],
                   closing_character=None, next_events=[])
     carrier = None
-    if checkpoint == "PREMARKET":
+    late = (first and checkpoint != "PREMARKET" and checkpoint_kind(checkpoint) == "synthesis"
+            and experiments.analysis_enabled(CARRY_PAST_PREMARKET)
+            and _close_reason(bundle.get("close"), packet) is None)
+    if checkpoint == "PREMARKET" or late:
         record = bundle.get("close")
         reason = _close_reason(record, packet)
         if reason:
@@ -317,6 +337,8 @@ def admit_prior_state(bundle, packet):
         result["closing_character"] = record["assessment"]["closing_character"]
         result["next_events"] = record.get("next_events", [])
         carrier = record
+        if late:
+            result.update(reason=PAST_PREMARKET, past_premarket=True)
     else:
         reasons = []
         for slot in ("premarket", "latest"):
@@ -680,6 +702,10 @@ def evaluability(watch, prior, comparisons):
                                                     if c["prior_ref"].split(":", 1)[1] in refs])]
     if not statuses or all(status == "unavailable" for status in statuses):
         return "missing_evidence"
+    if expired_session and prior.get("past_premarket"):
+        # Reviewed an hour later than the premarket would have: a horizon that ended this morning (a release) has passed
+        # by then, and only a print taken by an earlier edition can stand for it, never this run's later one.
+        return "not_comparable"
     if any(status == "changed" for status in statuses):
         return "assessable"
     return "not_comparable"

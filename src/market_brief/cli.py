@@ -30,6 +30,7 @@ from .continuity import (
     first_analysis,
     interpretation_record,
     load_bundle,
+    none_accepted_today,
     own_repository_run,
     restore_bundle,
     select_artifact,
@@ -633,14 +634,14 @@ def run(args):
     continuity_source = (getattr(args, "continuity", None) or SAMPLE_CONTINUITY) if args.replay \
         else bundle_path(RUN_ROOT)
     bundle, bundle_note = load_bundle(continuity_source)
-    prior = admit_prior_state(bundle, packet)
+    page = Path(RUN_ROOT) / "publish" / "index.html"
+    published_page = page.read_text() if page.is_file() else ""
+    prior = admit_prior_state(bundle, packet, first=none_accepted_today(bundle, packet, bundle_note, published_page))
     if bundle_note and prior["status"] != "available":
         prior["reason"] = f"{prior['reason']}; {bundle_note}" if prior["reason"] else bundle_note
     if marks := payouts.watch_marks(packet, prior):
         prior["payout_marks"] = marks
     comparisons = compare_all(prior, packet)
-    page = Path(RUN_ROOT) / "publish" / "index.html"
-    published_page = page.read_text() if page.is_file() else ""
     packet["continuity"] = dict(status=prior["status"], reason=prior["reason"], anchors=prior["anchors"],
                                 comparisons=comparisons,
                                 unpublished=unpublished_anchors(prior["anchors"], published_page))

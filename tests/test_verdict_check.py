@@ -10,7 +10,7 @@ from test_cadence import TUE, Day
 from test_comparison_alias import opening
 from test_continuity import carried_setup
 
-from market_brief import experiments, verdict_check
+from market_brief import ex_dates, experiments, verdict_check
 from market_brief.continuity import interpretation_record
 from market_brief.evidence import SECTOR_ETFS
 from market_brief.render import render
@@ -19,6 +19,22 @@ from market_brief.verdict_check import findings, judge, read_test
 DAY = "2026-12-15"
 RETURNS = {**{s: -1.5 for s in SECTOR_ETFS}, "XLRE": -0.1, "XLU": -0.6, "SPY": -1.2, "QQQ": 0.9, "SLV": 0.5,
            "GLD": -0.4, "GDX": 0.2, "NVDA": 0.02}
+
+
+TABLE = json.loads(ex_dates.CONFIG.read_text())
+
+
+def use_table(monkeypatch, tmp_path, **changes):
+    """The committed payout table with `changes`; a value of None removes the key."""
+    path = tmp_path / "ex_dates.json"
+    path.write_text(json.dumps({k: v for k, v in (TABLE | changes).items() if v is not None}))
+    monkeypatch.setattr(ex_dates, "CONFIG", path)
+
+
+@pytest.fixture(autouse=True)
+def widely_covered(monkeypatch, tmp_path):
+    """The reading is tested on any day; the committed period has its own tests below."""
+    use_table(monkeypatch, tmp_path, covered={"from": "2026-01-01", "through": "2027-12-31"})
 
 
 def packet(returns=RETURNS, averages=(("XLI", -2.0),), day=DAY, target="2026-12-16T14:00:00+00:00"):
@@ -60,6 +76,10 @@ def test_a_plain_test_is_read_exactly(text, answer):
     "GDX keeps falling harder than GLD into the close.", "QQQ stays below", "SPY closes above {{SPY-sma50}}",
     "NVDA matches or beats QQQ into the close.", "GDX and SLV stay the weakest instruments through the session.",
     "NVDA closes the session above its premarket level", "QQQ stays higher after the release", "SPY closes above", "",
+    # A word that asks for a change from where things stood, or for the whole day, is not one the code can check.
+    "XLK falls further behind SPY into the close", "GDX stays further ahead of GLD", "NVDA turns lower in the session.",
+    "QQQ and XLK turn higher", "SPY turns back higher", "XLK falls lower", "XLK falls still behind SPY",
+    "SPY stays higher for the full session", "SPY stays higher in the whole session",
 ])
 def test_a_test_with_any_other_word_is_not_read(text):
     assert read_test(text) is None
@@ -100,6 +120,42 @@ def test_a_listed_payout_day_is_left_alone():
     on = dict(horizon=dict(declared="SESSION", expires_session="2026-12-23"))
     assert status("XLI closes below its 50DMA.", after, **on) == "payout"
     assert status("XLI closes lower", after, **on) == "met"
+
+
+def on_day(day, target="2027-12-31T14:00:00+00:00"):
+    return dict(run=packet(day=day, target=target), horizon=dict(declared="SESSION", expires_session=day))
+
+
+@pytest.mark.parametrize("text", ["XLU closes ahead of SPY", "XLU closes higher", "XLI closes below its 50DMA.",
+                                  "NVDA closes higher"])
+@pytest.mark.parametrize("day", ["2026-12-15", "2027-01-04", "2027-03-22"])
+def test_nothing_is_said_outside_the_period_of_the_payout_table(monkeypatch, tmp_path, text, day):
+    """A payout the table does not list must never decide a line."""
+    use_table(monkeypatch, tmp_path)
+    assert TABLE["covered"] == {"from": "2026-12-18", "through": "2026-12-31"}
+    # An average in early 2027 still has the December payouts inside its window, and says so.
+    assert status(text, **on_day(day)) == ("payout" if day == "2027-01-04" and "50DMA" in text else "uncovered")
+    context = dict(prior_state=dict(watches=[watch(text, horizon=on_day(day)["horizon"])], snapshots=[]))
+    for verdict in ("strengthened", "weakened"):
+        narrative = dict(watch_updates=[dict(carried_id="w", assessment=verdict)])
+        assert findings(on_day(day)["run"], narrative, context, enabled=True) == []
+
+
+def test_inside_the_period_an_average_needs_all_its_sessions_covered(monkeypatch, tmp_path):
+    use_table(monkeypatch, tmp_path)
+    assert status("SLV closes higher", **on_day("2026-12-23")) == "met"
+    assert status("SLV closes higher", **on_day("2026-12-31")) == "met"
+    assert status("XLI closes below its 50DMA.", packet(day="2026-12-18"),
+                  horizon=dict(declared="SESSION", expires_session="2026-12-18")) == "uncovered"
+
+
+@pytest.mark.parametrize("changes", [
+    dict(covered=None), dict(covered={}), dict(covered="2026"), dict(covered={"from": "2026-01-01"}),
+    dict(records=None), dict(schema="other"),
+])
+def test_a_table_without_a_usable_period_silences_everything(monkeypatch, tmp_path, changes):
+    use_table(monkeypatch, tmp_path, **{"covered": {"from": "2026-01-01", "through": "2027-12-31"}} | changes)
+    assert status("QQQ closes higher") == "uncovered"
 
 
 @pytest.mark.parametrize("confirmation, verdict, said", [

@@ -106,7 +106,8 @@ contradicts: `strengthened` though it was not fully met, or any other verdict th
 the sentence printed under the verdict on this page and on every refresh that carries the analysis. The verdict, its
 reason and the analyst's request are never changed, and no analysis is refused. A test is read only when every word of
 it is in the grammar of `market_brief.verdict_check`; anything else, a result within 0.05 points of the line, and a day
-with a listed payout are left without a word, so the absence of an entry does not mean that a verdict was found right.
+with a listed payout, or outside the `covered` period of `config/ex_dates.json` (for an average, any of its fifty
+sessions), are left without a word, so the absence of an entry does not mean that a verdict was found right.
 Pages print the stored `text`, so turning the flag off never changes an edition already written. A reader that does not
 know the key ignores it and shows the verdict alone.
 

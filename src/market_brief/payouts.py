@@ -78,6 +78,9 @@ WITHHELD_NOTE = (
     " A return named in `on_price` is withheld here for every fund, because the payout of the funds it lists could "
     "not be counted (`unconfirmed`: their listed ex-dates). There `sector_leadership`, the triggers and every "
     "comparison are on price, and part of a gap between two funds may be a payout.")
+POSSIBLE_NOTE = (
+    " On the dates in `possible` the issuer's schedule says only that a payout may be made; whether one was made is not"
+    " known.")
 
 
 # --- the reviewed table -------------------------------------------------------------------------------------------
@@ -132,8 +135,12 @@ class _Known:
         for row in sorted(table["records"], key=lambda row: timestamp(row["known_at"])):
             if timestamp(row["known_at"]) <= as_of:
                 self.records[row["symbol"], row["ex_date"]] = row
-        self.listed = {(symbol, row["ex_date"]) for row in ex_dates.load(dates_path)[0]
-                       if timestamp(row["admitted_at"]) <= as_of for symbol in row["symbols"]}
+        dates = [(symbol, row["ex_date"], row["status"]) for row in ex_dates.load(dates_path)[0]
+                 if timestamp(row["admitted_at"]) <= as_of for symbol in row["symbols"]]
+        self.listed = {(symbol, day) for symbol, day, _ in dates}
+        # Dates no record calls more than possible: nobody may be told that a payout was due then.
+        self.possible = {(symbol, day) for symbol, day, status in dates if status == "possible"} - {
+            (symbol, day) for symbol, day, status in dates if status == "scheduled"}
         self.used, self.missing = {}, {}
 
     def _same_shares(self, row):
@@ -277,6 +284,7 @@ def _build(packet, table, as_of, dates_path):
         record["withheld"] = withheld
     if known.missing:
         record["missing"] = [dict(symbol=symbol, ex_date=day, reason=why)
+                             | (dict(possible=True) if why == NO_AMOUNT and (symbol, day) in known.possible else {})
                              for (symbol, day), why in sorted(known.missing.items())]
     if as_of and as_of > target:
         record["hindsight"] = as_of.isoformat()
@@ -369,8 +377,11 @@ def analyst(packet, supplied):
         names = dict(prints="print", daily="daily", spreads="spread20")
         result["on_price"] = {names[name]: list(funds) for name, funds in held.items()}
         blocking = {symbol for funds in held.values() for symbol in funds}
-        result["unconfirmed"] = _by_date((row["symbol"], row["ex_date"]) for row in record.get("missing", [])
-                                         if row["symbol"] in blocking)
+        missing = [row for row in record.get("missing", []) if row["symbol"] in blocking]
+        result["unconfirmed"] = _by_date((row["symbol"], row["ex_date"]) for row in missing)
+        if possible := sorted({row["ex_date"] for row in missing if row.get("possible")}):
+            result["possible"] = possible
+            result["note"] += POSSIBLE_NOTE
     if up := up_counts(packet):
         result["sectors_up"] = up
     return result

@@ -360,6 +360,25 @@ def test_a_possible_date_is_settled_only_by_a_record(table):
     assert payouts.attach(edition("2026-12-22"))["payouts"]["basis"]["spreads"] == "with_payout"
 
 
+def test_a_merely_possible_payout_is_never_called_a_listed_one(table):
+    """Review of 68c428a: for the possible Dec 31 date the page spoke of "the payout listed"."""
+    table(short_of(), dates=[("XLP", MONDAY, "scheduled"), ("SPY", MONDAY, "possible")])
+    pack = payouts.attach(edition("2026-12-23"))
+    assert pack["payouts"]["missing"] == [dict(symbol="SPY", ex_date=MONDAY, reason="amount", possible=True),
+                                          dict(symbol="XLP", ex_date=MONDAY, reason="amount")]
+    said = "lists a payout only as possible for SPY (Dec 21), and we have not confirmed whether one was made"
+    for text in render(pack, data_only=DATA_ONLY | dict(scheduled_at="2026-12-23T15:00:00+00:00")):
+        assert "the payout listed for XLP (Dec 21); " in text and said in text
+    told = context.analyst_context(pack, context.edition_profile("PREMARKET"))["payouts"]
+    assert told["possible"] == [MONDAY] and "whether one was made is not known" in told["note"]
+    # The issuer's schedule names the date later: no longer merely possible.
+    table(dates=[("SPY", MONDAY, "possible"), ("SPY", MONDAY, "scheduled")])
+    pack = payouts.attach(edition("2026-12-23"))
+    assert pack["payouts"]["missing"] == [dict(symbol="SPY", ex_date=MONDAY, reason="amount")]
+    told = context.analyst_context(pack, context.edition_profile("PREMARKET"))["payouts"]
+    assert "possible" not in told and "whether one was made" not in told["note"]
+
+
 def test_nothing_is_counted_outside_the_calendar(table):
     table(calendar={"from": "2026-09-22", "through": MONDAY})
     assert "payouts" in payouts.attach(edition("2026-12-22"))

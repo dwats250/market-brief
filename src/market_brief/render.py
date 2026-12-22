@@ -781,16 +781,21 @@ def _withheld_notes(packet):
     dates = {}
     for row in (packet.get("payouts") or {}).get("missing", []):
         day = date.fromisoformat(row["ex_date"])
-        dates.setdefault((row["symbol"], row["reason"]), []).append(f"{day:%b} {day.day}")
+        # A date the issuer lists only as possible is said that way, never as a payout that is listed.
+        reason = "possible" if row.get("possible") else row["reason"]
+        dates.setdefault((row["symbol"], reason), []).append(f"{day:%b} {day.day}")
     notes = []
     for funds, words in groups.items():
         why = []
         for reason, text in ((payouts.NO_AMOUNT, "we do not have the issuer’s amount for the payout listed for {}"),
+                             ("possible", "the issuer lists a payout only as possible for {}, and we have not "
+                                          "confirmed whether one was made"),
                              (payouts.NEW_SHARES, "the price history no longer matches the share the payout was made "
                                                   "on, as after a share split, for {}"),
                              (payouts.UNKNOWN, "the payout inside the change could not be worked out for {}")):
             named = [symbol + (f" ({', '.join(dates[symbol, reason])})" if (symbol, reason) in dates else "")
-                     for symbol, found in funds if found == reason]
+                     for symbol, found in funds if (found == payouts.NO_AMOUNT and (symbol, reason) in dates
+                                                    if reason in (payouts.NO_AMOUNT, "possible") else found == reason)]
             if named:
                 why.append(text.format(", ".join(named)))
         notes.append(f"Payouts are not counted for any fund in {', nor in '.join(words)}: {'; '.join(why)}. "

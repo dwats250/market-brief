@@ -613,6 +613,16 @@ def points_at(narrative, key):
     return any(POINTERS[key].search(text) or PLACE_POINTER.search(text) for text in texts)
 
 
+def rows_to_name(packet, context):
+    """The evidence `continuity_context` names a watch's `session_rows` from, or None. Only while the flag
+    `horizon_row_names` is on and the rule that admits those rows is listed: the analyst is never offered a row the
+    validator would refuse."""
+    if not experiments.analysis_enabled("horizon_row_names") or HORIZON_DAILY_ROW not in enabled_repairs():
+        return None
+    shown = supplied_ids(context)
+    return {ident: row for ident, row in evidence_catalog(model_packet(packet)).items() if ident in shown}
+
+
 def withhold_record(narrative, reason, check):
     """Withhold the one optional record that holds a rejected response's whole fault, or None when there is not one.
 

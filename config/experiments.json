@@ -26,7 +26,8 @@
     "payout_companion": false,
     "distribution_adjusted_prints": false,
     "distribution_context": true,
-    "raised_input_limit": true
+    "raised_input_limit": true,
+    "horizon_row_names": false
   },
   "session_timeline": {},
   "distribution_note": {

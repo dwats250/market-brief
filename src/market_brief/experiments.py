@@ -61,7 +61,10 @@ ANALYSIS_FLAGS = ("context_projection", "usage_record", "session_basis_labels", 
                   "raised_input_limit",
                   # MI-CHRISTMAS-02 (DB-01): returns with payouts counted, beside the price rows; funds are compared on
                   # them (`payouts`). It reaches the page too, because one ranking serves both.
-                  "payout_companion")
+                  "payout_companion",
+                  # MI-CHRISTMAS-02: names, per expired watch, the daily rows a verdict may cite. It needs the rule
+                  # `horizon-daily-row.v1` in config/editions.json and does nothing without it.
+                  "horizon_row_names")
 
 
 def analysis_enabled(name, path=None):

@@ -709,13 +709,16 @@ def _citable_idents(prior, comparisons):
     return idents
 
 
-def continuity_context(prior, comparisons, profile=None):
+def continuity_context(prior, comparisons, profile=None, dated=None):
     """Prior state as bounded hypotheses plus deterministic comparisons, separately namespaced.
 
     A "changed" (light) profile keeps every comparison's identity and status but supplies the full
     record only for `changed` comparisons, the only ones a narrative may interpret, and supplies prior
     snapshots only for identities a carried record or a changed comparison depends on. Evaluability
     is computed from the complete comparison list before that projection. Rich profiles are unchanged.
+
+    `dated` is the supplied evidence (`{id: row}`) when the analyst is to be told which daily rows a verdict on each
+    expired watch may cite (`synthesize.rows_to_name`), else None and the context is what it was.
     """
     if prior["status"] != "available":
         return dict(prior_state=dict(status="cold_start", reason=prior["reason"]), comparisons=[])
@@ -726,7 +729,7 @@ def continuity_context(prior, comparisons, profile=None):
     changed_refs = {c["prior_ref"] for c in comparisons if c["status"] == "changed"}
     observed = set()
     watches = []
-    deciding, relative = set(), False
+    deciding, relative, measured = set(), False, False
     for watch in prior["watches"]:
         record = dict(id=watch["id"], lifecycle=watch["lifecycle"],
                       evaluability=evaluability(watch, prior, comparisons),
@@ -745,6 +748,9 @@ def continuity_context(prior, comparisons, profile=None):
                 record["comparator_refs"] = compared_with
                 deciding |= set(compared_with)
                 relative = True
+            if by_day := session_rows(watch, dated or {}):
+                record["session_rows"] = by_day
+                measured = True
         if watch.get("values"):
             # The numbers the criteria quote, as the author saw them, with the identity that labels them;
             # they are not current evidence.
@@ -795,6 +801,9 @@ def continuity_context(prior, comparisons, profile=None):
     if relative:
         prior_state["note"] += (" It may also cite its comparator_refs, the same prints for the instruments its test "
                                 "names, beside a horizon ref.")
+    if measured:
+        prior_state["note"] += (" It may also cite its session_rows, this edition's daily rows dated the horizon's own "
+                                "session that measure its test, beside a horizon ref; no other current row.")
     if prior.get("reason"):
         prior_state["limitation"] = prior["reason"]
     if not bounded:

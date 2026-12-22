@@ -65,6 +65,7 @@ from .synthesize import (
     projection_record,
     recorded_depth,
     recorded_projection,
+    rows_to_name,
     style_notes,
     synthesize,
     validate_narrative,
@@ -657,8 +658,8 @@ def run(args):
     if kind == "synthesis":
         # The analyst reads exactly this saved projection; the validator checks references against it.
         profile = edition_profile(checkpoint)
-        context = dict(analyst_context(packet, profile, comparisons, prior),
-                       **continuity_context(prior, comparisons, profile))
+        context = analyst_context(packet, profile, comparisons, prior)
+        context.update(continuity_context(prior, comparisons, profile, dated=rows_to_name(packet, context)))
         write_json(folder / "analyst_context.json", context)
     else:
         # A deterministic checkpoint renders the last accepted synthesis of this session, unchanged.

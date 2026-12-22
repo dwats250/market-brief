@@ -9,9 +9,9 @@ import pytest
 from test_comparison_alias import opening
 from test_continuity import carried_setup
 
-from market_brief import synthesize
+from market_brief import experiments, synthesize
 from market_brief.continuity import continuity_context, horizon_refs, session_rows, validate_state
-from market_brief.synthesize import HORIZON_DAILY_ROW, admit_narrative
+from market_brief.synthesize import HORIZON_DAILY_ROW, admit_narrative, rows_to_name, supplied_ids
 
 METRICS = {"dma50": "distance from 50DMA", "sma50": "fifty-session average", "daily": "daily return",
            "r20": "twenty-session return", "spread20": "relative to SPY", "close": "regular close",
@@ -36,7 +36,7 @@ def watch(confirmation="XLY closes above its fifty-session average.", contradict
                 assessments=[dict(status="new")])
 
 
-def context_for(carried):
+def context_for(carried, dated=None):
     """The analyst's context the next morning: each cited instrument printed just before the horizon closed."""
     day = carried["horizon"]["expires_session"]
     hour = int(CLOSES[day][11:13]) - 1
@@ -45,7 +45,7 @@ def context_for(carried):
     prior = dict(status="available", reason="", anchors={}, closing_character=None, watches=[carried],
                  relationships=[], snapshots={"previous_close": prints})
     assert horizon_refs(carried, prior) == ["previous_close:XLY-intraday"]
-    return continuity_context(prior, [])
+    return continuity_context(prior, [], dated=dated)
 
 
 def judge(carried, cited, rows, on=True):
@@ -153,4 +153,32 @@ def test_the_validator_hands_over_the_supplied_evidence_only_while_the_rule_is_l
     monkeypatch.setattr(synthesize, "validate_state", lambda *args, dated=None: seen.append(dated))
     admit_narrative(opening(), packet, context, None, rules)
     assert [bool(rows) for rows in seen] == [supplied]
-    assert not supplied or set(seen[0]) <= synthesize.supplied_ids(context)
+    assert not supplied or set(seen[0]) <= supplied_ids(context)
+
+
+# --- the flag `horizon_row_names`: the analyst is told which rows those are ------------------------------------
+
+def test_the_context_names_the_rows_the_validator_would_admit_and_is_otherwise_unchanged():
+    told, untold = context_for(watch(), ALL), context_for(watch())
+    state, plain = told["prior_state"], untold["prior_state"]
+    assert state["watches"][0].pop("session_rows") == ["XLY-dma50", "XLY-sma50"]
+    assert state["note"].startswith(plain["note"]) and "session_rows" in state["note"]
+    state["note"] = plain["note"]
+    assert told == untold
+    nothing = {"XLY-dma50": row("XLY-dma50", "2026-12-18")}  # no row of the horizon's session: nothing is said
+    assert context_for(watch(), nothing) == untold
+
+
+@pytest.mark.parametrize("flag, rules, told", [
+    (False, {HORIZON_DAILY_ROW}, False), (True, set(), False), (True, {HORIZON_DAILY_ROW}, True)])
+def test_rows_are_named_only_with_both_the_flag_and_the_rule(monkeypatch, flag, rules, told):
+    packet, context, _ = carried_setup()
+    monkeypatch.setattr(experiments, "analysis_enabled", lambda name: flag and name == "horizon_row_names")
+    monkeypatch.setattr(synthesize, "enabled_repairs", lambda config=None: rules)
+    rows = rows_to_name(packet, context)
+    assert (rows is not None) == told
+    assert not told or set(rows) <= supplied_ids(context)
+
+
+def test_the_flag_is_off_in_the_committed_configuration():
+    assert experiments.analysis_enabled("horizon_row_names") is False

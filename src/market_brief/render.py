@@ -198,6 +198,7 @@ AFTER_HOURS_REASON = "after-hours trade, after the regular-session close"
 # Rows whose print is this far behind the table's shared clock carry their own clock.
 SHARED_CLOCK_TOLERANCE = timedelta(minutes=5)
 # The header's three clocks. The interpretation is named by the synthesis edition that wrote it.
+WITHHELD_LABELS = {"watches": "watch", "attention": "attention item", "relationships": "relationship"}
 EDITION_WORDS = {"PREMARKET": "premarket", "OPEN_30M": "opening structure"}
 # WP-MB-RECOVERY-01: the page a rejected PREMARKET / OPEN_30M publishes when no analysis of this session was accepted.
 DATA_ONLY_HEADING = "Analysis unavailable — current market observations only"
@@ -2105,6 +2106,10 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
     limitations = [reader_limitation(item) for item in packet["coverage"]["limitations"]]
     if omitted:
         limitations.append("Not in this edition: " + ", ".join(omitted))
+    withheld = interpretation.get("withheld") or []
+    limitations += [f"One {WITHHELD_LABELS.get(w['path'].split('[')[0], 'record')} in this analysis was withheld "
+                    f"because it failed an evidence check ({w['reason']}). The rest of the analysis was accepted"
+                    for w in withheld]
     if cuttingboard.get("status") == "AVAILABLE":
         cuttingboard_line = "Cuttingboard: " + (" · ".join(
             f"{label} {cuttingboard[key]}" for key, label in
@@ -2138,7 +2143,9 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
         cuttingboard=cuttingboard_line,
         # Deterministic citation repairs this edition's analyst response received before validation (OD-1).
         repairs=[f"{r['path'].removesuffix('.evidence_ids')}: {alias} → {', '.join(pair)}"
-                 for r in repairs or [] for alias, pair in r["aliases"].items()],
+                 for r in repairs or [] for alias, pair in r.get("aliases", {}).items()],
+        # Records left out of the analysis this page shows, its own or the one it carries.
+        withheld=[f"{w['path']}: {w['reason']}" for w in withheld],
         providers=[dict(name=s["name"], provider=s.get("provider"), feed=s.get("feed"),
                         data_delay=s.get("data_delay")) for s in packet["sources"]
                    if s.get("provider") or s.get("feed") or s.get("data_delay")],
@@ -2689,6 +2696,8 @@ def markdown(view):
               esc(technical["cuttingboard"]), "",
               *([f"Citations rewritten from a comparison to the two observations it compares: "
                  f"{esc('; '.join(technical['repairs']))}", ""] if technical["repairs"] else []),
+              *([f"Withheld from the analyst's response: {esc('; '.join(technical['withheld']))}", ""]
+                if technical["withheld"] else []),
               ("No interpretation on this page; factual rows are deterministic." if view.get("data_only")
                else "Model-assisted interpretation; factual rows are deterministic."), ""]
     return "\n".join(lines)

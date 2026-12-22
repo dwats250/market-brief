@@ -500,9 +500,13 @@ def canonicalize_comparison_aliases(narrative, context):
 
 
 def as_returned(narrative, repairs):
-    """The analyst's response as returned, rebuilt from an accepted narrative and its repairs."""
+    """The analyst's response as returned, rebuilt from an accepted narrative and its repairs, last repair first."""
     original = json.loads(json.dumps(narrative))
-    for repair in repairs or []:
+    for repair in reversed(repairs or []):
+        if repair.get("rule") == OPTIONAL_RECORD:
+            key, index = re.fullmatch(r"(\w+)\[(\d+)\]", repair["path"]).groups()
+            original[key].insert(int(index), json.loads(json.dumps(repair["record"])))
+            continue
         key, index = re.fullmatch(r"(\w+)\[(\d+)\]\.evidence_ids", repair["path"]).groups()
         original[key][int(index)]["evidence_ids"] = list(repair["from"])
     return original
@@ -521,6 +525,97 @@ def repair_citations(narrative, context, rules):
         print(f"Citation repaired ({repair['rule']}): {repair['path']} "
               + "; ".join(f"{alias} -> {', '.join(pair)}" for alias, pair in repair["aliases"].items()), flush=True)
     return repaired, repairs
+
+
+OPTIONAL_RECORD = "optional-record.v1"
+# What may be withheld, by list: a new watch, an attention item, a new relationship. Nothing else is optional here.
+# A verdict on something carried (`watch_updates`, a relationship with a `carried_id`) and a `changes` item (What
+# changed, the page's account of the earlier read) are never withheld: the reader would lose the news that an earlier
+# call failed. Both retained verdict rejections (2026-11-30, 2026-12-15) were a call that had weakened.
+WITHHOLDABLE = {
+    "watches": lambda record: True,
+    "attention": lambda record: True,
+    "relationships": lambda record: "carried_id" in record and record["carried_id"] is None
+    and record.get("assessment") == "new",
+}
+# Words by which the rest of a response points at a record of each kind. One of them left behind may refer to the
+# record that is gone, so the response is rejected whole, as it is today. A screen, not understanding: a paraphrase
+# passes. "Test" is not listed, because the analyst uses it of prices ("a test of the 50DMA").
+POINTERS = {
+    "watches": re.compile(r"\b(?:watch(?:es|list)?|conditions?)\b", re.I),
+    "attention": re.compile(r"\b(?:attention|flag(?:s|ged)?|triggers?)\b", re.I),
+    "relationships": re.compile(r"\brelationships?\b", re.I),
+}
+_LISTED = r"(?:conditions?|tests?|points?|items?|signals?|checks?|questions?|entr(?:y|ies)|calls?|setups?)"
+PLACE_POINTER = re.compile(
+    r"\b(?:see|named|listed|noted|described|flagged|set out|shown|tested)\s+(?:above|below)\b"
+    # By place or by number: leaving a record out moves every later one up, so "the first test" would name another.
+    rf"|\b{_LISTED}\s+(?:above|below)\b"
+    r"|\b(?:first|second|third|fourth|former|latter|both|either|two|three)\s+(?:[a-z-]+\s+)?"
+    rf"{_LISTED}\b"
+    r"|\b(?:the\s+(?:former|latter)|(?:first|second|third)\s+(?:one|above|below))\b", re.I)
+# In a verdict's own reason these name the carried record it judges ("this watch has expired"), not a new one.
+CARRIED_POINTER = re.compile(r"\b(?:this|the|that|carried|earlier|prior)\s+(?:watch|relationship)\b", re.I)
+
+
+def points_at(narrative, key):
+    """Whether any remaining sentence of `narrative` may refer to a withheld record of the list `key`."""
+    verdicts = [r["reason"] for r in narrative["watch_updates"]]
+    verdicts += [r["reason"] for r in narrative["relationships"] if r["carried_id"] is not None]
+    texts = reader_prose(dict(narrative, watch_updates=[], relationships=[
+        dict(r, reason="") if r["carried_id"] is not None else r for r in narrative["relationships"]]))
+    texts += [value for record in depth_records(narrative) for value in record.values() if isinstance(value, str)] \
+        if narrative.get("depth") else []
+    texts += [CARRIED_POINTER.sub("", text) for text in verdicts]
+    return any(POINTERS[key].search(text) or PLACE_POINTER.search(text) for text in texts)
+
+
+def withhold_record(narrative, reason, check):
+    """Withhold the one optional record that holds a rejected response's whole fault, or None when there is not one.
+
+    `check` is the unchanged validator, run in full on each copy with exactly one candidate record left out. The fault
+    is confined to a record only when leaving that record out, and no other, makes the rest valid: a fault in the core
+    or in a verdict fails every copy, so do two separate faults, and a fault two records share (a repeated trigger,
+    too many watches) passes two. Never more than one record; the list minimums are the validator's own. Returns the
+    remainder, otherwise exactly as the analyst wrote it, and the repair record, which keeps the withheld record."""
+    if not isinstance(narrative, dict):
+        return None
+    found = []
+    for key, optional in WITHHOLDABLE.items():
+        records = narrative.get(key)
+        for index, record in enumerate(records if isinstance(records, list) else []):
+            if not isinstance(record, dict) or not optional(record):
+                continue
+            rest = json.loads(json.dumps(narrative))
+            del rest[key][index]
+            try:
+                check(rest)
+            except (ValueError, TypeError, AttributeError, KeyError):
+                continue
+            found.append((key, rest, dict(rule=OPTIONAL_RECORD, path=f"{key}[{index}]", reason=reason, record=record)))
+    if len(found) != 1:
+        return None
+    (key, rest, repair), = found
+    if points_at(rest, key):
+        return None
+    # The run log is public and `reason` can quote the analyst, line breaks included: the place only. The run's warning
+    # gives the reason in fixed words (`continuity.withheld_records`), and `repairs` keeps it whole.
+    print(f"Record withheld ({OPTIONAL_RECORD}): {repair['path']}", flush=True)
+    return rest, repair
+
+
+def admit_narrative(narrative, packet, context, schema, rules, depth=None):
+    """`validate_narrative`, and with `OPTIONAL_RECORD` enabled one contained second chance (`withhold_record`).
+    Returns the accepted narrative and the withheld records (none or one); a rejection raises the original error."""
+    def check(value):
+        return validate_narrative(value, packet, context, schema, depth=depth)
+    try:
+        return check(narrative), []
+    except ValueError as exc:
+        contained = withhold_record(narrative, str(exc), check) if OPTIONAL_RECORD in rules and context else None
+        if contained is None:
+            raise
+        return contained[0], [contained[1]]
 
 
 # Depth fields speak in the Director's labels (docs/analytical-depth-schema.md). A claim that rests on one observation
@@ -884,7 +979,8 @@ def construct_prompt(packet, full=False, context=None, include_schema=True, proj
         projected, applied = project_context(context, projection or wire_projection())
         if report is not None:
             report["context_projection"] = applied
-        limit = min(120_000, profile["input_limit_bytes"])
+        raised = profile.get("input_limit_raised_bytes") if experiments.analysis_enabled("raised_input_limit") else None
+        limit = min(120_000, max(profile["input_limit_bytes"], raised or 0))
     if include_schema:
         schema = NARRATIVE_SCHEMA if full else narrative_schema(context.get("edition") or profile, depth=depth)
         projected["output_schema"] = factored_transport_schema(schema)
@@ -1388,7 +1484,9 @@ def _synthesize_openrouter(packet, api_key, requester, sleeper, full, context, o
     narrative, repairs = repair_citations(returned, None if full else context, rules)
     attempt.update(repairs=repairs)
     try:
-        narrative = validate_narrative(narrative, packet, None if full else context, NARRATIVE_SCHEMA if full else None)
+        narrative, withheld = admit_narrative(narrative, packet, None if full else context,
+                                              NARRATIVE_SCHEMA if full else None, rules)
+        repairs = repairs + withheld
     except ValueError as exc:
         diagnostic = _openrouter_diagnostic(response)
         # The archived diagnostic is the response as returned, never the rewritten copy.
@@ -1479,7 +1577,8 @@ def synthesize(packet, runner=subprocess.run, full=False, context=None, on_reque
             context_projection=wire.get("context_projection", "canonical"))
     try:
         repaired, repairs = repair_citations(narrative, None if full else context, rules)
-        validated = validate_narrative(repaired, packet, None if full else context, schema)
+        validated, withheld = admit_narrative(repaired, packet, None if full else context, schema, rules)
+        repairs = repairs + withheld
     except (TypeError, AttributeError):
         raise ValueError("Claude did not return a structured narrative") from None
     except ValueError as exc:

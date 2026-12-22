@@ -71,7 +71,8 @@ def inputs(path, source):
                 checked(narrative, meta["narrative_hash"], "narrative")
                 context = checked(json.loads(read("analyst_context.json")), meta["context_hash"], "context")
             kwargs["interpretation"] = interpretation_record(
-                packet, narrative, context, meta["app_version"], meta.get("context_hash"))
+                packet, narrative, context, meta["app_version"], meta.get("context_hash"),
+                repairs=(meta.get("model") or {}).get("repairs"))
             kwargs["context"] = context
             kwargs["repairs"] = (meta.get("model") or {}).get("repairs")
         return dict(run_id=run_id, packet=packet, meta=meta, legacy=legacy, kwargs=kwargs, source=source)

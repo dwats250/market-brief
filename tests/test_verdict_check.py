@@ -225,10 +225,11 @@ def test_counting_a_payout_never_undoes_what_the_check_calls_decided():
 
 
 def test_an_instrument_the_table_does_not_keep_may_have_made_a_payout():
-    """Individual shares are not in the table; nor, for a run before their admission, are its own funds."""
-    assert status("NVDA closes higher", packet(RETURNS | dict(NVDA=1.0))) == "met"
-    assert status("NVDA closes higher", packet(RETURNS | dict(NVDA=-1.0))) == "payout"
-    assert status("NVDA closes stronger than META", packet(RETURNS | dict(NVDA=1.0, META=-1.0))) == "payout"
+    """Some shares are not in the table; nor, for a run before their admission, are its own funds."""
+    assert status("AMZN closes higher", packet(RETURNS | dict(AMZN=1.0))) == "met"
+    assert status("AMZN closes higher", packet(RETURNS | dict(AMZN=-1.0))) == "payout"
+    assert status("AMZN closes stronger than TSLA", packet(RETURNS | dict(AMZN=1.0, TSLA=-1.0))) == "payout"
+    assert status("NVDA closes higher", packet(RETURNS | dict(NVDA=-1.0))) == "not_met"  # in the table, none that day
     assert status("SPY closes higher") == "not_met"
     # QQQ's one date comes from vendors, not from its issuer's schedule: the true one may be any other day.
     assert status("QQQ closes lower", packet(RETURNS | dict(QQQ=-1.0))) == "payout"
@@ -266,11 +267,11 @@ def on_day(day, target="2027-12-31T14:00:00+00:00"):
 
 @pytest.mark.parametrize("text", ["XLU closes ahead of SPY", "XLU closes higher", "XLI closes below its 50DMA.",
                                   "NVDA closes higher"])
-@pytest.mark.parametrize("day", ["2026-12-15", "2027-01-04", "2027-03-22"])
+@pytest.mark.parametrize("day", ["2026-08-19", "2027-01-04", "2027-03-22"])
 def test_nothing_is_said_outside_the_period_of_the_payout_table(monkeypatch, tmp_path, text, day):
     """A payout the table does not list must never decide a line."""
     use_table(monkeypatch, tmp_path)
-    assert TABLE["covered"] == {"from": "2026-12-18", "through": "2026-12-31"}
+    assert TABLE["covered"] == {"from": "2026-08-20", "through": "2026-12-31"}
     assert status(text, **on_day(day)) == "uncovered"
     context = dict(prior_state=dict(watches=[watch(text, horizon=on_day(day)["horizon"])], snapshots=[]))
     for verdict in ("strengthened", "weakened"):
@@ -279,15 +280,38 @@ def test_nothing_is_said_outside_the_period_of_the_payout_table(monkeypatch, tmp
 
 
 def test_an_average_reaching_outside_the_period_may_hold_a_payout(monkeypatch, tmp_path):
-    """Fifty sessions always reach outside the committed period, where a payout may be missing from the table."""
+    """Fifty sessions may reach outside the period, where a payout may be missing from the table."""
     early = [dict(row, admitted_at="2026-01-01T00:00:00+00:00") for row in TABLE["records"]]  # XLI is in the table
-    use_table(monkeypatch, tmp_path, records=early)
+    use_table(monkeypatch, tmp_path, records=early, covered={"from": "2026-12-18", "through": "2026-12-31"})
     assert status("SLV closes higher", **on_day("2026-12-23")) == "met"
     assert status("SLV closes higher", **on_day("2026-12-31")) == "met"
     on = dict(horizon=dict(declared="SESSION", expires_session="2026-12-18"))
     for symbol, distance, answer in (("XLI", -2.0, "payout"), ("XLI", 2.0, "not_met"), ("GLD", -2.0, "met")):
         run = packet(day="2026-12-18", averages=((symbol, distance),))
         assert status(f"{symbol} closes below its 50DMA.", run, **on) == answer
+
+
+@pytest.mark.parametrize("symbol, day, answer", [
+    ("XLI", "2026-11-03", "payout"),  # Aug 25 to Nov 3: the payout of Sep 21 is inside
+    ("XLI", "2026-11-30", "payout"),  # Sep 21 to Nov 30: still inside, on its first day
+    ("XLI", "2026-12-01", "met"),  # Sep 22 to Dec 1: none inside
+    ("SPY", "2026-11-30", "met"),  # Sep 18 is one session before the first of the fifty
+    ("GDX", "2026-11-03", "met"),  # paid once a year, in December
+    ("XLI", "2026-12-21", "payout"),
+    ("GDX", "2026-12-28", "payout"),  # Dec 21
+    ("QQQ", "2026-12-02", "payout"),  # vendors only: it may have paid on another day
+    ("NVDA", "2026-12-01", "met"),  # Sep 10 is before its fifty sessions, and Dec 2 after them
+    ("NVDA", "2026-12-02", "payout"),
+    ("AMZN", "2026-12-02", "payout"),  # not in the table
+])
+def test_the_committed_table_reaches_the_averages_of_november(monkeypatch, tmp_path, symbol, day, answer):
+    """A close below the average proves nothing while a listed payout is among its fifty sessions, and stands when the
+    issuer's schedule has none there. A run that began before the dates were added still knows none of them."""
+    use_table(monkeypatch, tmp_path)
+    on = dict(horizon=dict(declared="SESSION", expires_session=day))
+    for target, expected in (("2026-12-31T21:00:00+00:00", answer), ("2026-12-22T02:00:00+00:00", "payout")):
+        run = packet(day=day, averages=((symbol, -2.0),), target=target)
+        assert status(f"{symbol} closes below its 50DMA.", run, **on) == expected
 
 
 @pytest.mark.parametrize("changes", [

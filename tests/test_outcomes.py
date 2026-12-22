@@ -527,8 +527,8 @@ def test_a_payout_day(text, prints, found):
      "we hold no confirmed payout dates for QQQ that cover Dec 15. QQQ −5.48%."),
     ("QQQ closes behind SPY", dict(QQQ=-5.48, SPY=-3.51),
      "we hold no confirmed payout dates for QQQ that cover Dec 15."),
-    ("NVDA closes below its 50-day average", dict(NVDA=-6.0),
-     "we hold no confirmed payout dates for NVDA that cover the average’s 50 sessions."),
+    ("AMZN closes below its 50-day average", dict(AMZN=-6.0),
+     "we hold no confirmed payout dates for AMZN that cover the average’s 50 sessions."),
 ])
 def test_what_an_open_payout_means_is_that_we_hold_no_dates(text, prints, said):
     """"A payout cannot be ruled out as the reason" was not true in plain words of a fall of 5.48%."""

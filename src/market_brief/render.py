@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from . import amon_macro, editorial, ex_dates, experiments
+from . import amon_macro, editorial, ex_dates, experiments, payouts
 from .actuals import CHANGE as PERCENT_CHANGE
 from .actuals import (
     COMBINED,
@@ -34,7 +34,7 @@ from .actuals import (
     event_family,
     period_name,
 )
-from .continuity import CARRY_LIMIT, interpretation_record
+from .continuity import CARRY_LIMIT, WITHHELD_REASONS, interpretation_record
 from .curve import (
     CHANGE,
     IC_CHANGE,
@@ -60,6 +60,7 @@ from .curve import (
 from .distribution_gate import ADJUSTED, WITHHELD_NOTE, adjustment_label
 from .evidence import (
     ET,
+    FED_STATEMENT,
     NEAR_CLOSE_WINDOW,
     PLACEHOLDER,
     ROOT,
@@ -70,6 +71,7 @@ from .evidence import (
     read_json,
     timestamp,
 )
+from .fed_decision import UNIT as TARGET_UNIT
 from .metrics import rank_by_spread
 from .schedule import CHECKPOINT_KINDS, VANCOUVER_LABEL, checkpoint_kind, next_checkpoint, session_relation
 from .session_timeline import for_packet as timeline_view
@@ -143,6 +145,10 @@ RELEASE_LINES = (("Payrolls", ("nonfarm payroll change",)), ("Unemployment", ("u
                  ("CPI", ("CPI-U all items, monthly change", "CPI-U all items, 12-month change")),
                  ("Core CPI", ("CPI-U all items less food and energy, monthly change",
                                "CPI-U all items less food and energy, 12-month change")),
+                 ("PPI", ("PPI final demand, monthly change", "PPI final demand, 12-month change")),
+                 ("PPI less foods, energy, trade",
+                  ("PPI final demand less foods, energy and trade services, monthly change",
+                   "PPI final demand less foods, energy and trade services, 12-month change")),
                  ("Job openings", ("job openings level",)), ("Openings rate", ("job openings rate",)),
                  ("Labor productivity", ("nonfarm business labor productivity",)),
                  ("Unit labor costs", ("nonfarm business unit labor costs",)))
@@ -199,6 +205,15 @@ AFTER_HOURS_REASON = "after-hours trade, after the regular-session close"
 SHARED_CLOCK_TOLERANCE = timedelta(minutes=5)
 # The header's three clocks. The interpretation is named by the synthesis edition that wrote it.
 WITHHELD_LABELS = {"watches": "watch", "attention": "attention item", "relationships": "relationship"}
+# The fixed reasons (`continuity.WITHHELD_REASONS`, in its order) in a reader's words, for the note beside the list
+# the record is missing from. Said here and not in the record: Amon Hen recomputes that record from a run's archive,
+# and another key in it would refuse every edition that carries the analysis.
+PLAIN_REASONS = dict(zip(WITHHELD_REASONS, (
+    "it rested only on moves rated small", "it named an item that was not in the evidence",
+    "it named the same item twice", "it held a number not tied to the evidence", "it read as trade advice",
+    "it named an event that was not in the evidence", "it held a number not tied to the evidence",
+    "it quoted a number from an observation it did not cite", "it cited evidence this analysis did not have"),
+    strict=True))
 EDITION_WORDS = {"PREMARKET": "premarket", "OPEN_30M": "opening structure"}
 # WP-MB-RECOVERY-01: the page a rejected PREMARKET / OPEN_30M publishes when no analysis of this session was accepted.
 DATA_ONLY_HEADING = "Analysis unavailable — current market observations only"
@@ -654,6 +669,8 @@ def formatted(row):
     value, unit = row["value"], row["unit"]
     if unit in RATE_UNITS:
         return rate_display(value, unit)
+    if unit == TARGET_UNIT:
+        return f"{value:.2f}%"
     if unit in RELEASE_UNITS:
         return release_display(value, unit)
     if unit in ISSUER_UNITS:
@@ -768,6 +785,66 @@ def table_notes(rows, change_label, packet, session):
         notes.append(f"The 20-session and 50DMA columns use daily history through "
                      f"{short_date(lag['history_through'])}; the {short_date(lag['completed_session'])} daily bar is "
                      "not published yet.")
+    return notes
+
+
+def _withheld_notes(packet):
+    """Why a comparison holding a known payout is on price alone: the funds whose payout could not be counted."""
+    held, groups = payouts.withheld(packet), {}
+    for name, words in (("prints", "today’s changes"), ("daily", "the changes at the last close"),
+                        ("spreads", "the 20-session returns, the spreads and the order")):
+        if name in held:
+            groups.setdefault(tuple(held[name].items()), []).append(words)
+    dates = {}
+    for row in (packet.get("payouts") or {}).get("missing", []):
+        day = date.fromisoformat(row["ex_date"])
+        # A date the issuer lists only as possible is said that way, never as a payout that is listed.
+        reason = "possible" if row.get("possible") else row["reason"]
+        dates.setdefault((row["symbol"], reason), []).append(f"{day:%b} {day.day}")
+    notes = []
+    for funds, words in groups.items():
+        why = []
+        for reason, text in ((payouts.NO_AMOUNT, "we do not have the issuer’s amount for the payout listed for {}"),
+                             ("possible", "the issuer lists a payout only as possible for {}, and we have not "
+                                          "confirmed whether one was made"),
+                             (payouts.NEW_SHARES, "the price history no longer matches the share the payout was made "
+                                                  "on, as after a share split, for {}"),
+                             (payouts.UNKNOWN, "the payout inside the change could not be worked out for {}")):
+            named = [symbol + (f" ({', '.join(dates[symbol, reason])})" if (symbol, reason) in dates else "")
+                     for symbol, found in funds if (found == payouts.NO_AMOUNT and (symbol, reason) in dates
+                                                    if reason in (payouts.NO_AMOUNT, "possible") else found == reason)]
+            if named:
+                why.append(text.format(", ".join(named)))
+        notes.append(f"Payouts are not counted for any fund in {', nor in '.join(words)}: {'; '.join(why)}. "
+                     "Part of a gap between two funds there may be a payout.")
+    return notes
+
+
+def count_payouts(rows, packet):
+    """Set the value with payouts counted beside each price cell that has one (`payouts`), and the notes that say so.
+    Without companions in the packet the rows and the notes are untouched."""
+    held = payouts.companions(packet)
+    for row in rows:
+        for name, unit in (("intraday", "%"), ("daily", "%"), ("r20", "%"), ("relative", "pp")):
+            if companion := held.get(row[name].get("id")):
+                row[name] = dict(row[name], with_payout=formatted(dict(value=companion["with_payout"], unit=unit)))
+    notes = _withheld_notes(packet)
+    # SPY is in no row of the table and may be the only fund counted (its own ex-date): its line below still stands.
+    if any(cell.get("with_payout") for row in rows for cell in row.values() if isinstance(cell, dict)):
+        notes.insert(0, "In brackets: the same return with the fund’s payout to its holders added back, from the "
+                        "issuer’s own figures. The main figures are price alone, and so is the distance from the "
+                        "50-day average, which still includes the drop a payout causes.")
+        if payouts.ranking(packet):
+            notes[0] += " The order follows the bracketed spreads, which count payouts on both sides."
+        if up := payouts.up_counts(packet):
+            notes.append(f"Sector funds up today: {up['price']} of {up['of']} on price, {up['with_payout']} of "
+                         f"{up['of']} with payouts counted.")
+    for name, words in (("intraday", "today"), ("daily", "at the last close")):
+        row = next((row for field in ("observations", "derived") for row in packet[field]
+                    if row["id"] == f"{payouts.BENCHMARK}-{name}" and row["id"] in held), None)
+        if row:
+            notes.append(f"SPY {words}: {formatted(row)} on price, "
+                         f"{formatted(dict(value=held[row['id']]['with_payout'], unit='%'))} with its payout.")
     return notes
 
 
@@ -1084,7 +1161,7 @@ def rates_chart(points):
                          f"{short_date(points[0]['date'])} to {short_date(points[-1]['date'])}."))
 
 
-def funding_view(funding, run_date):
+def funding_view(funding, run_date, decided=None):
     """SOFR, EFFR and their spread, each dated; a funding rate more than five days old shows its level only."""
     if not funding or not (funding.get("sofr") or funding.get("effr")):
         return None
@@ -1120,8 +1197,12 @@ def funding_view(funding, run_date):
                       f"{short_date(trend[-1]['date'])}), SOFR ranged {min(sofr):.2f}–{max(sofr):.2f}% and "
                       f"SOFR minus EFFR {min(t['spread_bp'] for t in trend)} to "
                       f"{max(t['spread_bp'] for t in trend)} bp.")
-    return dict(rows=rows, spread=spread_line, trend=trend_text, explainer=funding["explainer"],
-                target=f"FOMC target range {target[0]:.2f}–{target[1]:.2f}%" if target else "")
+    text = f"FOMC target range {target[0]:.2f}–{target[1]:.2f}%" if target else ""
+    if text and decided and list(target) != decided:
+        # EFFR's range is the one in force on its own date; a newer decision is on this page.
+        text += (f" on {short_date(funding['effr']['date'])}, before the decision to "
+                 f"{decided[0]:.2f}–{decided[1]:.2f}%")
+    return dict(rows=rows, spread=spread_line, trend=trend_text, explainer=funding["explainer"], target=text)
 
 
 def rates_panel(packet, catalog):
@@ -1187,7 +1268,10 @@ def rates_panel(packet, catalog):
         elif v:
             vol = dict(text=f"Not enough history: {v['changes']} daily changes, {v['window']} needed.",
                        explainer=VOL_EXPLAINER)
-    funding = funding_view(record.get("funding"), run_date)
+    limits = {row["id"]: row["value"] for row in packet["observations"]
+              if row["source_id"] == FED_STATEMENT and row["status"] in USABLE}
+    decided = [limits.get("fed-target-lower"), limits.get("fed-target-upper")]
+    funding = funding_view(record.get("funding"), run_date, decided if None not in decided else None)
     if funding:
         ids += [i for i in ("nyfed-sofr", "nyfed-sofr-change", "nyfed-effr", "nyfed-effr-change", "nyfed-sofr-effr")
                 if i in catalog]
@@ -1200,7 +1284,29 @@ def rates_panel(packet, catalog):
                 caveat=PANEL_CAVEAT if rows else "", proof_ids=ids)
 
 
-def release_cards(rows, events, sources=(), unpublished=()):
+def prior_line(members):
+    """The previous month's change beside the new one (`CPI −0.1%`), from rows that carry it: the figure this release
+    gives now, which can differ from the one first published, so the label says so."""
+    names = {metrics[0]: label for label, metrics in RELEASE_LINES}
+    rows = [row for row in members if row.get("prior_period") and row["metric"] in names]
+    if not rows:
+        return None
+    return dict(label=f"{SHORT_MONTH_NAMES[int(rows[0]['prior_period'][5:]) - 1]}, as now restated",
+                values=[f"{names[row['metric']]} {formatted(dict(row, value=row['prior_value']))} m/m" for row in rows])
+
+
+def decision_lines(members):
+    """The FOMC decision: the range now, and what changed from the range before."""
+    rows = {row["id"]: row for row in members}
+    lower, upper, change = (rows.get(f"fed-target-{name}") for name in ("lower", "upper", "change"))
+    if not (lower and upper and change):
+        return []
+    before = f"{lower['prior_value']:.2f}–{upper['prior_value']:.2f}%"
+    return [dict(label="Target range", values=[f"{lower['value']:.2f}–{upper['value']:.2f}%"]),
+            dict(label="Decision", values=[f"{formatted(change)} from {before}" if change["value"] else "no change"])]
+
+
+def release_cards(rows, events, sources=(), unpublished=(), session=None):
     """One card per admitted release, from this run's rows (the observed clock): its official time, family, reference
     month and values, and the IDs of the calendar events it has now happened for, which leave What matters next.
     `unpublished` holds the rows of measures the release itself states are unavailable; each is named on the card of its
@@ -1213,7 +1319,11 @@ def release_cards(rows, events, sources=(), unpublished=()):
         by_metric = {row["metric"]: row for row in members}
         absent = {row["metric"] for row in unpublished
                   if (row["observed_at"], row["topic"], row.get("reference_period")) == (released, title, period)}
-        lines = []
+        decision = members[0]["source_id"] == FED_STATEMENT
+        lines = decision_lines(members) if decision else []
+        unread = any(source.get("status") == "DEGRADED" for source in sources
+                     if source["id"] in {row["source_id"] for row in members})
+        partial = unread and title == FAMILIES["ppi"]["title"]  # each half of a pair that was not read is named
         for label, metrics in RELEASE_LINES:
             parts = []
             for metric in metrics:
@@ -1222,19 +1332,24 @@ def release_cards(rows, events, sources=(), unpublished=()):
                     parts.append(f"{formatted(by_metric[metric])} {word}" if word else formatted(by_metric[metric]))
                 elif metric in absent:
                     parts.append(f"{word} unavailable" if word else "unavailable")
+                elif partial and metric.startswith("PPI "):
+                    parts.append(f"{word} not read")
             if parts:
                 lines.append(dict(label=label, values=[" · ".join(parts)]))
         for label, metric in (("Canadian employment change", "Canadian employment change"),
                               ("Canadian unemployment", "Canadian unemployment rate")):
             if metric in by_metric:
                 lines.append(dict(label=label, values=[formatted(by_metric[metric])]))
+        earlier = prior_line(members)
+        if earlier:
+            lines.append(earlier)
         revisions = sorted((row for row in members if row["metric"] in
                             (REVISION, JOLTS_REVISION, PRODUCTIVITY_REVISION)),
                            key=lambda row: row.get("revised_period", row.get("revised_month", "")))
         combined = [row for row in members if row["metric"] == COMBINED]
-        unread = any(source.get("status") == "DEGRADED" for source in sources
-                     if source["id"] in {row["source_id"] for row in members})
-        if unread and not (revisions or combined):
+        if partial:
+            lines.append(dict(label="Incomplete", values=["part of the release was not read"]))
+        elif unread and not (revisions or combined):
             # The release states revisions that did not read cleanly; the card says so instead of looking complete.
             lines.append(dict(label="Revisions", values=["not read from the release"]))
         if revisions or combined:
@@ -1256,7 +1371,9 @@ def release_cards(rows, events, sources=(), unpublished=()):
                         (EVENT_TITLE.fullmatch(event.get("title") or "") or [None, None])[1]) == title_family
                          or title == "Statistics Canada Labour Force Survey"
                          and event.get("title", "").startswith(title + " for "))]
-        cards.append(dict(time=pacific_time(released), title=title, period=period_name(period), lines=lines,
+        # A decision is carried into the next sessions, so its card is dated in any session but its own.
+        clock = release_clock(members[0], session) if decision else pacific_time(released)
+        cards.append(dict(time=clock, title=title, period=period_name(period), lines=lines,
                           ids=[row["id"] for row in members], events=happened))
     return cards
 
@@ -1373,7 +1490,9 @@ def state_notice(interpretation, packet, carried, refs, catalog):
                 measures=measures,
                 note=(f"Counts are of the {before['n']} sector ETFs held at both clocks"
                       + (f" (of {len(SECTOR_ETFS)})" if before["n"] < len(SECTOR_ETFS) else "")
-                      + ", not S&P 500 breadth. Each row keeps its own clock."),
+                      + ", not S&P 500 breadth. Each row keeps its own clock."
+                      + (" These moves count the payouts due that day; the rows behind them are price alone."
+                         if result.get("payouts_counted") else "")),
                 refs=[*earlier, *later], current_ids=[row["id"] for row in later],
                 opening_ids=[row["id"] for row in opening], ledger=ledger,
                 opening_clock=pacific_time(before["last"].isoformat()), kind=result["kind"], direction=word,
@@ -1896,12 +2015,14 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
     # Tables: mega-caps, sectors ranked by the labeled twenty-session spread, metals structure.
     mega_rows = compact_equity_rows(facts, MEGACAPS, daily_today)
     mega_change, mega_asof = change_column(mega_rows, daily_today, session)
-    sector_rows = rank_by_spread(compact_equity_rows(facts, list(SECTOR_LABELS), daily_today), list(SECTOR_LABELS))
+    sector_rows = rank_by_spread(compact_equity_rows(facts, list(SECTOR_LABELS), daily_today), list(SECTOR_LABELS),
+                                 payouts.ranking(packet))
+    payout_notes = count_payouts(sector_rows, packet)
     sector_change, sector_asof = change_column(sector_rows, daily_today, session)
     metal_rows = compact_equity_rows(facts, METALS, daily_today)
     metal_change, metal_asof = change_column(metal_rows, daily_today, session)
     mega_notes = table_notes(mega_rows, mega_change, packet, session)
-    sector_notes = table_notes(sector_rows, sector_change, packet, session)
+    sector_notes = table_notes(sector_rows, sector_change, packet, session) + payout_notes
     metal_notes = table_notes(metal_rows, metal_change, packet, session)
     module = rates_module(packet, treasuries, catalog)
     panel = rates_panel(packet, catalog)
@@ -1953,7 +2074,7 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
             contradiction=expand(watch.get("contradiction") or "", creation),
             phrase=watch["horizon"].get("phrase", ""), lifecycle=watch["lifecycle"],
             expired=watch["lifecycle"] == "expired" or (bool(expires) and timestamp(expires) <= target),
-            evaluability=watch["evaluability"],
+            evaluability=watch["evaluability"], payout_decides=watch.get("payout_decides", []),
             assessment=update["assessment"] if update else "",
             reason=expand(update["reason"]) if update else "",
             evidence_ids=update["evidence_ids"] if update else watch["evidence_refs"],
@@ -1989,7 +2110,8 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
     # A release whose official values are admitted has happened: its card in Macro & rates is its one home, so it is no
     # longer listed among the events that matter next.
     cards = [dict(card, proof=refs(card["ids"], catalog))
-             for card in release_cards(releases, packet["events"], packet["sources"], unpublished)]
+             for card in release_cards(releases, packet["events"], packet["sources"], unpublished,
+                                       packet["run"]["session"])]
     happened = {ident for card in cards for ident in card["events"]}
     # An event whose scheduled time has passed without admitted values (Real Earnings; a release the collector
     # does not read) is no longer ahead: report only that the scheduled time passed and values were not collected.
@@ -2014,7 +2136,8 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
         return {i for i in ids if ":" not in i}
 
     ranked = [[dict(kind="watch", text=c["hypothesis"], assessment=c["assessment"], reason=c["reason"],
-                    evidence_ids=c["evidence_ids"], refs=c["refs"]) for c in verdicts],
+                    payout_decides=c["payout_decides"], evidence_ids=c["evidence_ids"], refs=c["refs"])
+               for c in verdicts],
               [dict(kind="relationship", text=expand(r["statement"]), assessment=r["assessment"],
                     reason=expand(r["reason"]), evidence_ids=r["evidence_ids"], refs=refs(r["evidence_ids"]))
                for r in narrative.get("relationships", [])
@@ -2222,6 +2345,12 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
     closes = [row["daily"]["observed_at"] for row in table_rows if row["daily"]["id"]] if daily_today else []
     prices = (pacific_time(max(prints).isoformat()) if prints
               else f"prior close {short_date(max(closes))}" if closes else NO_PRINT)
+    # The short form, beside the list the record is missing from. A new relationship is not listed on any page, so
+    # nothing visible is missing and the drawer alone says it.
+    beside = {key: [f"One {WITHHELD_LABELS[key]} was withheld from this analysis: "
+                    f"{PLAIN_REASONS.get(w['reason'], 'it failed an evidence check')}."
+                    for w in withheld if w["path"].split("[")[0] == key]
+              for key in ("watches", "attention")}
     edition_word = EDITION_WORDS.get(interpreted.get("checkpoint")) or EDITION_LABELS.get(
         interpreted.get("checkpoint"), "analysis").removesuffix(" edition").lower()
     analysis = f"{interpretation_clock} · {edition_word}"
@@ -2273,7 +2402,7 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
         since=dict(heading="What changed", label=since_label, entries=since_entries, note=since_note,
                    status=prior.get("status", "cold_start")),
         next=dict(watches=watches, carried=live_carried, retired=retired_watches, attention=attention,
-                  events=events,
+                  events=events, withheld=beside,
                   paragraphs=[paragraph(p) for key in ("attention", "events") for p in narrative["sections"][key]]),
         equities=dict(paragraphs=[paragraph(p) for p in narrative["sections"]["equities"]],
                       rows=mega_rows, change_label=mega_change, asof=mega_asof, proof=proof(mega_rows),
@@ -2407,6 +2536,9 @@ def markdown(view):
             blocks.append(f"Could also be: {esc(p['alternative'])}")
         return "\n\n".join(blocks)
 
+    def both(cell):
+        return cell["display"] + (f" ({cell['with_payout']})" if cell.get("with_payout") else "")
+
     header = " · ".join(filter(None, (view["status_line"], view["masthead_date"])))
     lines = [f"# {esc(view['banner']['title'])}", "", esc(header), ""]
     lines += [f"- {clock['label']} · {esc(clock['text'])}" for clock in view["clocks"]]  # labels are constants
@@ -2450,6 +2582,8 @@ def markdown(view):
                 judged = f" {item['role']}: {esc(item['judged'])}" if item["judged"] else ""
                 lines.append(f"- **{item['assessment'].capitalize()}** — {esc(item['observed'])}{judged} "
                              f"{refs(item['evidence_ids'])}")
+            if item.get("payout_decides"):
+                lines.append(f"  - The payout decides this: {esc('; '.join(item['payout_decides']))}.")
             for move in item.get("moves", []):
                 # Before → after, with its window: two measurements, never a path.
                 lines.append(f"  - {esc(move['label'])} · {move['earlier']['display']} → "
@@ -2467,6 +2601,7 @@ def markdown(view):
         passed = " · horizon passed" if w["expired"] else ""
         lines.append(f"- **WATCH · {esc(w['phrase'])}{passed}** — {esc(w['condition'])} Confirm: "
                      f"{esc(w['confirmation'])}{changes_it} {refs(w['evidence_ids'])}")
+    lines += [f"- {esc(note)} Details in Sources & coverage." for note in nxt["withheld"]["watches"]]
     for c in nxt["carried"]:
         passed = " · horizon passed" if c["expired"] else ""
         status = f" · {c['assessment']}" if c["assessment"] else ""
@@ -2477,6 +2612,8 @@ def markdown(view):
             text = f"{text.rstrip()} Confirm: {esc(c['confirmation'])}"
         if c["contradiction"]:
             text = f"{text.rstrip()} Changes it: {esc(c['contradiction'])}"
+        if c.get("payout_decides"):
+            text = f"{text.rstrip()} The payout decides this: {esc('; '.join(c['payout_decides']))}."
         creation_refs = " ".join(f"[evidence](#{r['anchor_id']})" for r in c["refs"] if r["anchor"])
         lines.append(f"- **FROM AN EARLIER READ{status} · {esc(c['phrase'])}{passed}{pointer}** — "
                      f"{text} {creation_refs}")
@@ -2487,6 +2624,7 @@ def markdown(view):
     for a in nxt["attention"]:
         lines.append(f"- **{esc(a['display_symbol'])}** — {esc(a['why'] or a['reason'])} "
                      f"({esc(a['trigger'])} · {esc(a['date_label'])}) {refs(a['evidence_ids'])}")
+    lines += [f"- {esc(note)} Details in Sources & coverage." for note in nxt["withheld"]["attention"]]
     for e in nxt["events"]:
         passed = f" · {esc(e['passed'])}" if e["passed"] else ""
         lines.append(f"- **Event** — {esc(e['title'])} · {esc(e['scheduled_label'])} · {esc(e['relation_label'])}"
@@ -2593,8 +2731,8 @@ def markdown(view):
                   "| Sector | vs SPY | 20D | Change | vs 50DMA |",
                   "|---|---:|---:|---:|---:|"]
         for row in sec["rows"]:
-            lines.append(f"| {esc(row['label'])} ({row['symbol']}) | {row['relative']['display']} | "
-                         f"{row['r20']['display']} | {row['today']['display']} | {row['dma']['display']} |")
+            lines.append(f"| {esc(row['label'])} ({row['symbol']}) | {both(row['relative'])} | "
+                         f"{both(row['r20'])} | {both(row['today'])} | {row['dma']['display']} |")
         lines += ["", *(text for note in sec["notes"] for text in (esc(note), "")), LEDGER_NOTE, ""]
     eq = view["equities"]
     if eq["paragraphs"] or eq["rows"]:
@@ -2782,7 +2920,7 @@ def define_tickers(page):
 
 
 # The views a reading desk may hand the native page (MI-CONVERGENCE-05). Each is None unless its flag is on.
-DESK_VIEWS = ("analysis_depth", "participation_view")
+DESK_VIEWS = ("analysis_depth", "participation_view", "breadth_line")
 
 
 def render(packet, narrative=None, context=None, interpretation=None, glance=None, repairs=None, degraded=None,
@@ -2821,7 +2959,8 @@ def render(packet, narrative=None, context=None, interpretation=None, glance=Non
         # Which moves may include a payout (DB-01, `ex_dates`): off by default, never before its start date.
         if ex_dates.reader_applies(packet):
             view = dict(view, distribution_note=ex_dates.reader(packet, view),
-                        guide=dict(view["guide"], entries=(*view["guide"]["entries"], ex_dates.GUIDE_ENTRY)))
+                        guide=dict(view["guide"], entries=(*view["guide"]["entries"], (
+                            ex_dates.GUIDE_ENTRY_COUNTED if payouts.companions(packet) else ex_dates.GUIDE_ENTRY))))
         # MI-BRIEF-COMPOSITION-01: off by default; the key is then None and the page is unchanged.
         if experiments.enabled("brief_composition"):
             from . import amon_composition

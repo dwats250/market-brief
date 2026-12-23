@@ -680,6 +680,8 @@ def continuity_context(prior, comparisons, profile=None):
             record["values"] = {ident: {key: row[key] for key in ("topic", "metric", "frequency", "value", "unit",
                                                                  "observed_at") if key in row}
                                 for ident, row in watch["values"].items()}
+        if watch["id"] in prior.get("payout_marks", {}):
+            record["payout_decides"] = prior["payout_marks"][watch["id"]]  # `payouts.watch_marks`
         watches.append(record)
     relationships = [dict(id=r["id"], instruments=r["instruments"], statement=r["statement"],
                           latest_assessment=r["assessments"][-1]["status"]) for r in prior["relationships"]]
@@ -1118,7 +1120,8 @@ def interpretation_record(packet, narrative, context=None, app_version="", conte
                          # before the criteria were kept renders the question alone.
                          watches=[{key: watch[key] for key in ("id", "lifecycle", "evaluability", "hypothesis",
                                                                "confirmation", "contradiction", "horizon",
-                                                               "evidence_refs", "values") if key in watch}
+                                                               "evidence_refs", "values", "payout_decides")
+                                   if key in watch}
                                   for watch in prior.get("watches", [])]),
         continuity=dict(comparisons=sum(counts.values()), changed=counts.get("changed", 0),
                         repeated=counts.get("no_new_observation", 0)),

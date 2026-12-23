@@ -11,7 +11,7 @@ import webbrowser
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from . import __version__, editorial, experiments, glance, run_archive
+from . import __version__, editorial, experiments, glance, payouts, run_archive
 from . import audit as receipt_audit
 from .collect import ALPACA_UNIVERSE, SourceError, alpaca_probe, collect_live, cuttingboard_record
 from .context import analyst_context, edition_profile
@@ -60,6 +60,7 @@ from .synthesize import (
     construct_prompt,
     editorial_notes,
     failure_kind,
+    log_reason,
     narrative_schema,
     projection_record,
     recorded_depth,
@@ -604,6 +605,7 @@ def run(args):
     thresholds = read_json(ROOT / "config/magnitude.json")
     derive(packet, universe, thresholds)
     annotate_magnitude(packet, thresholds)
+    payouts.attach(packet)  # switch `analysis.payout_companion`, off: the packet is returned as it came
     finalize_coverage(packet)
     if experiments.enabled("session_relative_label"):
         editorial.label_return_bases(packet)  # WP2-B C4: additive field, the metric string is untouched
@@ -632,6 +634,8 @@ def run(args):
     prior = admit_prior_state(bundle, packet)
     if bundle_note and prior["status"] != "available":
         prior["reason"] = f"{prior['reason']}; {bundle_note}" if prior["reason"] else bundle_note
+    if marks := payouts.watch_marks(packet, prior):
+        prior["payout_marks"] = marks
     comparisons = compare_all(prior, packet)
     page = Path(RUN_ROOT) / "publish" / "index.html"
     packet["continuity"] = dict(status=prior["status"], reason=prior["reason"], anchors=prior["anchors"],
@@ -782,8 +786,8 @@ def run(args):
                     record_rejection(folder, metadata, exc)
                 degraded = dict(checkpoint=checkpoint, scheduled_at=checkpoint_data["scheduled_at"], reason=str(exc))
                 narrative = None
-                print(f"Synthesis {'skipped' if isinstance(exc, SynthesisSkipped) else 'not accepted'} ({exc}); "
-                      f"publishing the deterministic refresh under interpretation "
+                print(f"Synthesis {'skipped' if isinstance(exc, SynthesisSkipped) else 'not accepted'} "
+                      f"({log_reason(exc)}); publishing the deterministic refresh under interpretation "
                       f"{interpretation['origin']['run_id']}.", flush=True)
         if kind != "synthesis" or degraded:
             if interpretation is None and args.replay:
@@ -834,7 +838,10 @@ def run(args):
             except Exception as exc:  # noqa: BLE001 - any rendering defect is diagnosed like a rejection
                 # The accepted narrative is already on disk; nothing has been published.
                 stage = "the degraded refresh" if degraded else "acceptance"
-                raise ValueError(f"render failed after {stage} ({type(exc).__name__}: {exc})") from None
+                failure = ValueError(f"render failed after {stage} ({type(exc).__name__}: {exc})")
+                # The defect's own message may quote the analysis; the public log names its type alone.
+                failure.public = f"render failed after {stage} ({type(exc).__name__})"
+                raise failure from None
             (folder / "brief.md").write_text(markdown)
             (folder / "brief.html").write_text(page)
             update_latest(RUN_ROOT, page)
@@ -875,7 +882,7 @@ def run(args):
         (folder / MEMORY_FILE).unlink(missing_ok=True)
         metadata.pop("memory", None)
         record_rejection(folder, metadata, exc)
-        print(f"Brief not accepted: {exc}. Diagnostic: {folder}", file=sys.stderr)
+        print(f"Brief not accepted: {log_reason(exc)}. Diagnostic: {folder}", file=sys.stderr)
         return 2
     finally:
         if not metadata["continuity"]["advanced"]:

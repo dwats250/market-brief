@@ -15,19 +15,24 @@
     "analysis_depth": false,
     "brief_composition": false,
     "distribution_adjusted_proxies": false,
-    "distribution_note": false
+    "distribution_note": false,
+    "breadth_line": false
   },
   "analysis": {
     "context_projection": false,
     "usage_record": false,
     "session_basis_labels": false,
     "depth_fields": false,
+    "payout_companion": false,
     "distribution_adjusted_prints": false,
     "distribution_context": true,
     "raised_input_limit": true
   },
   "session_timeline": {},
   "distribution_note": {
+    "from_session": null
+  },
+  "breadth_line": {
     "from_session": null
   }
 }

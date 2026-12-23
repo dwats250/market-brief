@@ -52,6 +52,10 @@ GUIDE_ENTRY = (
     "that amount on the day it begins trading without it. The page names the dates we hold on which a payout was due "
     "or possible, but we do not hold them for every fund or share, so a change on a day without that note may still "
     "be lowered by a payout.")
+# The same entry on a page that also gives returns with payouts counted (`payouts`): its first sentence would be untrue.
+GUIDE_ENTRY_COUNTED = (GUIDE_ENTRY[0], GUIDE_ENTRY[1].replace(
+    "Every change on this page compares prices alone.",
+    "The main figures on this page compare prices alone; a value that counts a payout is marked where it stands."))
 
 
 def _valid(row, sources):
@@ -103,6 +107,13 @@ def _listed(records, day, as_of, symbols):
     return out
 
 
+def listed(day, as_of, symbols, path=None):
+    """`{symbol: status}` for those of `symbols` that a record admitted by `as_of` lists for `day`. An absent symbol is
+    not known to be free of a payout: the table is not complete."""
+    found = _listed(load(path)[0], day, as_of, symbols)
+    return {symbol: status for status, names in found.items() for symbol in names}
+
+
 def _saved(prior):
     """Funds with a saved print of an earlier session. A carried watch is judged on those prints, which reach the
     analyst even when that session's daily rows do not. A malformed record names no fund and never raises."""
@@ -112,19 +123,36 @@ def _saved(prior):
     return {row["topic"] for row in rows if isinstance(row.get("topic"), str)}
 
 
-def analyst(packet, topics, prior=None, path=None):
+def _counted(packet):
+    """`{(fund, ex-date)}` whose amount this run knew and counted (`payouts`); empty with its switch off."""
+    return {(row["symbol"], row["ex_date"]) for row in (packet.get("payouts") or {}).get("amounts", [])}
+
+
+def _bracketed(packet, kind):
+    """Funds whose print or daily change is also given with its payout counted."""
+    rows = (packet.get("payouts") or {}).get("rows") or {}
+    return {ident.removesuffix(f"-{kind}") for ident in rows if ident.endswith(f"-{kind}")}
+
+
+def analyst(packet, topics, prior=None, path=None, counted=None):
     """The `distributions` record for the analyst, or None when the switch is off or no fund in `topics` or in
     the prior state's saved prints has a listed ex-date this session or the one before it (whose returns a premarket
     edition reads). None leaves the context,
-    and so the request, exactly as it is without the switch."""
+    and so the request, exactly as it is without the switch. `counted` is the analyst's table of returns with payouts
+    counted: its funds' payouts are in it and its note says what the price rows include, so this record leaves them out,
+    unless a comparison there was withheld for a payout that is not known: then every fund stays listed here too."""
     if not experiments.analysis_enabled("distribution_context"):
         return None
     records, _ = load(path)
     session, as_of = packet["run"].get("session", {}), timestamp(packet["run"]["target_time"])
+    counted = counted or {}
+    given = set() if counted.get("on_price") else {row[0] for row in counted.get("rows", [])}
+    known = {key for key in _counted(packet) if key[0] in given}
     days = [session.get("previous_session"), session.get("date") if session.get("trading_day") else None]
     funds = []
     for day in dict.fromkeys(day for day in days if day):
         supplied = (set(topics) | _saved(prior)) - (_adjusted(packet) if day == session.get("date") else set())
+        supplied -= {symbol for symbol, paid_on in known if paid_on == day}
         funds += [dict(symbols=list(symbols), ex_date=day, status=status)
                   for status, symbols in _listed(records, day, as_of, supplied).items()]
     return dict(funds=funds, note=ANALYST_NOTE) if funds else None
@@ -181,11 +209,18 @@ def _daily_shown(view, day):
     return found
 
 
-def _sentences(listed, day, changes):
-    """The note for one ex-date. `changes` is how the page's own moves of that day are called: "changes", or the dated
-    form on the next morning's page."""
+def _sentences(listed, day, changes, counted=frozenset()):
+    """The note for one ex-date. `counted` are the funds whose moves the page also shows with the payout counted, so
+    only the others are said to have no size given. `changes` is how the page's own moves of that day are called:
+    "changes", or the dated form on the next morning's page."""
     on, parts = f"{date.fromisoformat(day):%b} {date.fromisoformat(day).day}", []
-    if sure := listed.get("scheduled"):
+    if paid := {symbol for symbol in listed.get("scheduled", {}) if symbol in counted}:
+        one = len(paid) == 1
+        names = _names([symbol for symbol in listed["scheduled"] if symbol in paid])
+        parts.append(f"On {on}, {names} began trading without a payout to {'its' if one else 'their'} holders, by the "
+                     f"issuer’s own record; the {changes(on, one)} {'is' if one else 'are'} price alone, and the value "
+                     f"with the payout counted is given with {'it' if one else 'them'}.")
+    if sure := {symbol: source for symbol, source in listed.get("scheduled", {}).items() if symbol not in counted}:
         one, issuers = len(sure) == 1, len(set(sure.values()))
         parts.append(f"On {on}, by the {'issuer’s schedule' if issuers == 1 else 'issuers’ schedules'}, {_names(sure)} "
                      f"{'was' if one else 'were'} due to begin trading without a payout to {'its' if one else 'their'} "
@@ -218,10 +253,11 @@ def reader(packet, view, path=None):
     records, _ = load(path)
     as_of, today, before = timestamp(packet["run"]["target_time"]), session["date"], session.get("previous_session")
     now, then = _listed(records, today, as_of, _printed(packet, today)), {}
-    parts = _sentences(now, today, lambda on, one: "change" if one else "changes")
+    parts = _sentences(now, today, lambda on, one: "change" if one else "changes", _bracketed(packet, "intraday"))
     if packet["run"].get("checkpoint") == "PREMARKET" and before and before != today:
         then = _listed(records, before, as_of, _daily_shown(view, before))
-        parts += _sentences(then, before, lambda on, one: f"{on} change" if one else f"{on} changes")
+        parts += _sentences(then, before, lambda on, one: f"{on} change" if one else f"{on} changes",
+                            _bracketed(packet, "daily"))
     if not parts:
         return None
     # The pointer belongs there when at least one row's own Change, whichever day it shows, is of a fund listed for it.

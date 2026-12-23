@@ -5,6 +5,7 @@ import json
 import math
 import os
 import re
+import threading
 import time
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta, timezone
@@ -26,12 +27,14 @@ from .actuals import (
     ReleaseError,
     check_release,
     due_releases,
+    legacy_text,
     read_release,
     release_rows,
 )
 from .curve import curve_freshness
 from .evidence import ET as EASTERN
-from .evidence import ROOT, ohlc_ranges, read_json, timestamp
+from .evidence import FED_STATEMENT, ROOT, ohlc_ranges, read_json, timestamp
+from .fed_decision import FedDecisionError, decision_rows, latest_statement, read_statement
 from .issuer import NVIDIA_IR, IssuerError, conference_calls, nvidia_releases
 from .issuer import SOURCE_NAME as NVIDIA_NAME
 from .schedule import next_session_date, prior_session_date
@@ -257,6 +260,15 @@ def real_yields_on(path=SOURCES_CONFIG):
     return read_json(path).get("real_yields", True) is not False
 
 
+def optional_source_on(name, path=None):
+    """A switch in config/sources.json that ships off (MI-CHRISTMAS-02): on only for an explicit `true`; a file that
+    cannot be read is off."""
+    try:
+        return read_json(path or SOURCES_CONFIG).get(name) is True
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def real_yield_rows(entries, retrieved):
     """Level and daily change rows of the official real par curve for the latest entry, built like `yield_rows`.
 
@@ -473,6 +485,7 @@ MONTH_VIEW_CELL = re.compile(r"d\d{4}")  # the Month View's cell IDs; the List V
 RELEASE_MARK = re.compile(r"\s*\((?:P|R)\)$")  # the List View marks preliminary and revised releases; the file does not
 BLS_SECONDS = 30  # the calendar file and its fallback share one source's time: two fifteen-second attempts
 BEA_SECONDS = 30  # BEA's file has no fallback: its own two fifteen-second attempts, and no more of the shared deadline
+FED_SECONDS = 10  # the FOMC statement page, last of all sources
 RELEASE_SECONDS = 20  # one release page: a fifteen-second attempt and a short retry
 
 
@@ -631,7 +644,7 @@ def list_releases(text, year, month):
 
 
 def failure(exc):
-    return (str(exc) if isinstance(exc, (SourceError, ReleaseError, IssuerError))
+    return (str(exc) if isinstance(exc, (SourceError, ReleaseError, IssuerError, FedDecisionError))
             else f"malformed {type(exc).__name__}")
 
 
@@ -690,6 +703,67 @@ def bea_collection(now, deadline, fetcher):
     return record, events
 
 
+def bounded_fetch(fetcher, url, deadline, seconds):
+    """`fetcher(url, deadline)`, abandoned after `seconds` whatever the host does. A socket timeout restarts with every
+    byte, so a host that drips could hold a run far longer than its deadline; the added readers may not."""
+    limit = min(deadline, time.monotonic() + seconds)
+    answer = {}
+
+    def read():
+        try:
+            answer["body"] = fetcher(url, limit)
+        except Exception as exc:  # handed to the caller, who records it
+            answer["error"] = exc
+    thread = threading.Thread(target=read, daemon=True)
+    thread.start()
+    thread.join(max(0, limit - time.monotonic()))
+    if "error" in answer:
+        raise answer["error"]
+    if "body" not in answer:
+        raise SourceError(f"no complete answer within {seconds} seconds")
+    return answer["body"]
+
+
+def release_page(family, deadline, fetcher):
+    """`(text, note)` of a family's release page. Bytes that are not UTF-8 are read as Windows-1252 only under the
+    switch `release_page_encoding`, and the note says so; off, they fail as they always have."""
+    url = FAMILIES[family]["url"]
+    try:
+        if family == "ppi":
+            return bounded_fetch(fetcher, url, deadline, RELEASE_SECONDS), ""
+        return fetcher(url, min(deadline, time.monotonic() + RELEASE_SECONDS)), ""
+    except UnicodeDecodeError as exc:
+        if not optional_source_on("release_page_encoding"):
+            raise
+        return legacy_text(exc)
+
+
+def fed_decision(body, now, deadline, fetcher):
+    """The FOMC decision of the last two days, if the press feed `body` lists one: `(records, rows)`. Off unless
+    `fed_target_range` is on. Whatever the page does costs the run this value, never the run."""
+    if body is None or not optional_source_on("fed_target_range"):
+        return [], []
+    record = None
+    try:
+        items = [(item.findtext("title"), item.findtext("link"), parsedate_to_datetime(item.findtext("pubDate")))
+                 for item in xml_root(body).findall("./channel/item")]
+        found = latest_statement(items, now)
+        if found is None:
+            return [], []
+        url, published = found
+        record = source(FED_STATEMENT, "Federal Reserve FOMC statement", "release", url, now)
+        decision = read_statement(bounded_fetch(fetcher, url, deadline, FED_SECONDS), published)
+        retrieved = datetime.now(timezone.utc)
+        record.update(retrieved_at=retrieved.isoformat(),
+                      coverage_date=published.astimezone(EASTERN).date().isoformat())
+        return [record], decision_rows(decision, published, retrieved)
+    except Exception as exc:
+        if record is None:  # the feed itself; its own record already says what it held
+            return [], []
+        record.update(status="UNAVAILABLE", reason=failure(exc))
+        return [record], []
+
+
 def release_actuals(events, now, deadline, fetcher, enabled=None):
     """The official values of each BLS release on today's admitted calendar whose scheduled time has passed: one read
     of its family's fixed current-edition page, admitted only as that scheduled release. Returns `(rows, records)`,
@@ -702,9 +776,9 @@ def release_actuals(events, now, deadline, fetcher, enabled=None):
         try:
             if event is None:
                 raise ReleaseError("the calendar lists this release more than once today")
-            page = fetcher(spec["url"], min(deadline, time.monotonic() + RELEASE_SECONDS))
+            page, encoding = release_page(family, deadline, fetcher)
             retrieved = datetime.now(timezone.utc)
-            release = read_release(family, page)
+            release = read_release(family, page, optional_source_on("cpi_prior_month"))
             check_release(release, event, period)
         # Whatever a page holds, it costs the run this release, never the run.
         except (SourceError, ValueError, LookupError, UnicodeError, ArithmeticError) as exc:
@@ -718,6 +792,8 @@ def release_actuals(events, now, deadline, fetcher, enabled=None):
             # Revisions the release states but that did not read cleanly are left out; the record says so.
             record.update(retrieved_at=retrieved.isoformat(), **(dict(status="DEGRADED", reason=release["note"])
                                                                    if release["note"] else {}))
+            if encoding:  # informational, as for a Treasury year file: the values stand, the diagnosis is on record
+                record["reason"] = "; ".join(filter(None, [record["reason"], encoding]))
         records.append(record)
     return rows, records
 
@@ -1293,7 +1369,7 @@ def alpaca_collect(now, symbols=ALPACA_UNIVERSE, key_id=None, secret_key=None):
 def collect_live(now, include_cuttingboard=False, fetcher=fetch):
     raw = dict(mode="LIVE", sources=[], observations=[], history=[], events=[], context_items=[], rates_history={})
     deadline = time.monotonic() + 120
-    history_note = ""
+    history_note, fed_body = "", None
     year = now.astimezone(EASTERN).year
     jobs = [
         ("treasury", "US Treasury", "economic_series", TREASURY, treasury_url(year)),
@@ -1376,6 +1452,7 @@ def collect_live(now, include_cuttingboard=False, fetcher=fetch):
                     record.update(status="DEGRADED", reason="; ".join(filter(None, [record["reason"], *problems])))
             else:
                 raw["context_items"].extend(fed_context(body, now))
+                fed_body = body
         except (SourceError, ValueError, ET.ParseError, UnicodeError, OverflowError) as exc:
             record.update(status="UNAVAILABLE", reason=failure(exc))
         raw["sources"].append(record)
@@ -1424,6 +1501,9 @@ def collect_live(now, include_cuttingboard=False, fetcher=fetch):
     except (SourceError, ValueError, ET.ParseError, UnicodeError, OverflowError) as exc:
         issuer.update(status="UNAVAILABLE", reason=failure(exc))
     raw["sources"].append(issuer)
+    records, rows = fed_decision(fed_body, now, deadline, fetcher)
+    raw["sources"].extend(records)
+    raw["observations"].extend(rows)
     raw["cuttingboard"] = dict(status="UNAVAILABLE", reason="optional source not requested")
     if include_cuttingboard:
         captured = datetime.now(timezone.utc)

@@ -60,7 +60,8 @@ SOURCE_BASIS = {
     "alpaca-iex": "alpaca_iex_last_trade", "alpaca-daily": "alpaca_regular_close",
     "treasury": "treasury_par_curve_daily", "treasury-real": "treasury_real_par_curve_daily",
     "nyfed-sofr": "nyfed_published_rate", "nyfed-effr": "nyfed_published_rate",
-    "bls-empsit": "bls_release", "bls-cpi": "bls_release", "market-lab": "market_lab_digest",
+    "bls-empsit": "bls_release", "bls-cpi": "bls_release", "bls-ppi": "bls_release",
+    "fed-statement": "fomc_statement", "market-lab": "market_lab_digest",
 }
 NOT_OK = {"UNAVAILABLE", "INVALID", "MISSING"}
 DATE = re.compile(r"\d{4}-\d\d-\d\d")

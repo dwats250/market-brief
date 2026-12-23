@@ -13,8 +13,12 @@ Silence is the default. No finding is made for: a test with any word outside the
 "near", "sharply", "further"); a session outside every period of the payout table (`config/ex_dates.json`, `covered`);
 a watch still running, or whose horizon is not a regular close; a missing daily row; a value nearer to the
 line than the project's SMALL magnitude (`config/magnitude.json`), or a daily row and horizon print that disagree; a
-result a payout could have made (below). The contradiction is not read: "weakened" and "reversed" are the analyst's
-choice of strength. Silence therefore never means that a verdict was found right.
+result a payout could have made (below). "Weakened" and "reversed" are the analyst's choice of strength, so the
+contradiction is read for two things only: it was met, and the verdict is "strengthened" or "unresolved"; it was not,
+the confirmation is not known to have failed either, and the verdict is "reversed". Two more facts are looked at: a
+reason that says an instrument's closing row is missing while this run holds it (`denied`), and "weakened" or
+"reversed" on a watch still running whose stated confirmation is true at this edition's prices and no price of it
+the analyst was shown has moved the other way (`so_far`). Silence therefore never means that a verdict was found right.
 
 A payout can only lower a price from its ex-date on, so counting it can only raise a return, and, because it lowers
 the earlier closes an average is made of, only raise the distance from that average. A fund that may have made one
@@ -29,6 +33,12 @@ above the prior close when the watch was written, in the same session. "Turns lo
 above the prior close when the watch was written and stands below it at the horizon; anything else depends on what
 "lower" is measured from. "Turns higher" is the same the other way round, but not where a payout may have been made:
 that alone may be why the price stood below the line before.
+
+A word of change ("falls below", "turns positive", "recovers", "overtakes", "gives up its lead", "back above") also says
+that it stood the other way before, and a word of staying ("stays ahead", "remains above", "still", "keeps its lead")
+that it stood so already (`_start`: every verb of the grammar is in one class or says only how things end). Each is met
+only when the prices of the same session when the watch was written show that; without them it is undecided. That it did
+not happen is known from the horizon alone.
 """
 
 import json
@@ -37,15 +47,17 @@ from datetime import date
 
 import exchange_calendars as xcals
 
-from . import ex_dates, experiments
+from . import ex_dates, experiments, payouts
 from .evidence import ET, ROOT, SECTOR_ETFS, USABLE, read_json, timestamp
+from .metrics import dma_distance
 
 FLAG = "verdict_check"
 MINUS = "\u2212"
 CLOSING_HORIZONS = ("SESSION", "NEXT_CLOSE")
 # The horizons a test's own words may name (`moment`) for each kind of declared horizon; any other mismatch is not read.
-MOMENTS = {"SESSION": {"close"}, "NEXT_CLOSE": {"close"}, "OPENING_HOUR": {"hour", "open"},
-           "NEXT_BRIEF": {"update", "open"}, "EVENT": {"event"}}
+# `opening` is the first print of the session, read for the two horizons whose prices follow it within the hour.
+MOMENTS = {"SESSION": {"close"}, "NEXT_CLOSE": {"close"}, "OPENING_HOUR": {"hour", "open", "opening"},
+           "NEXT_BRIEF": {"update", "open", "opening"}, "EVENT": {"event"}}
 # Trusts that hold metal and pay nothing out. Any other instrument the payout table does not list may have paid.
 NO_PAYOUTS = frozenset(("GLD", "SLV"))
 NAMES = {"nvidia": "NVDA", "microsoft": "MSFT", "apple": "AAPL", "meta": "META", "amazon": "AMZN", "staples": "XLP",
@@ -54,45 +66,91 @@ NAMES = {"nvidia": "NVDA", "microsoft": "MSFT", "apple": "AAPL", "meta": "META",
 _ONE = r"(?:[A-Z]{2,5}|Nvidia|NVIDIA|Microsoft|Apple|Meta|Amazon|[Ss]taples|[Hh]ealth care|[Uu]tilities)"
 _LIST = rf"{_ONE}(?:(?:, and |, | and ){_ONE})*"
 _PLAIN = (r"(?:(?:closes?|finish(?:es)?|ends?)(?: the (?:session|day))?|stays?|remains?|trades?|turns?|holds?|falls?|"
-          r"is|are)")
+          r"moves?|opens?|is|are)")
 _VERB = rf"{_PLAIN}(?: back| still| both)?"
 _HOUR = r"(?:the end of )?the (?:opening|first) hour(?:['\u2019]s end)?"
 _TIME = (r"(?: (?P<time>(?:at|by|into|to|through) the (?:regular |shortened )?close|on the (?:day|session)|"
          rf"(?:in|for|through|throughout) the session|(?:at|by|into|in|within|for|through|throughout) {_HOUR}|"
+         r"in the (?:opening|first) half[- ]hour|on (?:the )?(?:first|opening) prints|at the open(?!ing)|"
          r"at the opening(?:-structure)? update|after the (?:release|call|open)))?")
 _PRIOR = r"(?:(?:its|their|the) )?prior closes?"
 _AVERAGE = r"(?:its|their|the) (?:50DMAs?|fifty-session averages?|50-day averages?)"
 _GAIN = r"(?:(?:its|their|the|a) )?(?:premarket |opening )?gains?"
+_END = r"(?=$| (?:while|as|with|and|at|by|on|in|into|to|for|through|throughout|within|after) )"
 _LEG = re.compile(
     rf"(?P<who>{_LIST})(?: both| all)? "
     # A change of direction or a further move is measured from where things stood, not from the prior close: "turns
     # lower", "closes still higher", "is back lower". So may "trades higher into the close" be, a rise late in the day.
-    r"(?!turns? (?:back|still|both) (?:higher|lower)\b|falls?(?: back| still| both)? (?:higher|lower)\b|falls? still\b"
+    r"(?!turns? (?:back|still|both) (?:higher|lower)\b"
+    r"|(?:falls?|moves?)(?: back| still| both)? (?:higher|lower)\b|(?:falls?|moves?) still\b"
     rf"|{_PLAIN} back (?:higher|lower)\b"
-    r"|(?:closes?|finish(?:es)?|ends?|trades?|holds?)(?: the (?:session|day))? still (?:higher|lower|stronger|weaker)\b"
+    r"|(?:closes?|finish(?:es)?|ends?|opens?|trades?|holds?)(?: the (?:session|day))? still "
+    r"(?:higher|lower|stronger|weaker)\b"
     r"|(?:trades? )?(?:higher|lower)\b[^.]* (?:into|to) the )(?:"
     r"turns? (?P<turn>higher|lower)"
-    rf"|holds? (?:most of )?(?P<held>{_GAIN})|gives? (?:back|up) (?:(?:most|all) of )?(?P<given>{_GAIN})"
+    rf"|holds? (?P<most>most of )?(?P<held>{_GAIN})|gives? (?:back|up) (?:(?:most|all) of )?(?P<given>{_GAIN})"
     r"|(?:(?:fades?|slips?|recovers?) to|trades?|stays?|holds?) (?:flat|unchanged) or (?P<flat>higher|better|lower)"
     rf"|(?:(?:{_VERB}|still|recovers? to) )?(?P<sign>positive|higher|negative|lower)"
+    r"|(?:(?:stays?|remains?|closes?|finish(?:es)?|ends?|is|are)(?: still)?|still) (?P<updown>up|down)"
+    rf"|(?:stays?|holds?|trades?|remains?|closes?|finish(?:es)?|ends?|is|are) (?:near|close to) "
+    rf"(?P<near>flat|unchanged|{_PRIOR})"
+    r"|(?P<since>rises?|climbs?|falls?|drops?|slides?|declines?|keeps? (?:rising|climbing|falling|dropping|sliding))"
+    rf"(?: further)?{_END}"
     rf"|(?P<reclaim>reclaims?|recovers?) (?:{_PRIOR}|(?P<reclaimed>{_AVERAGE}))"
     rf"|(?:{_VERB}|(?:slips?|fades?|recovers?|prints?)(?: back| to)?) (?P<side>above|below)"
     rf"(?: (?:(?P<prior>{_PRIOR})|(?P<average>{_AVERAGE})))?(?= |$)(?! {_ONE}\b)"
     rf"|(?:{_VERB} (?P<rel>ahead of|above|behind|below|stronger than|weaker than)|"
-    r"(?:keeps? )?(?P<relverb>beats?|beating|leads?|leading|outperforms?|outperforming|outpaces?|outpacing|"
-    rf"trails?|trailing|lags?|lagging)) (?P<whom>{_LIST})"
-    rf"|{_VERB} (?P<rank>atop sector returns|the (?:top|strongest|weakest|bottom) sectors?)"
+    r"(?:keeps? )?(?P<relverb>(?:match(?:es)? or )?beats?|beating|leads?|leading|outperforms?|outperforming|"
+    r"outpaces?|outpacing|overtakes?|(?:holds?|keeps?|maintains?) (?:its|their|a|the) lead over|"
+    r"(?:gives? (?:back|up)|loses?) (?:its|their|the) lead over|trails?|trailing|lags?|lagging)) "
+    # "GDX outpaces GLD and SLV holds gains": SLV begins the next clause. A list ends where a clause can.
+    rf"(?P<whom>{_LIST})(?:['\u2019]s (?:session |daily )?return)?"
+    rf"{_END}"
+    rf"|(?:{_VERB}|ranks?)(?: as)? (?P<rank>atop sector returns|the (?:top|strongest|weakest|bottom) sectors?)"
     rf"){_TIME}")
 # "QQQ and XLK turn positive alongside XLC": the companions do the same. Nothing but a time or "while" may follow them,
 # so that "with XLK and XLU negative" is never read as XLK being positive.
 _BESIDE = re.compile(rf" (?:alongside|along with|together with|with) (?P<others>{_LIST}){_TIME}(?=$| while )")
 # "Stays ahead into the close" is about the way there. Only what happens at one moment ("closes", "turns", "reclaims")
-# or is a result of the day ("beats") is settled by the closing price whatever came before it.
+# or is a result of the day ("beats") is settled by the closing price whatever came before it. So is "falls below", but
+# not "falls into the close": it may have fallen further by two o'clock and risen from there.
 _AT_ONCE = re.compile(r" (?:clos|finish|end|turn|fall|slip|fade|reclaim|recover|giv|print|beat|lead|outperform|outpac"
-                      r"|trail|lag)")
+                      r"|trail|lag|los|open|overtak|match)")
 _JOIN = re.compile(r" (?:while|as|with|and) ")
+# Which verbs say how it stood when the watch was written. The others ("closes", "trades", "is", "opens", "beats") say
+# only how it stands at the horizon. A verb added to the grammar belongs here too (`test_words_of_change`).
+_STAYING = re.compile(r" (?:(?:stay|remain|hold|keep|maintain)s?|still|further)\b")
+_CHANGING = re.compile(r" (?:(?:turn|fall|move|slip|fade|recover|reclaim|overtake|lose|give)s?|back)\b")
 _UP = {"positive", "higher", "better", "above", "ahead of", "stronger than", "beat", "beats", "beating", "lead",
-       "leads", "leading", "outperform", "outperforms", "outperforming", "outpace", "outpaces", "outpacing"}
+       "leads", "leading", "up", "overtake", "overtakes", "outperform",
+       "outperforms", "outperforming", "outpace", "outpaces", "outpacing"}
+
+
+# The same words in another form, put into the grammar's own before a test is read. Each keeps the meaning whole.
+_FINITE = {"turning": "turns", "holding": "holds", "staying": "stays", "remaining": "remains", "closing": "closes",
+           "trading": "trades", "giving": "gives", "opening": "opens", "rising": "rises", "falling": "falls",
+           "lagging": "lags", "trailing": "trails", "leading": "leads", "ending": "ends", "finishing": "finishes"}
+_WITH = re.compile(rf"\b(with {_LIST}) ({'|'.join(_FINITE)})\b")
+_FIRST = re.compile(rf"{_LIST}(?= )")
+
+
+def _reworded(text, other):
+    """`text` in the grammar's own words: "again" says only that it was so before; "regular close above" is "closes
+    above"; "with NVDA turning higher" is "with NVDA turns higher". "Both" or "it" is the other side's instrument, and
+    "below it" the other side's line, when that side names exactly one of its kind."""
+    text = re.sub(r" again\b", "", text)
+    text = re.sub(r"\bregular[- ]closes? (?=above|below)", "closes ", text)
+    text = _WITH.sub(lambda match: f"{match[1]} {_FINITE[match[2]]}", text)
+    if (named := _FIRST.match(other)) and (whole := re.match(r"(?:Both|They|It)(?= )", text)):
+        several = len(_symbols(named[0]))
+        if several == (2 if whole[0] == "Both" else 1 if whole[0] == "It" else max(several, 2)):
+            text = named[0] + text[whole.end():]
+    if re.search(r"\b(?:above|below) it\b", text):
+        lines = [line for line in (_AVERAGE, _PRIOR) if re.search(rf"\b{line}\b", other)]
+        if len(lines) == 1 and named and text.startswith(f"{named[0]} "):
+            text = re.sub(r"\b(above|below) it\b", "\\1 its " + (
+                "50-day average" if lines[0] == _AVERAGE else "prior close"), text)
+    return text
 
 
 def _symbols(text):
@@ -109,9 +167,21 @@ def _during(time):
     return (time or "").startswith(("in ", "within "))
 
 
+def _start(said, only):
+    """How it must have stood when the watch was written, by the words after the instruments: `same` for a word of
+    staying, `other` for a word of change, `unclear` for both at once ("holds back above"), else None. A gain held or
+    given back and "turns lower" (`only`) have their own rule; "falls" is a move from wherever it stood, unless it
+    "keeps falling" or "falls further"."""
+    if only in ("refute", "prove"):
+        return None
+    stays, changes = _STAYING.search(said), only != "since" and _CHANGING.search(said)
+    return "unclear" if stays and changes else "same" if stays else "other" if changes else None
+
+
 def _moment(time):
     """The horizon the words name: `close`, `hour` (the opening hour), `update`, `open` (after it) or `event`."""
-    for word, moment in (("hour", "hour"), ("update", "update"), ("after the open", "open"), ("after ", "event")):
+    for word, moment in (("half", "open"), ("hour", "hour"), ("update", "update"), ("prints", "opening"),
+                         ("at the open", "opening"), ("after the open", "open"), ("after ", "event")):
         if word in (time or ""):
             return moment
     return "close" if time else None
@@ -129,43 +199,60 @@ def read_test(text, other=""):
     but it is not said to have failed on their account. `only` marks words a price can decide one way: `refute` ("holds
     its gain") or `prove` ("gives back its gain", "turns lower"), `kept` that the gain meant is the one the price had
     when the watch was written (not "its opening gain" or "its premarket gain"), `turn` that the price must have crossed
-    the prior close since. `moment` is the horizon the words name. `other` is the watch's other side: "the average" is
-    read when that side says which."""
+    the prior close since. `start` marks words that say how it stood when the watch was written (`_start`): `other`
+    ("falls below", "overtakes", "back above"), that it stood on the other side, `same` ("stays above", "keeps its
+    lead"), that it stood on this one, or `unclear`. `moment` is the horizon the words name. `other` is the watch's
+    other side: "the average" is read when that side says which."""
     text, at, clauses = (text or "").strip().removesuffix("."), 0, []
+    text = _reworded(text, (other or "").strip())
     if other and re.search(_AVERAGE, other):
         text = re.sub(r"\bthe average\b", "the 50-day average", text)
+    who = None
     while True:
         match = _LEG.match(text, at)
+        if not match and who and text[:at].endswith(" and "):  # "QQQ gives back its gain and trails SPY"
+            text = f"{text[:at]}{who} {text[at:]}"
+            match = _LEG.match(text, at)
         if not match:
             return None
-        side = match["side"]
-        sign = (match["sign"] or match["turn"] or match["flat"] or (match["held"] and "higher")
-                or (match["given"] and "lower"))
+        who, side = match["who"], match["side"]
+        since = match["since"] and ("higher" if re.search("ris|climb", match["since"]) else "lower")
+        sign = (match["sign"] or match["turn"] or match["flat"] or match["updown"] or since
+                or (match["held"] and "higher") or (match["given"] and "lower"))
         if side and not match["prior"] and not match["average"]:
             # "SPY stays above the prior close as NVDA stays below": only the prior clause's own line is meant.
             if not clauses or clauses[-1]["kind"] not in ("sign", "average") or not clauses[-1]["line"]:
                 return None
             kind = clauses[-1]["kind"]
         else:
-            kind = ("average" if match["average"] or match["reclaimed"]
+            kind = ("flat" if match["near"] else "average" if match["average"] or match["reclaimed"]
                     else "sign" if side or sign or match["reclaim"]
                     else "rank" if match["rank"] else "relative")
         verb = text[match.end("who"):]
         word = side or sign or match["rel"] or match["relverb"] or "above"
-        one_way = "refute" if match["held"] else "prove" if match["given"] or match["turn"] else None
+        up = not re.search("weakest|bottom", match["rank"]) if match["rank"] else word in _UP or bool(
+            re.search("or beat|(?:hold|keep|maintain)s? .* lead over", word))
+        one_way = ("refute" if match["held"] else "prove" if match["given"] or match["turn"] else
+                   "since" if since else None)
+        start = _start(verb[:match.end() - match.end("who")], one_way)
+        opening = verb.startswith((" open ", " opens ")) or _moment(match["time"]) == "opening"
         clauses.append(dict(kind=kind, who=_symbols(match["who"]), whom=_symbols(match["whom"] or ""),
                             line=bool(side or match["reclaim"]),
-                            up=not re.search("weakest|bottom", match["rank"]) if match["rank"] else word in _UP,
-                            path=_whole(match["time"], verb), during=_during(match["time"]), beside=False,
-                            only=one_way, turn=bool(match["turn"]), moment=_moment(match["time"]),
-                            kept=bool(match["held"]) and not re.search("premarket|opening", match["held"])))
+                            up=up, opening=opening, most=bool(match["most"]),
+                            path=_whole(match["time"], "" if since else verb), during=_during(match["time"]),
+                            beside=False, only=one_way, turn=bool(match["turn"]), start=start,
+                            moment="opening" if opening and not match["time"] else _moment(match["time"]),
+                            kept=bool(match["held"]) and not re.search("premarket|opening", match["held"]),
+                            premarket="premarket" in (match["held"] or "")))
         at = match.end()
         if (match["sign"] or match["turn"]) and (beside := _BESIDE.match(text, at)):
             clauses[-1]["path"] |= _whole(beside["time"], verb)
             clauses[-1]["during"] |= _during(beside["time"])
             clauses[-1]["moment"] = clauses[-1]["moment"] or _moment(beside["time"])
-            # "AMZN and META turn lower alongside NVDA": the companion has to be lower too, not to turn.
-            clauses.append(dict(clauses[-1], who=_symbols(beside["others"]), beside=True, only=None, turn=False))
+            # "AMZN and META turn lower alongside NVDA": the companion has to be lower too, not to turn. "Stay higher
+            # alongside" says that it was there with them.
+            clauses.append(dict(clauses[-1], who=_symbols(beside["others"]), beside=True, only=None, turn=False,
+                                start=None if start == "other" else start))
             at = beside.end()
         if at == len(text):
             return [{key: value for key, value in clause.items() if key != "line"} for clause in clauses]
@@ -190,7 +277,7 @@ def _sided(difference, small, may_rise=False, may_fall=False):
     return difference > 0
 
 
-def _holds(clause, returns, averages, small, paid=frozenset(), paid_in_average=frozenset()):
+def _holds(clause, returns, averages, small, paid=frozenset(), paid_in_average=frozenset(), notable=None):
     """`{symbol: True, False or None}` for each named instrument of one clause; None is not decided. `paid` may have
     made a payout on the day, `paid_in_average` inside the average's fifty sessions."""
     who, up = clause["who"], clause["up"]
@@ -199,6 +286,15 @@ def _holds(clause, returns, averages, small, paid=frozenset(), paid_in_average=f
         above = None if value is None else _sided(value, small, *may)
         return None if above is None else above == up
 
+    if clause["kind"] == "flat":
+        # Near is within the project's SMALL; what it calls NOTABLE is not near. Between the two nothing is decided. A
+        # payout may be why a price stands below: then neither is, and a price above only stands further off.
+        found = {}
+        for symbol in who:
+            value = returns.get(symbol)
+            found[symbol] = (None if value is None or (symbol in paid and value < small) else
+                             True if abs(value) < small else False if notable and abs(value) >= notable else None)
+        return found
     if clause["kind"] in ("sign", "average"):
         values, payers = (returns, paid) if clause["kind"] == "sign" else (averages, paid_in_average)
         return {symbol: sided(values.get(symbol), symbol in payers) for symbol in who}
@@ -254,6 +350,94 @@ def _may_have_paid(symbols, day, as_of, sessions=1):
             if symbol not in NO_PAYOUTS and (symbol in listed or symbol not in kept)}
 
 
+def added_by_payouts(packet, symbols, day, as_of, returns):
+    """`(returns, averages)`: for each of `symbols` whose every payout in question has a known amount (`payouts`), the
+    percentage points it adds to the day's return, and to the distance from the fifty-session average, on the closes
+    this run holds. An instrument with a date but no amount, or dates that are not kept, is in neither."""
+    try:
+        table = payouts.load()
+        if not table:
+            return {}, {}
+        known = payouts._Known(table, as_of, packet.get("history", []))
+        days = [found.date().isoformat() for found in xcals.get_calendar("XNYS").sessions_window(day, -51)]
+        added = {}, {}
+        for symbol in symbols:
+            closes, value = known.closes.get(symbol, {}), returns.get(symbol)
+            for at, sessions in enumerate((1, 50)):
+                window = days[-sessions:]
+                listed = {key for key in known.listed | set(known.records) if key[0] == symbol and key[1] in window}
+                if not listed or symbol not in _kept(window[0], day, as_of) or value is None or any(
+                        key not in known.records or not known._same_shares(known.records[key]) for key in listed):
+                    continue
+                paid = {ex: float(known.records[symbol, ex]["amount"]) for _, ex in listed}
+                if any(before not in closes for before in days[-sessions - 1:-1]):
+                    continue
+                if not at:
+                    added[0][symbol] = 100 * paid[day] / closes[days[-2]]
+                    continue
+                plain = [*(closes[before] for before in window[:-1]), closes[days[-2]] * (1 + value / 100)]
+                full = [close + sum(amount for ex, amount in paid.items() if ex <= before and ex != window[0])
+                        for close, before in zip(plain, window, strict=True)]
+                added[1][symbol] = dma_distance(full[-1], sum(full) / 50) - dma_distance(plain[-1], sum(plain) / 50)
+        return added
+    except Exception:  # any at all: without an amount a payout is as open as it was
+        return {}, {}
+
+
+def _stood(clause, symbol, other, written, shown, small):
+    """How the first instrument of a part stood when the watch was written: above (more than zero) or below the line the
+    part is about, in percentage points; None when a price of then is not held. "Near flat" is more than zero while it
+    was near, and a rank is taken against the best, or the weakest, of the other sector funds of then. The distance from
+    the average follows from the return of then and the prices at the horizon: the other forty-nine closes are the
+    same."""
+    written = written or {}
+    started, against = written.get(symbol), written.get(other)
+    if started is None or (other and against is None):
+        return None
+    if clause["kind"] == "flat":
+        return small - abs(started)
+    if clause["kind"] == "rank":
+        others = SECTOR_ETFS - set(clause["who"])
+        if not others <= set(written):
+            return None
+        return started - (max if clause["up"] else min)(written[name] for name in others)
+    if clause["kind"] != "average":
+        return started - (against if other else 0)
+    returns, averages = shown[0]
+    if symbol not in returns or symbol not in averages:
+        return None
+    then, now = 1 + started / 100, 1 + returns[symbol] / 100
+    return dma_distance(then, now / (1 + averages[symbol] / 100) + (then - now) / 50)
+
+
+def _began(clause, symbol, other, written, shown, small, paid=(), added=None):
+    """Why the state before does not fit words that ask for one (`start`), or None when it does. `paid` may have made a
+    payout by then and `added` is what one of known amount adds: a price that stood lower for a payout alone was not
+    lower, so the state must be the same with it counted."""
+    if clause["start"] == "unclear":
+        return "direction"
+    average = clause["kind"] == "average"
+    plain = _stood(clause, symbol, other, written, shown, small)
+    if plain is None:
+        return "start"
+    if plain == 0 and clause["start"] == "other":
+        return "direction"
+    above = clause["up"] is (clause["start"] == "same")
+    if plain == 0 or (plain > 0) != above:
+        return "stood"
+    if not paid or clause["kind"] == "flat":
+        return None
+    # What a payout may have pushed to the side the words ask for: the first instrument down, or the others.
+    pushed = {symbol} if not above else {other} if other else (
+        SECTOR_ETFS - set(clause["who"]) if clause["kind"] == "rank" else set())
+    known = (added or ({}, {}))[average]
+    if pushed & set(paid) - set(known):
+        return "payout"
+    counted = (plain + known.get(symbol, 0) if average else _stood(
+        clause, symbol, other, {name: value + known.get(name, 0) for name, value in written.items()}, shown, small))
+    return None if counted and (counted > 0) == above else "payout"
+
+
 def _parts(clause):
     """One clause as single comparisons: `(symbol, other, clause)`, `other` None unless it names one instrument."""
     if clause["kind"] == "relative":
@@ -267,42 +451,71 @@ def named(clauses):
     return found | SECTOR_ETFS if any(clause["kind"] == "rank" for clause in clauses) else found
 
 
-def weigh(clauses, shown, day, as_of, written=None):
+def weigh(clauses, shown, day, as_of, written=None, opened=None, premarket=False, added=None):
     """Every single comparison of a test, answered from prices: the one judge.
 
     `shown` holds one or more `(returns, averages)` for the horizon, each `{symbol: percent}`. An answer stands only
     when all of them give it: the completed bar and the print before the close, or the prints either side of an opening
     hour's end. `written` are the returns when the watch was written, of the same session: for "turns lower", "holds
-    its gain" and "gives back its gain" alone.
+    its gain", "gives back its gain", "rises" and every word of change or staying (`_start`); `premarket` says that this
+    was before the open, so that "its premarket gain" is the one it had then. `opened` are the `(returns, averages)` a
+    clause about the opening ("opens lower") is judged on: the session's first prints and those of the next edition,
+    which must say the same, because one print a minute after the open may be a stray. Without them it is missing.
+    `added` is what payouts whose amounts are known add to a return and to a distance from the average
+    (`added_by_payouts`): such an instrument is
+    judged on its price and with the payout counted, and only an answer both give stands.
 
     Each part is `dict(symbol, other, test, up, beside, holds, answer, on_price, why)`. `holds` is what the prices show;
     `answer` is what that says of the words, None when it decides nothing, and `why` then gives the reason: `missing`,
     `payout`, `close` (smaller than the project's SMALL), `differ` (the prices shown disagree), `path` (true at the
     horizon, or not, where the words ask about the time before it), `extent` (how much of a gain is left), `start` (no
     price from when the watch was written), `no_gain` (it had none then), `direction` (whether it had turned; also where
-    a payout was possible, since it would be open without one) or `companion`. `on_price` is the answer if no payout is
-    considered; `payers` are, for `payout`, the instruments that may have made one (`_may_have_paid`); `missing` gives,
-    for each instrument without a price, the places in `shown` that lack it."""
-    small = read_json(ROOT / "config/magnitude.json")["%"]["SMALL"]
+    a payout was possible, since it would be open without one), `stood` (it stood there already when the watch was
+    written, or not, where the words
+    say it did) or `companion`. `unwritten` marks a part whose words say how it stood then, where no price of then is
+    held. `on_price` is the answer if no payout is considered;
+    `payers` are, for `payout`, the instruments that may have made one (`_may_have_paid`); `missing` gives, for each
+    instrument without a price, the places in `shown` that lack it."""
+    sizes = read_json(ROOT / "config/magnitude.json")["%"]
+    small, notable = sizes["SMALL"], sizes["NOTABLE"]
     averaged = {symbol for clause in clauses if clause["kind"] == "average" for symbol in clause["who"]}
     payers = _may_have_paid(named(clauses), day, as_of), _may_have_paid(averaged, day, as_of, 50)
+    added = added or ({}, {})
+    unknown = [{symbol: why for symbol, why in found.items() if symbol not in known}
+               for found, known in zip(payers, added, strict=True)]
     parts = []
+    everywhere = shown
     for whole in clauses:
+        shown = opened or [({}, {})] if whole["opening"] else everywhere
         for symbol, other, clause in _parts(whole):
-            def seen(*paid):
-                each = {_holds(clause, returns, averages, small, *paid)[symbol] for returns, averages in shown}
+            def seen(paid=frozenset(), paid_in_average=frozenset(), counted=()):
+                each = {_holds(clause, returns, averages, small, paid, paid_in_average, notable)[symbol]
+                        for returns, averages in [*shown, *counted]}
                 return "differ" if {True, False} <= each else None if None in each else each.pop()
 
-            def said(holds, paid=()):
+            def said(holds, paid=(), known=None):
                 """`(answer, why)` of one reading of the prices."""
                 started = (written or {}).get(symbol)
-                if clause["only"] and not clause["turn"] and (started is None or started <= 0):
+                if clause["only"] == "since" and started is None:
+                    return None, "start"
+                if clause["only"] in ("refute", "prove") and not clause["turn"] and (started is None or started <= 0):
                     return None, "start" if started is None else "no_gain"
                 if holds is None or holds == "differ":
                     return None, "differ" if holds else "close"
+                if clause["only"] == "since":
+                    # "Rises" may be measured from the prior close or from where the price stood: both must say so.
+                    moved = {_sided(returns[symbol] - started, small) for returns, _ in shown}
+                    if moved != {holds == clause["up"]}:
+                        return None, "direction"
                 if holds and clause["only"] == "refute" and not (
-                        clause["kept"] and all(returns[symbol] >= started for returns, _ in shown)):
+                        (clause["kept"] or (clause["premarket"] and premarket)) and all(
+                            returns[symbol] >= (started / 2 + small if clause["most"] else started)
+                            for returns, _ in shown)):
                     return None, "extent"
+                if holds and clause["start"]:
+                    why = _began(clause, symbol, other, written, shown, small, paid, known)
+                    if why and not (why == "start" and clause["path"]):
+                        return None, why
                 if holds and clause["path"]:
                     return None, "path"
                 if holds and clause["turn"]:
@@ -315,8 +528,10 @@ def weigh(clauses, shown, day, as_of, written=None):
                                   else "extent" if clause["only"] and not clause["turn"] else "path")
                 return holds, None
 
-            holds, priced = seen(*payers), seen()
-            answer, why = said(holds, payers[0])
+            holds, priced = seen(*unknown, [tuple(
+                {name: value + known.get(name, 0) for name, value in values.items()}
+                for values, known in zip(both, added, strict=True)) for both in shown] if any(added) else ()), seen()
+            answer, why = said(holds, payers[clause["kind"] == "average"], added)
             on_price, unpaid = said(priced)
             need = {symbol} | ({other} if other else SECTOR_ETFS if clause["kind"] == "rank" else set())
             held = [set(values[clause["kind"] == "average"]) for values in shown]
@@ -325,14 +540,26 @@ def weigh(clauses, shown, day, as_of, written=None):
             if gone and holds is None:
                 why = "missing"
             elif why in ("close", "differ") and isinstance(priced, bool):
-                why = "direction" if unpaid == "direction" else "payout"
+                why = unpaid if unpaid in ("direction", "stood") else "payout"
+            unwritten = clause["start"] and _stood(clause, symbol, other, written, shown, small) is None
             parts.append(dict(symbol=symbol, other=other, test=clause["kind"], up=clause["up"], beside=clause["beside"],
                               holds=holds if isinstance(holds, bool) else None, answer=answer, on_price=on_price,
-                              why=why, **(dict(missing=gone) if why == "missing" else {}),
+                              why=why, opening=clause["opening"],
+                              **(dict(start=clause["start"]) if why == "stood" else {}),
+                              **(dict(unwritten=True) if unwritten else {}),
+                              **(dict(missing=gone) if why == "missing" else {}),
+                              # Why it would be open without a payout too, where nobody needs one to say so.
+                              **(dict(besides=unpaid) if why == "payout" and unpaid == "start" else {}),
                               **(dict(payers={name: known for name, known in
                                               payers[clause["kind"] == "average"].items() if name in need})
                                  if why == "payout" else {})))
     return parts
+
+
+def before_open(watch):
+    """Whether a watch was written before the regular open of its own day (09:30 New York)."""
+    seen = watch.get("first_observed_at")
+    return bool(seen) and timestamp(seen).astimezone(ET).strftime("%H:%M") < "09:30"
 
 
 def written_on(watch, returns):
@@ -343,16 +570,71 @@ def written_on(watch, returns):
     return returns if same else {}
 
 
-def judge(watch, packet, prior_rows):
-    """`dict(status, ...)` for one carried watch's confirmation: `met`, `not_met`, or why there is no answer
-    (`running`, `horizon`, `unread`, `payout`, `uncovered`, `undecided`). `prior_rows` are the saved prints the analyst
-    was given."""
+# A reason that says an instrument's closing row is not there: "No SPY close row is available".
+_DENIED = re.compile(rf"\bno (?P<who>{_ONE}) (?:close|closing|daily)(?: (?:row|price|print|bar|value))? "
+                     r"(?:is|was) (?:available|held|supplied|given)", re.I)
+
+
+def denied(update, watch, packet):
+    """`dict(status="row_held", ...)` when the verdict's reason says a closing row is missing that this run holds."""
+    day = (watch.get("horizon") or {}).get("expires_session")
+    said = _DENIED.search(update.get("reason") or "")
+    if not said or watch.get("lifecycle") != "expired" or (watch["horizon"].get("declared") not in CLOSING_HORIZONS):
+        return None
+    symbol, = _symbols(said["who"])
+    rows, daily, averages = bars(packet, day)
+    if symbol not in daily:
+        return None
+    facts = [dict(symbol=symbol, test=test, value=values[symbol], ref=f"{symbol}-{end}", than=[])
+             for test, end, values in (("sign", "daily", daily), ("average", "dma50", averages)) if symbol in values]
+    return dict(status="row_held", session=day, facts=facts)
+
+
+def so_far(watch, packet, prior_rows):
+    """`dict(status="true_so_far", ...)` when a watch still running has its stated confirmation true at this edition's
+    regular-session prices, and no price of it that the analyst was shown has moved against it since the session's first
+    one; else None. An instrument the watch names but does not cite has no earlier price here, so one at least must."""
+    from .outcomes import _between, _prints  # outcomes reads this module
+
+    horizon, session = watch.get("horizon") or {}, packet["run"]["session"]
+    if watch.get("lifecycle") != "active" or horizon.get("expires_session") != session["date"]:
+        return None
+    clauses = read_for(horizon.get("declared"), watch.get("confirmation"), watch.get("contradiction"))
+    # "Hold most of their gains" or "turns lower" is not true for the price standing where it does: how it stood before
+    # is needed too. For "stays above" the first price the analyst was shown says it, where the instrument is cited.
+    if not clauses or any(clause["kind"] != "sign" or clause["beside"] or clause["opening"] or clause["only"]
+                          or clause["start"] not in (None, "same") for clause in clauses):
+        return None
+    now = timestamp(packet["run"]["target_time"])
+    prints = _between(_prints(packet), timestamp(session["open"]), now)
+    values = {symbol: row["value"] for symbol, row in prints.items()}
+    wrote = {row["topic"]: row["value"] for row in sorted((row for ref, row in prior_rows.items() if (
+        ref.endswith("-intraday") and isinstance(row.get("value"), (int, float))
+        and timestamp(row["observed_at"]).astimezone(ET).date().isoformat() == session["date"])),
+        key=lambda row: timestamp(row["observed_at"]), reverse=True)}  # the earliest one stays
+    probe = [dict(clause, path=False, during=False) for clause in clauses]
+    parts = weigh(probe, [(values, {})], session["date"], now, wrote)
+    if not {part["symbol"] for part in parts} & set(wrote) or not all(part["answer"] for part in parts) or any(
+            (values[part["symbol"]] - wrote[part["symbol"]] >= 0) is not part["up"]
+            for part in parts if part["symbol"] in wrote):
+        return None
+    return dict(status="true_so_far", session=session["date"],
+                at=max((prints[part["symbol"]]["observed_at"] for part in parts), key=timestamp),
+                facts=[dict(symbol=part["symbol"], test="sign", value=values[part["symbol"]],
+                            ref=prints[part["symbol"]]["ref"], than=[]) for part in parts])
+
+
+def judge(watch, packet, prior_rows, key="confirmation"):
+    """`dict(status, ...)` for one carried watch's confirmation, or the other side with `key`: `met`, `not_met`, or why
+    there is no answer (`running`, `horizon`, `unread`, `payout`, `uncovered`, `undecided`). `prior_rows` are the saved
+    prints the analyst was given."""
     horizon = watch.get("horizon") or {}
     if watch.get("lifecycle") != "expired":
         return dict(status="running")
     if horizon.get("declared") not in CLOSING_HORIZONS:
         return dict(status="horizon")
-    clauses = read_for(horizon["declared"], watch.get("confirmation"), watch.get("contradiction"))
+    other = "contradiction" if key == "confirmation" else "confirmation"
+    clauses = read_for(horizon["declared"], watch.get(key), watch.get(other))
     if not clauses:
         return dict(status="unread")
     day, as_of = horizon["expires_session"], timestamp(packet["run"]["target_time"])
@@ -364,7 +646,8 @@ def judge(watch, packet, prior_rows):
     # The completed bars and the last prints before the close, which the analyst was shown, must give the same answer.
     parts = weigh(clauses, [(daily, averages), ({**daily, **prints}, averages)], day, as_of,
                   written_on(watch, {row.get("topic"): row.get("value") for ident, row in (
-                      watch.get("values") or {}).items() if ident.endswith("-intraday")}))
+                      watch.get("values") or {}).items() if ident.endswith("-intraday")}), premarket=before_open(watch),
+                  added=added_by_payouts(packet, named(clauses), day, as_of, daily))
     result = _together(part["answer"] for part in parts)
     if result is None:
         on_price = _together(part["on_price"] for part in parts)
@@ -382,7 +665,9 @@ def judge(watch, packet, prior_rows):
         if part["other"] in daily:
             fact["than"].append(dict(symbol=part["other"], value=daily[part["other"]]))
     facts = [dict(fact, holds=_together(fact["holds"])) for fact in facts.values()]
-    return dict(status="met" if result else "not_met", session=day,
+    # A test fails with one of its parts; `partly` says that not every one is known to have failed.
+    partly = result is False and not all(part["answer"] is False for part in parts if not part["beside"])
+    return dict(status="met" if result else "not_met", session=day, **(dict(partly=True) if partly else {}),
                 facts=[fact for fact in facts if fact["holds"] is result])
 
 
@@ -394,11 +679,19 @@ def bars(packet, day):
                    for end in ("-daily", "-dma50"))
 
 
-def _settled(packet):
-    """`{watch id: met, not_met or undecided}` for the confirmations `outcomes` has settled on this edition."""
+def _agrees(settled, ident, result):
+    """Whether `result` says no other than what `outcomes` has settled of that side, if it has."""
+    status = result["status"] if result["status"] in ("met", "not_met") else "undecided"
+    return settled.get(ident, status) == status
+
+
+def _settled(packet, key="confirmation"):
+    """`{watch id: met, not_met or undecided}` for the confirmations (or the other sides) `outcomes` has settled on this
+    edition."""
     held = ((packet.get("continuity") or {}).get("watch_outcomes") or {}).get("previous") or {}
-    return {item["id"]: {"met": "met", "not_met": "not_met", "partly_met": "not_met"}.get(
-        item["confirmation"]["state"], "undecided") for item in held.get("items", [])}
+    return {item["id"]: {"met": "met", "not_met": "not_met", "partly_met": "not_met",
+                         "not_fully_met": "not_met"}.get(
+        item[key]["state"], "undecided") for item in held.get("items", [])}
 
 
 def findings(packet, narrative, context, enabled=None):
@@ -410,7 +703,8 @@ def findings(packet, narrative, context, enabled=None):
         prior = (context or {}).get("prior_state") or {}
         watches = {watch["id"]: watch for watch in prior.get("watches", [])}
         prior_rows = {row["ref"]: row for row in prior.get("snapshots", [])}
-        settled, updates = _settled(packet), list(enumerate(narrative.get("watch_updates") or []))
+        settled, changed = _settled(packet), _settled(packet, "contradiction")
+        updates = list(enumerate(narrative.get("watch_updates") or []))
     except Exception as exc:  # any at all, as below
         print(f"Verdict check left out ({type(exc).__name__})", flush=True)
         return found
@@ -420,16 +714,32 @@ def findings(packet, narrative, context, enabled=None):
             if watch["evaluability"] != "assessable":
                 continue  # the rules allowed only "unresolved": not a verdict that prices could contradict
             result = judge(watch, packet, prior_rows)
-            if settled.get(update["carried_id"], result["status"]) != result["status"]:
+            if not _agrees(settled, update["carried_id"], result):
                 continue  # this page already says how the test ended (`outcomes`), and on more prices than these
-            if result["status"] == ("not_met" if update["assessment"] == "strengthened" else "met"):
+            said = update["assessment"]
+            if result["status"] != ("not_met" if said == "strengthened" else "met"):
+                change = judge(watch, packet, prior_rows, "contradiction")
+                if not _agrees(changed, update["carried_id"], change):
+                    change = dict(status="undecided")
+                if change["status"] == "met" and said in ("strengthened", "unresolved"):
+                    result = dict(change, status="change_met")
+                elif change["status"] == "not_met" and said == "reversed" and result["status"] != "not_met":
+                    result = dict(change, status="change_not_met")
+                else:
+                    result = denied(update, watch, packet) or (
+                        so_far(watch, packet, prior_rows) if said in ("weakened", "reversed") else None)
+            if result:
                 finding = dict(path=f"watch_updates[{index}]", carried_id=update["carried_id"],
                                assessment=update["assessment"], **result)
                 # The words are stored too: every later page prints these, whatever this module says by then.
-                found.append(dict(finding, text=sentence(finding, watch["confirmation"])))
+                found.append(dict(finding, text=sentence(finding, watch[
+                    "contradiction" if finding["status"] in CHANGE else "confirmation"])))
         except Exception as exc:  # any at all: a second look at a verdict must never cost an accepted analysis
             print(f"Verdict check: watch_updates[{index}] left out ({type(exc).__name__})", flush=True)
     return found
+
+
+CHANGE = ("change_met", "change_not_met")  # findings about what the watch said would change it
 
 
 def sentence(finding, confirmation):
@@ -448,6 +758,19 @@ def sentence(finding, confirmation):
             parts.append(f"{fact['symbol']} {pct(fact['value'])}")
     day = date.fromisoformat(finding["session"])
     ranked = any(fact["test"] == "rank" for fact in finding["facts"])
-    return (f"On closing prices, this watch’s stated confirmation, “{confirmation.strip().rstrip('.')}”, "
-            f"was {'met' if finding['status'] == 'met' else 'not fully met'} on {day:%b} {day.day} ("
+    status, words = finding["status"], f"“{confirmation.strip().rstrip('.')}”"
+    if status == "row_held":
+        return f"This edition does hold the close of {day:%b} {day.day}: " + "; ".join(parts) + "."
+    if status == "true_so_far":
+        from .render import pacific_time
+        return (f"At {pacific_time(finding['at']).split(' Vancouver')[0]} this watch’s stated confirmation, {words}, "
+                "was true (" + "; ".join(parts) + ").")
+    if status in CHANGE:
+        did = ("happened" if status == "change_met" else
+               "did not fully happen" if finding.get("partly") else "did not happen")
+        return (f"On closing prices, what this watch said would change it, {words}, "
+                f"{did} on {day:%b} {day.day} ("
+                + "; ".join(parts) + ").")
+    return (f"On closing prices, this watch’s stated confirmation, {words}, "
+            f"was {'met' if status == 'met' else 'not fully met'} on {day:%b} {day.day} ("
             + "; ".join(parts) + ("; compared with all eleven sector funds" if ranked else "") + ").")

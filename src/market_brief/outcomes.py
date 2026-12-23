@@ -5,8 +5,8 @@ told when a later paid analysis was accepted and spoke of it. Here each side is 
 the prices for its horizon, analysis or not, with one grammar and one judge: `verdict_check`'s.
 
 States of one side: `met`; `partly_met` (at least one comparison true and one false; a companion that did its part,
-"alongside NVDA", is not a comparison that came true); `not_met` (the test failed and nothing else in it is known to be
-true; the page says "not met" when every part failed, else "not fully met"); `too_close` (within the project's SMALL
+"alongside NVDA", is not a comparison that came true); `not_met` (every part failed); `not_fully_met` (a part failed, so
+the test did, and of another it cannot be said); `too_close` (within the project's SMALL
 magnitude, or two prices held disagree); `payout` (a possible payout could change the answer); `evidence_missing` (a
 price is not held, or the words ask about the time before the horizon, which is not checked); `needs_judgement` (words
 no rule can read). A watch whose horizon has not passed is in `pending`; it is `not_due`. `why` keeps the finer reason.
@@ -39,20 +39,33 @@ from . import experiments
 from .evidence import ET, NEAR_CLOSE_WINDOW, PLACEHOLDER, SECTOR_ETFS, USABLE, finite, timestamp
 from .metrics import dma_distance
 from .schedule import checkpoint_kind
-from .verdict_check import CLOSING_HORIZONS, NAMES, bars, named, read_for, weigh, written_on
+from .verdict_check import (
+    CLOSING_HORIZONS,
+    NAMES,
+    added_by_payouts,
+    bars,
+    before_open,
+    named,
+    read_for,
+    weigh,
+    written_on,
+)
 
 FLAG = "watch_outcomes"
 RULE = "watch-outcomes.v1"
 MORNING = ("PREMARKET", "OPEN_1M", "OPEN_30M")  # the editions that settle the previous session on completed bars
-DECIDED = ("met", "partly_met", "not_met")
-# What is kept of a watch: `written` holds the returns it was written on.
+DECIDED = ("met", "partly_met", "not_fully_met", "not_met")
+# What is kept of a watch: `written` holds the returns it was written on; `opened` the session's first prints, for a
+# test about the opening; `seen` the prices of every later edition before the horizon, for a test about the way there.
 KEPT = ("id", "origin_run_id", "first_observed_at", "hypothesis", "confirmation", "contradiction", "values", "horizon",
-        "written")
+        "written", "opened", "seen")
+AT_THE_OPEN = timedelta(minutes=5)  # how long after the open a print may still be the opening's (the 9:31 edition's)
 BEFORE_THE_HOUR = timedelta(minutes=30)  # how long before the opening hour's end a price may still stand for it
 FIGURES = 5  # at most this many prices behind one watch on the page
 # Why a side is open, in the order the first is given when a test is open for several reasons. A payout comes after what
 # would leave the test open without one; only `path` follows it, whose words say how things stood at the horizon.
-OPEN = (("extent", "needs_judgement"), ("no_gain", "needs_judgement"), ("direction", "needs_judgement"),
+OPEN = (("extent", "needs_judgement"), ("no_gain", "needs_judgement"), ("stood", "needs_judgement"),
+        ("direction", "needs_judgement"),
         ("missing", "evidence_missing"), ("start", "evidence_missing"), ("differ", "too_close"), ("close", "too_close"),
         ("payout", "payout"), ("path", "evidence_missing"))
 # Words that make the day's move of the instruments they name beside the point, or only a part of it.
@@ -105,8 +118,10 @@ def _mentioned(text):
 
 def _happened(part):
     """A part of a test that was true at the horizon. A companion ("alongside NVDA") that did its part is not one: it is
-    the backdrop, often there already when the watch was written, and the question was whether the others joined it."""
-    return not part["beside"] and bool(part["answer"] or (part["why"] == "path" and part["holds"]))
+    the backdrop, often there already when the watch was written, and the question was whether the others joined it. Nor
+    is one whose words say how it stood before ("stays higher"), where no price of then is held."""
+    return not part["beside"] and not part.get("unwritten") and bool(
+        part["answer"] or (part["why"] == "path" and part["holds"]))
 
 
 def _failed(part):
@@ -116,31 +131,61 @@ def _failed(part):
 
 def _all_failed(found):
     """Whether every part of a side is known to have failed, whatever its companions did."""
-    return found["state"] == "not_met" and all(part["answer"] is False for part in found["parts"] if not part["beside"])
+    return found["state"] == "not_met"
 
 
 # --- one watch ----------------------------------------------------------------------------------------------------
 
-def side(watch, key, shown, day, as_of):
-    """The outcome of one side of a watch: `dict(state, why, parts)`; `shown` is empty when no price is held at all."""
+def side(watch, key, shown, day, as_of, packet=None):
+    """The outcome of one side of a watch: `dict(state, why, parts)`; `shown` is empty when no price is held at all.
+    `packet` gives the closes by which a payout of known amount is counted."""
     other = "contradiction" if key == "confirmation" else "confirmation"
     clauses = read_for(watch["horizon"]["declared"], watch.get(key), watch.get(other))
     if not clauses:
         return dict(state="needs_judgement", why="words", parts=[])
-    parts = weigh(clauses, shown or [({}, {})], day, as_of, written_on(watch, watch.get("written")))
+    opened = watch.get("opened")
+    parts = weigh(clauses, shown or [({}, {})], day, as_of, written_on(watch, watch.get("written")),
+                  opened=opened and shown and [_as_shown(opened), shown[0]], premarket=before_open(watch),
+                  added=packet and shown and added_by_payouts(packet, named(clauses), day, as_of, shown[-1][0]))
     false = [part for part in parts if _failed(part)]
     true = [part for part in parts if _happened(part)]
     if false and true:
         return dict(state="partly_met", why=None, parts=parts)
     if any(part["answer"] is False for part in parts):
-        return dict(state="not_met", why=None, parts=parts)
+        whole = all(part["answer"] is False for part in parts if not part["beside"])
+        return dict(state="not_met" if whole else "not_fully_met", why=None, parts=parts)
     if all(part["answer"] for part in parts):
         return dict(state="met", why=None, parts=parts)
     # A part the prices speak against is the reason before one they speak for.
     against = [part for part in parts if part["why"] in dict(OPEN) and False in (part["holds"], part["on_price"])]
     reasons = {part["why"] for part in against or parts}
     why, state = next(pair for pair in OPEN if pair[0] in reasons)
-    return dict(state=state, why=why, parts=parts)
+    along = _along(clauses, watch.get("seen"), day, as_of, watch) if why == "path" and all(
+        part["holds"] for part in parts if part["why"] == "path") else None
+    return dict(state=state, why=why, parts=parts, **(dict(along=along) if along else {}))
+
+
+def _along(clauses, seen, day, as_of, watch):
+    """What the earlier editions' prices say of a test about the whole way to its horizon, true when that came: how
+    many were held, at how many the test was true, and where it was not. It never makes the test met, for nothing is
+    held between two editions, and a contrary price is told as it is, beside the horizon's answer."""
+    whole = [dict(clause, path=False, start=None) for clause in clauses if clause["path"] and not clause["beside"]]
+    told = dict(editions=0, true=0, first=None, against=[])
+    for row in sorted(seen or [], key=lambda row: timestamp(row["at"])):
+        returns, averages = _as_shown(row["prints"])
+        parts = weigh(whole, [(returns, averages)], day, as_of, written_on(watch, watch.get("written")),
+                      premarket=before_open(watch))
+        if any(part["why"] == "missing" for part in parts):
+            continue
+        told["editions"] += 1
+        told["first"] = told["first"] or row["at"]
+        told["true"] += all(part["answer"] for part in parts)
+        if false := [part for part in parts if part["answer"] is False]:
+            values = averages if false[0]["test"] == "average" else returns
+            told["against"].append(dict(at=row["at"], prices=[
+                dict(symbol=symbol, value=values[symbol], measure="average" if values is averages else "return")
+                for symbol in (false[0]["symbol"], false[0]["other"]) if symbol]))
+    return told if told["editions"] else None
 
 
 def _level(confirmation, contradiction):
@@ -151,7 +196,7 @@ def _level(confirmation, contradiction):
         return "confirmation_met" if confirmation == "met" else "contradiction_met"
     if confirmation == contradiction == "partly_met":
         return "both_partly"
-    if {confirmation, contradiction} <= {"partly_met", "not_met"}:
+    if {confirmation, contradiction} <= {"partly_met", "not_fully_met", "not_met"}:
         return "neither_met"
     return "not_decided"
 
@@ -161,7 +206,11 @@ def settle(watch, shown, rows, basis, packet):
     run, horizon = packet["run"], watch["horizon"]
     day, as_of = horizon["expires_session"], timestamp(run["target_time"])
     item = {key: watch[key] for key in KEPT if key in watch}  # its two sides are replaced below
-    item.update({key: dict(words=words(watch, key), **side(watch, key, shown, day, as_of))
+    for symbol, row in (watch.get("opened") or {}).items():
+        base = {key: row[key] for key in ("ref", "observed_at", "status")}
+        rows = rows | {(symbol, "open"): dict(base, value=row["value"])} | (
+            {(symbol, "open_average"): dict(base, value=row["average"])} if "average" in row else {})
+    item.update({key: dict(words=words(watch, key), **side(watch, key, shown, day, as_of, packet))
                  for key in ("confirmation", "contradiction")})
     item.update(basis=basis, level=_level(item["confirmation"]["state"], item["contradiction"]["state"]),
                 settled=dict(run_id=run.get("run_id"), checkpoint=run["checkpoint"], at=run["target_time"]))
@@ -177,6 +226,8 @@ def _evidence(found, rows):
     wanted = []
     for part in found["parts"]:
         measure = "average" if part["test"] == "average" else "return"
+        if part["opening"]:
+            measure = "open_average" if measure == "average" else "open"
         wanted += [(part["symbol"], measure)] + ([(part["other"], measure)] if part["other"] else [])
     rival, ranked = None, [part for part in found["parts"] if part["test"] == "rank"]
     if ranked:  # the best or the weakest of the other sector funds is what a rank is decided by
@@ -217,7 +268,8 @@ def _figure(row):
     from .render import formatted
     text = formatted(dict(value=row["value"], unit="%"))
     name = f"{row['rival']} {row['symbol']}" if row.get("rival") else row["symbol"]
-    return f"{name} {text}" + (" from its 50-day average" if row["measure"] == "average" else "")
+    return f"{name} {text}" + (" from its 50-day average" if row["measure"].endswith("average") else "") + (
+        " at the open" if row["measure"].startswith("open") else "")
 
 
 def _did(found):
@@ -244,9 +296,13 @@ def _payout(parts, day):
                 names = "some sector funds" if len(names) > 3 and set(names) <= SECTOR_ETFS else _names(names)
                 said.append(words.format(names, spell if average else f"on {_day(day)}" if known == "listed"
                                          else _day(day)))
-    turned = [part["symbol"] for part in parts if part["holds"]]
-    if turned:
-        said[-1] += f", and a payout alone may be why {_names(turned)} stood lower before"
+    before = {}
+    for part in parts:
+        if part["holds"]:
+            stood = "lower" if not part["other"] else "behind" if part["up"] else "ahead"
+            before.setdefault(stood, []).append(part["symbol"])
+    for stood, turned in before.items():
+        said[-1] += f", and a payout alone may be why {_names(turned)} stood {stood} before"
     return " and ".join(said)
 
 
@@ -272,6 +328,8 @@ def _reason(found, item):
     basis = item["basis"]
     parts = [part for part in found["parts"] if part["why"] == found["why"]]
     if found["why"] == "missing":
+        if first := [symbol for part in parts if part["opening"] for symbol in part["missing"]]:
+            return f"we hold no {_names(first, 'or')} price from the open"
         if averages := [part["symbol"] for part in parts if part["test"] == "average"]:
             return f"we hold no distance of {_names(averages, 'or')} from its 50-day average at that time"
         if basis == "either_side":
@@ -290,18 +348,46 @@ def _reason(found, item):
         # What would leave it open without a payout is said first: then only the time before the horizon is left.
         # Not where a part would have failed without the payout: then the payout is the only reason. Nor for a companion
         # that did otherwise, whose words do not ask about the time before.
-        beside = not any(part["on_price"] is False for part in found["parts"]) and any(
-            part["why"] == "path" or part["why"] == "payout" and part["on_price"] is None and not part["beside"]
-            for part in found["parts"])
-        return ("the time before was not checked, and " if beside else "") + _payout(
-            parts, item["horizon"]["expires_session"])
+        failed = any(part["on_price"] is False for part in found["parts"])
+        began = [part for part in parts if part.get("besides") == "start"]
+        beside = any(part["why"] == "path" or part["why"] == "payout" and part["on_price"] is None
+                     and part not in began and not part["beside"] for part in found["parts"])
+        first = "" if failed else (_unwritten(began, item) + ", and " if began else "") + (
+            "the time before was not checked, and " if beside else "")
+        return first + _payout(parts, item["horizon"]["expires_session"])
     if found["why"] == "no_gain":
         return f"{_names(part['symbol'] for part in parts)} had no gain when this was written"
+    if found["why"] == "stood":
+        return f"{_names(map(_stood, parts))} when this was written"
     if found["why"] == "start":
-        names = _names((part["symbol"] for part in parts), "or")
-        return f"we hold no {names} price of that session from when this was written"
+        return _unwritten(parts, item)
     return dict(words="not a test a rule can read", extent="some gain remains, and it does not say how much is enough",
                 direction="not a test a rule can read", differ="the prices held disagree")[found["why"]]
+
+
+def _unwritten(parts, item):
+    """Which price is missing where the words say how it stood when the watch was written."""
+    held = written_on(item, item.get("written") or {})
+    gone = [name for part in parts for name in (part["symbol"], part["other"]) if name and name not in held]
+    names = f"{_names(gone, 'or')} price" if gone else (
+        "price of every sector fund" if any(part["test"] == "rank" for part in parts) else "price")
+    return f"we hold no {names} of that session from when this was written"
+
+
+def _stood(part):
+    """How one part whose words say how it stood when the watch was written did stand then."""
+    symbol, other, up, stays = part["symbol"], part["other"], part["up"], part["start"] == "same"
+    if other and up is stays:
+        return f"{symbol} had no lead over {other}" if up else f"{symbol} was already behind {other}"
+    if other:
+        return f"{symbol} was not behind {other}" if stays else f"{symbol} was already ahead of {other}"
+    was = "was not" if stays else "was already"
+    if part["test"] == "rank":
+        return f"{symbol} {was} the {'strongest' if up else 'weakest'} sector fund"
+    if part["test"] == "flat":
+        return f"{symbol} {was} near its prior close"
+    return (f"{symbol} {'was not' if stays else 'already stood'} {'above' if up else 'below'} its "
+            f"{'50-day average' if part['test'] == 'average' else 'prior close'}")
 
 
 def _at_horizon(found, basis):
@@ -310,6 +396,25 @@ def _at_horizon(found, basis):
     return f"{'true' if held else 'not true'} " + {
         "either_side": "at the prices before and after the hour ended", "edition": "at the first prices after it"}.get(
             basis, "at the close")
+
+
+def _way(along, label, asked):
+    """`(label, text)` for a test about the whole way to a horizon at which it was true."""
+    from .render import pacific_time
+
+    def clock(at):
+        return pacific_time(at).split(" Vancouver")[0]
+    count, first = along["editions"], clock(along["first"])
+    if along["against"]:
+        told = "; ".join(f"{clock(row['at'])}: " + " against ".join(map(_figure, row["prices"]))
+                         for row in along["against"][:2])
+        return f"{label}, not all the way", f"{asked}: it was not true at {told}"
+    before = (f"at the one edition before, {first}" if count == 1
+              else f"at {'both' if count == 2 else f'all {count}'} editions before, from {first}")
+    if along["true"] == count:
+        return "True at every price held", f"{asked}: true at the end and {before}; the time between was not checked"
+    return label, (f"{asked}: also true at {along['true']} of the {count} editions before, from {first}, and too close "
+                   "to call at the rest; the time between was not checked")
 
 
 def reader_line(item):
@@ -333,19 +438,22 @@ def reader_line(item):
         text = f"{asked}; changes it: {turned}"
         if change["state"] == "partly_met":
             text += f", of which {_did(change)}"
-    elif confirm["state"] == "not_met":
+    elif confirm["state"] in ("not_met", "not_fully_met"):
         label = "Confirmation not met" if _all_failed(confirm) else "Confirmation not fully met"
         text = f"{asked}. Changes it: {turned}, {_reason(change, item)}"
     else:
         label, text, told = "Not decided", f"{asked}: {_reason(confirm, item)}", [confirm]
         if confirm["why"] == "path":  # the part that is known comes first
             label, text = _at_horizon(confirm, basis).capitalize(), f"{asked}: the time before was not checked"
+            if along := confirm.get("along"):
+                label, text = _way(along, label, asked)
         if change["state"] == "partly_met":
             text += f". Changes it: {turned}, of which {_did(change)}"
             told = [confirm, change]
     if figures := list(dict.fromkeys(_figure(row) for found in told for row in found["evidence"]))[:FIGURES]:
         # Prices of the close need no clock; those of an earlier moment stay on the page all day beside later ones.
-        clock = f"At {_clock(item)}: " if basis in ("either_side", "edition") else ""
+        timed = any(not row["measure"].startswith("open") for found in told for row in found["evidence"])
+        clock = f"At {_clock(item)}: " if basis in ("either_side", "edition") and timed else ""
         text += f". {clock}" + ", ".join(figures)
     if earlier := item.get("earlier"):
         said = {"confirmation_met": "the confirmation was met", "contradiction_met": "“changes it” was met",
@@ -424,6 +532,49 @@ def groups(record, packet):
     return [dict(heading=heading, lines=_lines(items),
                  note=". ".join([*notes, "This is about each stated test, not the idea behind it"]) + ".")
             for heading, items, notes in found]
+
+
+def gives_a_result(item):
+    """Whether the page's line for one watch is a result: "Not decided" and "True at the close" are not."""
+    return item["level"] != "not_decided" or item["confirmation"]["state"] in DECIDED
+
+
+def told_apart(packet):
+    """Whether this edition ran with the switch on, told by the key in its evidence: later pages are drawn from it."""
+    return FLAG in (packet.get("continuity") or {})
+
+
+def depth_beside(depth):
+    """The view of the detailed record (`analysis_depth`) on a page with our own results: the same words apart."""
+    if not (calls := (depth or {}).get("earlier_calls")):
+        return depth
+    rows = [dict(row, detail="no later read judged it") if row.get("detail") == "ended without a verdict" else row
+            for row in calls.get("rows") or []]
+    return dict(depth, earlier_calls=dict(calls, rows=rows))
+
+
+def retired_groups(retired, packet):
+    """The earlier watches a read carried no further, as the page's drawer counts them: `dict(watches, ended, short)`.
+    Its old words, "ended without a verdict", mean that no later read judged the watch, which is not so of a watch whose
+    result this page prints. So with an outcome record in the evidence, even an empty one, the two are told apart;
+    without its key every page stays as it was."""
+    if not retired:
+        return []
+    if not told_apart(packet):
+        return [dict(watches=retired, ended="ended without a verdict", short="ended without a verdict")]
+    record = packet["continuity"][FLAG] or {}
+    results = {item["id"] for item in [*((record.get("previous") or {}).get("items") or []),
+                                       *(record.get("today") or [])] if gives_a_result(item)}
+    found = []
+    for watches, one, several in (
+            ([watch for watch in retired if watch["id"] in results], "its result stands above",
+             "their results stand above"),
+            ([watch for watch in retired if watch["id"] not in results], "no later read judged it",
+             "no later read judged them")):
+        if watches:
+            short = one if len(watches) == 1 else several
+            found.append(dict(watches=watches, ended=f"ended; {short}", short=short))
+    return found
 
 
 # --- the record of an edition -------------------------------------------------------------------------------------
@@ -535,9 +686,23 @@ def _due(watch, packet, prints):
     return dict(item, clocks=clocks) if clocks else item
 
 
-def _followed(watch, packet, prints):
-    """A watch still open, with the prices held from the last half hour of its opening hour."""
-    horizon = watch["horizon"]
+def _followed(watch, packet, prints, new=False):
+    """A watch still open, with what its tests will need of this edition: the opening's prints for a test about the
+    opening, this edition's for one about the whole way to the horizon (not those a `new` watch was written on), and
+    the prices held from the last half hour of its opening hour."""
+    horizon, session = watch["horizon"], packet["run"]["session"]
+    clauses = [clause for key, other in (("confirmation", "contradiction"), ("contradiction", "confirmation"))
+               for clause in read_for(horizon.get("declared"), watch[key], watch[other]) or []]
+    if horizon.get("expires_session") == session["date"] and clauses:
+        opened, wanted = timestamp(session["open"]), named(clauses)
+        if any(clause["opening"] for clause in clauses) and (
+                first := _between(prints, opened, opened + AT_THE_OPEN)):
+            watch = dict(watch, opened={**{symbol: row for symbol, row in first.items() if symbol in wanted},
+                                        **(watch.get("opened") or {})})
+        held = {symbol: {key: row[key] for key in ("value", "average") if key in row} for symbol, row in _between(
+            prints, opened, timestamp(horizon["expires_at"])).items() if symbol in wanted}
+        if held and any(clause["path"] for clause in clauses) and (not new or horizon["declared"] == "OPENING_HOUR"):
+            watch = dict(watch, seen=[*(watch.get("seen") or []), dict(at=packet["run"]["target_time"], prints=held)])
     if horizon.get("declared") != "OPENING_HOUR" or horizon["expires_session"] != packet["run"]["session"]["date"]:
         return watch
     ends = timestamp(horizon["expires_at"])
@@ -586,7 +751,8 @@ def _record(bundle, packet):
 
 
 def attach(packet, bundle, enabled=None):
-    """Settle what this edition can and keep it in the evidence; the packet is untouched while the flag is off."""
+    """Settle what this edition can and keep it in the evidence; the packet is untouched while the flag is off. With
+    nothing to tell the key is there and empty, so that the page's other lines know (`retired_groups`)."""
     if not (experiments.enabled(FLAG) if enabled is None else enabled):
         return packet
     try:
@@ -594,8 +760,7 @@ def attach(packet, bundle, enabled=None):
     except Exception as exc:  # any at all: how a watch ended must never cost an edition
         print(f"Watch outcomes are not shown: {type(exc).__name__}", flush=True)
         record = None
-    if record:
-        packet["continuity"]["watch_outcomes"] = record
+    packet["continuity"]["watch_outcomes"] = record
     return packet
 
 
@@ -613,7 +778,7 @@ def kept(packet, new=(), enabled=None):
         for watch in new:
             watch = {key: watch[key] for key in KEPT if key in watch}
             values = {symbol: prints[symbol]["value"] for symbol in sorted(_instruments(watch)) if symbol in prints}
-            written.append(_followed(dict(watch, written=values), packet, prints))
+            written.append(_followed(dict(watch, written=values), packet, prints, new=True))
         return dict(watch_outcomes={key: value for key, value in dict(
             record, pending=[*record["pending"], *written]).items() if key != "groups"})
     except Exception as exc:  # any at all, as above

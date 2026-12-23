@@ -1,0 +1,60 @@
+"""The rule `horizon-daily-row.v1` and the flag `verdict_check` belong together: the rule lets a verdict on an average
+in, the check prints a line where the closing prices contradict it. Listed alone, the rule would publish a wrong verdict
+with nothing beside it. No code prevents that state, so these tests read the committed files. All values are invented.
+"""
+
+import json
+
+import pytest
+from test_horizon_daily_row import CLOSES, watch
+
+from market_brief import experiments, synthesize, verdict_check
+from market_brief.evidence import ROOT
+
+ROW, HELD, FLAG = synthesize.HORIZON_DAILY_ROW, synthesize.OPTIONAL_RECORD, verdict_check.FLAG
+KNOWN = {synthesize.COMPARISON_ALIAS, ROW, HELD}
+
+
+def faults(config, flags):
+    """What is wrong with the listed rules beside these flags; empty when nothing is."""
+    listed = synthesize.enabled_repairs(config)
+    return ([f"{ROW} is listed while {FLAG} is off"] if ROW in listed and flags.get(FLAG) is not True else []) \
+        + ([f"{HELD} is held off by the owner"] if HELD in listed else []) \
+        + [f"no such rule: {name}" for name in sorted(listed - KNOWN)]
+
+
+def test_the_committed_files_never_list_the_rule_without_the_check():
+    config = json.loads((ROOT / "config/editions.json").read_text())
+    assert faults(config, json.loads(experiments.CONFIG.read_text())["flags"]) == []
+    assert HELD not in synthesize.enabled_repairs()
+
+
+@pytest.mark.parametrize("rules, check, said", [
+    ([], False, None), ([], True, None), ([ROW], True, None),
+    ([ROW], False, "while verdict_check is off"),
+    ([ROW], "true", "while verdict_check is off"),  # only exactly true is on
+    ([HELD], True, "held off"),
+    (["horizon-daily-rows.v1"], True, "no such rule"),  # a misspelt name does nothing and gives no error
+])
+def test_the_guard_sees_each_wrong_state(rules, check, said):
+    found = faults(dict(analyst=dict(repairs=[synthesize.COMPARISON_ALIAS, *rules])), {FLAG: check})
+    assert (found == []) if said is None else (len(found) == 1 and said in found[0])
+
+
+@pytest.mark.parametrize("symbol", ["XLY", "SPY"])
+def test_the_check_speaks_on_what_the_rule_lets_in_with_the_committed_payout_table(symbol):
+    """With a table it cannot read, or without a period for the instrument, the check is silent and gives no error;
+    the rule would then stand alone in effect. The day is the short session of Dec 24, read on Monday."""
+    day, ref = "2026-12-24", f"previous_close:{symbol}-intraday"
+    carried = dict(watch(f"{symbol} closes above its fifty-session average.", f"{symbol} closes below it.", day),
+                   evaluability="assessable", horizon_refs=[ref], values={})
+    packet = dict(run=dict(target_time="2026-12-28T14:02:00+00:00", session=dict(
+        date="2026-12-28", previous_session=day, open="2026-12-28T14:30:00+00:00")), history=[], derived=[
+        dict(id=f"{symbol}-{kind}", topic=symbol, status="AVAILABLE", observed_at=day, value=value)
+        for kind, value in (("daily", 1.0), ("dma50", 2.0))])
+    said = {verdict: [(found["status"], found["session"]) for found in verdict_check.findings(
+        packet, dict(watch_updates=[dict(carried_id="w", assessment=verdict, reason="r")]),
+        dict(prior_state=dict(watches=[carried], snapshots=[dict(ref=ref, topic=symbol, value=1.0)])), True)]
+        for verdict in ("strengthened", "weakened", "reversed")}
+    assert carried["horizon"]["expires_at"] == CLOSES[day]
+    assert said == dict(strengthened=[], weakened=[("met", day)], reversed=[("met", day)])

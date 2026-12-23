@@ -803,7 +803,8 @@ def run(args):
                 interpretation = interpretation_record(packet, narrative, context, __version__,
                                                        metadata["context_hash"], repairs=repairs)
                 for check in interpretation.get("verdict_checks", []):  # the public log: the place, no text
-                    print(f"Verdict check: {check['path']} {check['assessment']}, confirmation {check['status']}",
+                    print(f"Verdict check: {check['path']} {check['assessment']}, "
+                          f"{check['status'] if 'change' in check['status'] else 'confirmation ' + check['status']}",
                           flush=True)
             except ValueError as exc:
                 # A rejected opening analysis still publishes the checkpoint: the deterministic refresh of this same

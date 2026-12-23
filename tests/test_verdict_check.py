@@ -5,13 +5,15 @@ A wrong line is as bad as a wrong verdict, so most of these tests pin silence. T
 import copy
 import json
 import random
+import re
 
+import exchange_calendars as xcals
 import pytest
 from test_cadence import TUE, Day
 from test_comparison_alias import opening
 from test_continuity import carried_setup
 
-from market_brief import ex_dates, experiments, verdict_check
+from market_brief import ex_dates, experiments, payouts, verdict_check
 from market_brief.continuity import interpretation_record
 from market_brief.evidence import SECTOR_ETFS
 from market_brief.render import render
@@ -59,6 +61,12 @@ def watch(confirmation, **changes):
                      horizon=dict(declared="SESSION", expires_session=DAY)), **changes)
 
 
+def wrote(text, returns=RETURNS):
+    """The prints a watch was written on, standing as its words ask: the other way round for a word of change."""
+    way = -1 if re.search(r" (?:turn|slip|fade|fall|recover)", text) else 1
+    return {f"{symbol}-intraday": dict(topic=symbol, value=way * value) for symbol, value in returns.items()}
+
+
 def status(confirmation, run=None, rows=None, **changes):
     return judge(watch(confirmation, **changes), run or packet(), rows or {})["status"]
 
@@ -77,7 +85,7 @@ def status(confirmation, run=None, rows=None, **changes):
     ("QQQ stays above the prior close as SPY stays below.", "met"),
 ])
 def test_a_plain_test_is_read_exactly(text, answer):
-    assert status(text) == answer
+    assert status(text, values=wrote(text)) == answer
 
 
 @pytest.mark.parametrize("text", [
@@ -85,13 +93,13 @@ def test_a_plain_test_is_read_exactly(text, answer):
     "NVDA moves sharply away from its close after the call", "QQQ closes above 600.",
     "SPY closes above its 50DMA with the opening loss unchanged or smaller.", "SPY does not close higher",
     "GDX keeps falling harder than GLD into the close.", "QQQ stays below", "SPY closes above {{SPY-sma50}}",
-    "NVDA matches or beats QQQ into the close.", "GDX and SLV stay the weakest instruments through the session.",
+    "NVDA matches QQQ into the close.", "GDX and SLV stay the weakest instruments through the session.",
     "NVDA closes the session above its premarket level", "SPY closes above", "",
     # A word that asks for a change from where things stood, or for the whole day, is not one the code can check.
     "XLK falls further behind SPY into the close", "GDX stays further ahead of GLD",
     "SPY turns back higher", "XLK falls lower", "XLK falls still behind SPY",
     # Companions are read only after a plain direction, and only when nothing follows them that could be theirs.
-    "GLD opens higher alongside SLV.", "XLK beats SPY alongside QQQ", "QQQ closes higher alongside its peers",
+    "GLD opens still higher alongside SLV.", "XLK beats SPY alongside QQQ", "QQQ closes higher alongside its peers",
     "QQQ closes higher alongside XLC and XLU lower",
     "QQQ closes higher alongside XLC as SPY closes lower", "QQQ closes higher alongside a firmer XLC",
     "QQQ closes higher not alongside XLC",
@@ -124,19 +132,19 @@ def test_no_answer_where_the_prices_do_not_give_one():
                  "XLRE and XLU stay atop sector returns into the close", "QQQ positive into the close",
                  "QQQ trades above its prior close into the close", "QQQ is higher as SPY stays lower into the close",
                  "QQQ stays higher along with SLV into the close", "XLI stays below its 50DMA into the close"):
-        assert status(test) == "undecided", test
+        assert status(test, values=wrote(test)) == "undecided", test
     for test in ("SPY stays higher into the close", "SPY remains ahead of QQQ to the close",
                  "XLU stays the top sector into the close", "XLI holds above its 50DMA into the close"):
         assert status(test) == "not_met", test
     # What happens at the close, or is a result of the day, is still proved by it.
-    for test in ("QQQ stays higher at the close", "QQQ stays higher by the close", "QQQ turns positive into the close",
+    for test in ("QQQ stays higher at the close", "QQQ stays higher by the close", "SLV turns positive into the close",
                  "QQQ closes higher into the close together with SLV", "QQQ outperforms SPY into the close"):
-        assert status(test) == "met", test
+        assert status(test, values=wrote(test)) == "met", test
     # "In the session" can be proved by the close, never refuted by it: an earlier hour may have met it.
     for test in ("SPY turns positive in the session", "SPY reclaims its prior close in the session",
                  "SPY beats QQQ in the session", "SPY closes higher with QQQ in the session"):
         assert status(test) == "undecided"
-    assert status("QQQ turns positive in the session") == "met"
+    assert status("SLV turns positive in the session", values=wrote(" turn")) == "met"
 
 
 @pytest.mark.parametrize("text", ["XLK trades higher while XLU trades lower", "GLD is still lower at the close",
@@ -160,7 +168,8 @@ LATE = "2026-12-21"  # the committed table lists the sector funds, GDX and (unco
 
 def on_late(text, returns=None, averages=(), day=LATE):
     run = packet(RETURNS | (returns or {}), averages, day=day, target=f"{day[:8]}{int(day[8:]) + 1}T14:00:00+00:00")
-    return status(text, run, horizon=dict(declared="SESSION", expires_session=day))
+    return status(text, run, horizon=dict(declared="SESSION", expires_session=day),
+                  values=wrote(text, RETURNS | (returns or {})))
 
 
 @pytest.mark.parametrize("text, returns, answer", [
@@ -249,10 +258,10 @@ def test_an_instrument_the_table_does_not_keep_may_have_made_a_payout():
 
 
 @pytest.mark.parametrize("text, returns, answer", [
-    ("QQQ and XLK turn positive alongside XLC.", dict(QQQ=0.6, XLK=0.7, XLC=1.1), "met"),
-    ("QQQ and XLK turn positive alongside XLC.", dict(QQQ=0.04, XLK=0.8, XLC=1.4), "undecided"),
-    ("QQQ and XLK turn positive alongside XLC.", dict(QQQ=0.6, XLK=0.7, XLC=-1.1), "undecided"),  # only the companion
-    ("QQQ and XLK turn positive alongside XLC.", dict(QQQ=0.6, XLK=-0.7, XLC=1.1), "not_met"),
+    ("SPY and XLK turn positive alongside XLC.", dict(SPY=0.6, XLK=0.7, XLC=1.1), "met"),
+    ("SPY and XLK turn positive alongside XLC.", dict(SPY=0.04, XLK=0.8, XLC=1.4), "undecided"),
+    ("SPY and XLK turn positive alongside XLC.", dict(SPY=0.6, XLK=0.7, XLC=-1.1), "undecided"),  # only the companion
+    ("SPY and XLK turn positive alongside XLC.", dict(SPY=0.6, XLK=-0.7, XLC=1.1), "not_met"),
     ("QQQ closes higher into the close together with SLV", {}, "met"),
     ("QQQ closes higher along with SLV by the close", {}, "met"),
     ("QQQ closes higher along with SLV through the session", {}, "undecided"),
@@ -261,12 +270,12 @@ def test_an_instrument_the_table_does_not_keep_may_have_made_a_payout():
     ("QQQ closes higher with XLK and XLU negative", dict(XLK=-0.7, XLU=-0.7), "met"),
 ])
 def test_companions_must_do_the_same_but_never_refute_the_test(text, returns, answer):
-    assert status(text, packet(RETURNS | returns)) == answer
+    assert status(text, packet(RETURNS | returns), values=wrote(text, RETURNS | returns)) == answer
 
 
 def test_a_companions_miss_is_not_given_as_the_reason():
-    result = judge(watch("QQQ and XLK turn positive alongside XLC."),
-                   packet(RETURNS | dict(QQQ=0.6, XLK=-0.7, XLC=-1.1)), {})
+    result = judge(watch("SPY and XLK turn positive alongside XLC."),
+                   packet(RETURNS | dict(SPY=0.6, XLK=-0.7, XLC=-1.1)), {})
     assert [fact["symbol"] for fact in result["facts"]] == ["XLK"]
 
 
@@ -391,7 +400,7 @@ def test_a_table_without_a_usable_period_silences_everything(monkeypatch, tmp_pa
     ("SPY closes higher", "unresolved", None),
 ])
 def test_only_a_contradiction_is_said(confirmation, verdict, said):
-    context = dict(prior_state=dict(watches=[watch(confirmation)], snapshots=[]))
+    context = dict(prior_state=dict(watches=[watch(confirmation, values=wrote(confirmation))], snapshots=[]))
     narrative = dict(watch_updates=[dict(carried_id="w", assessment=verdict, reason="r", evidence_ids=[])])
     assert findings(packet(), narrative, context) == []  # the committed flag is off
     found = findings(packet(), narrative, context, enabled=True)
@@ -524,7 +533,7 @@ def test_a_production_day_logs_the_place_alone_and_every_later_page_keeps_the_li
     ("QQQ stays higher through the close", "undecided"),
 ])
 def test_other_plain_forms(text, answer):
-    assert status(text) == answer
+    assert status(text, values=wrote(text)) == answer
 
 
 @pytest.mark.parametrize("text, answer", [
@@ -575,5 +584,305 @@ def test_the_check_never_speaks_against_what_the_page_says_the_test_did():
     for state, said in (("not_met", 1), ("partly_met", 1), ("met", 0), ("too_close", 0), ("evidence_missing", 0)):
         run = packet()
         run["continuity"] = dict(watch_outcomes=dict(previous=dict(items=[dict(
-            id="w", confirmation=dict(state=state))])))
+            id="w", confirmation=dict(state=state), contradiction=dict(state="too_close"))])))
         assert len(findings(run, narrative, context, enabled=True)) == said
+
+
+# --- forms added on Dec 22, 2026 (chosen looking back on the retained watches) -------------------------------------
+
+@pytest.mark.parametrize("text, other, plain", [
+    ("SPY regular close above its fifty-session average", "", "SPY closes above its 50-day average"),
+    ("SPY closes below it again", "SPY regular close above its fifty-session average", "SPY closes below its 50DMA"),
+    ("Both fall below SPY's session return", "XLRE and XLU stay atop sector returns into the close",
+     "XLRE and XLU fall below SPY"),
+    ("QQQ closes lower with NVDA turning higher", "", "QQQ closes lower with NVDA turns higher"),
+    ("GLD closes lower and trails SPY again", "", "GLD closes lower and GLD trails SPY"),
+    ("NVDA matches or beats QQQ into the close", "", "NVDA beats QQQ into the close"),
+    ("XLU trades as the weakest sector", "", "XLU is the weakest sector"),
+    ("GLD turns higher with SPY still up", "", "GLD turns higher with SPY still higher"),
+])
+def test_the_same_test_in_other_words_is_read_the_same(text, other, plain):
+    assert read_test(text, other) == read_test(plain) is not None
+
+
+def test_a_list_ends_where_the_next_clause_begins():
+    first, second = read_test("GDX outpaces GLD and SLV holds gains")
+    assert (first["who"], first["whom"], second["who"]) == (["GDX"], ["GLD"], ["SLV"])
+
+
+@pytest.mark.parametrize("text, other", [
+    ("SPY closes below it", ""),  # nothing says what "it" is
+    ("SPY closes below it", "SPY closes above its 50DMA and its prior close"),  # or it may be either
+    ("QQQ closes below it", "SPY closes above its 50DMA"),  # another instrument's
+    ("Both close lower", "SPY closes higher"), ("It closes lower", "SPY and QQQ close higher"),
+    ("Both close lower", ""),
+    ("SPY falls about as much as QQQ", ""), ("GDX falls harder than GLD", ""), ("XLK falls in line with SPY", ""),
+    ("XLY and XLC hold up", ""), ("QQQ firms", ""), ("SPY closes near its 50DMA", ""),
+])
+def test_what_the_new_forms_leave_open_is_still_not_read(text, other):
+    assert read_test(text, other) is None
+
+
+@pytest.mark.parametrize("value, answer", [(0.1, True), (-0.24, True), (0.6, None), (-0.9, None), (1.0, False),
+                                           (-1.4, False)])
+def test_near_flat_is_what_the_project_calls_small_and_never_what_it_calls_notable(value, answer):
+    part, = verdict_check.weigh(read_test("GLD stays near flat"), [({"GLD": value}, {})], DAY,
+                                verdict_check.timestamp("2026-12-16T14:00:00+00:00"), {"GLD": 0.1})
+    assert part["answer"] is answer
+
+
+@pytest.mark.parametrize("text, before, after, answer", [
+    ("GLD rises", 0.5, 1.2, True), ("GLD rises", 1.2, 0.5, None),  # up on the day, down since
+    ("GLD rises", -1.0, -0.5, None), ("GLD rises", 0.5, -0.5, False), ("GLD keeps falling", -0.5, -1.2, True),
+    ("GLD falls further", -1.2, -0.5, None), ("GLD falls", None, -0.5, None),
+    ("GLD holds most of its gain", 2.0, 1.3, True), ("GLD holds most of its gain", 2.0, 1.2, None),
+    ("GLD holds most of its gain", 2.0, -0.4, False), ("GLD holds its gain", 2.0, 1.3, None),
+])
+def test_a_move_is_decided_only_when_both_starting_points_agree_and_most_is_more_than_half(text, before, after, answer):
+    part, = verdict_check.weigh(read_test(text), [({"GLD": after}, {})], DAY,
+                                verdict_check.timestamp("2026-12-16T14:00:00+00:00"),
+                                {} if before is None else {"GLD": before})
+    assert part["answer"] is answer
+
+
+@pytest.mark.parametrize("text, plain", [
+    ("GDX gives back its lead over GLD", "GDX trails GLD"), ("XLV moves back above XLE", "XLV closes above XLE"),
+    ("GDX overtakes GLD", "GDX leads GLD"), ("GDX keeps its lead over GLD", "GDX leads GLD"),
+    ("GLD reclaims its prior close", "GLD closes above its prior close"),
+    ("GLD trades back below its 50DMA", "GLD trades below its 50DMA"),
+])
+def test_words_that_say_how_it_stood_before_are_read_as_the_plain_test_and_that(text, plain):
+    clause, = read_test(text)
+    assert clause["start"] in ("other", "same") and dict(clause, start=None) == read_test(plain)[0]
+
+
+def answered(text, written, close, averages=(), day=DAY):
+    part, = verdict_check.weigh(read_test(text), [(close, dict(averages))], day,
+                                verdict_check.timestamp("2026-12-22T14:00:00+00:00"), written)
+    return part["answer"], part["why"]
+
+
+@pytest.mark.parametrize("text, written, close, found", [
+    # Independent review, Dec 23, 2026: each of the first four was "met" though nothing changed hands.
+    ("NVDA gives up its lead over QQQ", dict(NVDA=-2.0, QQQ=0.5), dict(NVDA=-1.0, QQQ=0.5), (None, "stood")),
+    ("XLP overtakes XLK", dict(XLP=1.0, XLK=-1.0), dict(XLP=1.0, XLK=0.2), (None, "stood")),
+    ("GDX keeps its lead over GLD", dict(GDX=-1.0, GLD=0.0), dict(GDX=1.0, GLD=0.0), (None, "stood")),
+    ("XLV moves back above XLE", dict(XLV=1.0, XLE=0.0), dict(XLV=1.0, XLE=0.2), (None, "stood")),
+    ("SPY reclaims its prior close", dict(SPY=1.0), dict(SPY=1.0), (None, "stood")),
+    ("SPY closes back below its prior close", dict(SPY=-1.0), dict(SPY=-1.0), (None, "stood")),
+    # The change did happen.
+    ("GDX gives up its lead over GLD", dict(GDX=2.0, GLD=0.5), dict(GDX=-1.0, GLD=0.5), (True, None)),
+    ("XLP overtakes XLK", dict(XLP=-1.0, XLK=1.0), dict(XLP=1.0, XLK=0.2), (True, None)),
+    ("GDX keeps its lead over GLD", dict(GDX=1.0, GLD=0.0), dict(GDX=1.0, GLD=0.0), (True, None)),
+    ("SPY reclaims its prior close", dict(SPY=-1.0), dict(SPY=1.0), (True, None)),
+    # That it did not happen is known from the close alone.
+    ("XLP overtakes XLK", {}, dict(XLP=-1.0, XLK=1.0), (False, None)),
+    ("GDX keeps its lead over GLD", dict(GDX=1.0, GLD=0.0), dict(GDX=-1.0, GLD=0.0), (False, None)),
+    ("SPY reclaims its prior close", {}, dict(SPY=-1.0), (False, None)),
+    # Without a price from when it was written, or from one of the two, nothing is said.
+    ("XLP overtakes XLK", {}, dict(XLP=1.0, XLK=0.2), (None, "start")),
+    ("XLP overtakes XLK", dict(XLP=-1.0), dict(XLP=1.0, XLK=0.2), (None, "start")),
+    ("SPY reclaims its prior close", {}, dict(SPY=1.0), (None, "start")),
+    # "Into the close" still asks for the way there, and a lead there never was is the better reason.
+    ("GDX holds its lead over GLD into the close", dict(GDX=1.0, GLD=0.0), dict(GDX=1.0, GLD=0.0), (None, "path")),
+    ("GDX holds its lead over GLD into the close", dict(GDX=-1.0, GLD=0.0), dict(GDX=1.0, GLD=0.0), (None, "stood")),
+])
+def test_a_change_is_met_only_when_it_stood_the_other_way_before(text, written, close, found):
+    assert answered(text, written, close) == found
+
+
+@pytest.mark.parametrize("started, close, distance, found", [
+    (-1.0, 1.0, 0.8, (True, None)),    # at -1.0 it stood about 1.2 below
+    (0.6, 1.0, 0.8, (None, "stood")),  # at +0.6 about 0.4 above
+    (None, 1.0, 0.8, (None, "start")), (0.6, -1.0, -0.8, (False, None)),
+])
+def test_an_average_is_reclaimed_only_from_below_it(started, close, distance, found):
+    """Where the price stood against its average when the watch was written follows from the two returns of the day."""
+    written = {} if started is None else dict(SPY=started)
+    for text in ("SPY reclaims its 50DMA", "SPY closes back above its 50DMA"):
+        assert answered(text, written, dict(SPY=close), dict(SPY=distance)) == found
+
+
+@pytest.mark.parametrize("text, written, close", [
+    ("GDX overtakes GLD", dict(GDX=-1.0, GLD=0.0), dict(GDX=1.0, GLD=0.0)),
+    ("GLD gives up its lead over GDX", dict(GDX=-1.0, GLD=0.0), dict(GDX=1.0, GLD=0.0)),
+    ("GDX reclaims its prior close", dict(GDX=-1.0), dict(GDX=1.0)),
+])
+def test_a_payout_that_may_be_why_it_stood_the_other_way_leaves_it_open(text, written, close):
+    assert answered(text, written, close, day=LATE) == (None, "payout")
+
+
+@pytest.mark.parametrize("verb, start, close, failed", [("falls", -0.3, -1.0, 1.0), ("drops", -0.3, -1.0, 1.0),
+                                                        ("slides", -0.3, -1.0, 1.0), ("rises", 0.3, 1.0, -1.0),
+                                                        ("climbs", 0.3, 1.0, -1.0)])
+def test_a_move_into_the_close_is_about_the_way_there(verb, start, close, failed):
+    """Independent review: at -2.5 at two o'clock and -1.0 at the close, "GLD falls into the close" was met."""
+    for text in (f"GLD {verb} into the close", f"GLD {verb} further to the close"):
+        assert answered(text, dict(GLD=start), dict(GLD=close)) == (None, "path")
+        assert answered(text, dict(GLD=start), dict(GLD=failed)) == (False, None)
+    assert answered(f"GLD {verb} by the close", dict(GLD=start), dict(GLD=close)) == (True, None)
+
+
+def test_falling_behind_or_below_into_the_close_is_still_settled_there():
+    above = dict(GLD=2.0, SLV=1.0)
+    assert answered("GLD falls below its prior close into the close", above, dict(GLD=-1.0)) == (True, None)
+    assert answered("GLD falls behind SLV into the close", above, dict(GLD=-1.0, SLV=1.0)) == (True, None)
+
+
+def test_a_lead_there_never_was_is_the_reason_before_a_possible_payout():
+    """It would stay open without the payout too."""
+    assert answered("GDX gives up its lead over GLD", dict(GDX=-1.0, GLD=0.0), dict(GDX=-1.0, GLD=0.0),
+                    day=LATE) == (None, "stood")
+
+
+def test_a_premarket_gain_is_the_one_a_watch_was_written_on_only_when_it_was_written_before_the_open():
+    clauses, now = read_test("GLD holds its premarket gain"), verdict_check.timestamp("2026-12-16T14:00:00+00:00")
+    for early, answer in ((True, True), (False, None)):
+        part, = verdict_check.weigh(clauses, [({"GLD": 1.5}, {})], DAY, now, {"GLD": 1.0}, premarket=early)
+        assert part["answer"] is answer
+
+
+SPY_DAY = "2026-12-18"  # SPY's ex-date; its amount in the committed table is 2.336525 on a close near 697
+
+
+def with_history(returns, averages=(), day=SPY_DAY, close=697.0, target="2026-12-22T14:00:00+00:00"):
+    days = [d.date().isoformat() for d in xcals.get_calendar("XNYS").sessions_window(day, -60)]
+    return dict(packet(returns, averages, day, target), history=[
+        dict(symbol="SPY", dates=days, closes=[close] * 60, adjustment="split")])
+
+
+@pytest.mark.parametrize("move, answer", [(-2.0, "met"), (-0.5, "payout"), (-0.1, "undecided")])
+def test_a_payout_of_known_amount_settles_what_it_could_not_have_changed(move, answer):
+    """It adds about 0.34 points: a fall of two points is a fall either way, one of half a point is not clear of it."""
+    run = with_history(dict(SPY=move))
+    horizon = dict(declared="SESSION", expires_session=SPY_DAY)
+    assert status("SPY closes lower", run, horizon=horizon) == answer
+
+
+def test_an_amount_is_used_only_when_held_then_and_on_the_same_shares(monkeypatch, tmp_path):
+    horizon = dict(declared="SESSION", expires_session=SPY_DAY)
+    for run in (with_history(dict(SPY=-2.0), target="2026-12-21T14:00:00+00:00"),  # retrieved on Dec 22
+                with_history(dict(SPY=-2.0), close=350.0)):  # as after a split
+        assert status("SPY closes lower", run, horizon=horizon) == "payout"
+    monkeypatch.setattr(payouts, "CONFIG", tmp_path / "none.json")
+    assert status("SPY closes lower", with_history(dict(SPY=-2.0)), horizon=horizon) == "payout"
+
+
+def test_a_payout_of_known_amount_inside_the_average_is_counted_there():
+    day = "2026-12-22"
+    horizon = dict(declared="SESSION", expires_session=day)
+    for distance, answer in ((-3.0, "met"), (-0.4, "payout")):
+        run = with_history(dict(SPY=-1.0), (("SPY", distance),), day, target="2026-12-23T14:00:00+00:00")
+        assert status("SPY closes below its 50DMA", run, horizon=horizon) == answer
+    added = verdict_check.added_by_payouts(run, {"SPY"}, day, verdict_check.timestamp("2026-12-23T14:00:00+00:00"),
+                                           dict(SPY=0.0))
+    assert not added[0] and added[1]["SPY"] == pytest.approx(100 * (697 + 2.336525) / (697 + 2.336525 * 3 / 50) - 100)
+
+
+# --- the published wrong verdicts the first reading missed (Dec 22, 2026) ------------------------------------------
+
+def found_for(verdict, carried, run, reason="r", rows=()):
+    context = dict(prior_state=dict(watches=[carried], snapshots=list(rows)))
+    narrative = dict(watch_updates=[dict(carried_id="w", assessment=verdict, reason=reason, evidence_ids=[])])
+    return findings(run, narrative, context, enabled=True)
+
+
+ATOP = dict(contradiction="Both fall below SPY's session return")
+
+
+@pytest.mark.parametrize("verdict, confirmation, returns, said", [
+    ("reversed", "XLRE and XLU stay atop sector returns into the close", {}, "change_not_met"),  # Dec 15, 2026
+    ("weakened", "XLRE and XLU stay atop sector returns into the close", {}, None),  # a matter of strength
+    ("unresolved", "XLRE and XLU stay atop sector returns into the close", {}, None),
+    ("reversed", "XLRE and XLU stay atop sector returns", dict(XLB=1.0), None),  # the confirmation did fail
+    ("unresolved", "XLRE and XLU firm", dict(SPY=1.2), "change_met"),
+    ("strengthened", "XLRE and XLU firm", dict(SPY=1.2), "change_met"),
+    ("reversed", "XLRE and XLU firm", dict(SPY=1.2), None),
+    ("reversed", "XLRE and XLU firm", dict(SPY=-0.2), None),  # one of the two only, and too close
+])
+def test_what_would_change_a_watch_is_held_against_the_verdict(verdict, confirmation, returns, said):
+    found = found_for(verdict, watch(confirmation, values=wrote(confirmation), **ATOP), packet(RETURNS | returns))
+    assert [f["status"] for f in found] == ([said] if said else [])
+    if said:
+        assert "would change it, “Both fall below SPY's session return”, " + (
+            "happened" if said == "change_met" else "did not happen") in found[0]["text"]
+
+
+def test_a_closing_row_said_to_be_missing_that_the_run_holds():
+    carried, run = watch("SPY regular close above its fifty-session average"), packet(averages=(("SPY", -2.0),))
+    found, = found_for("unresolved", carried, run, "No SPY close row is available; SPY remains below its 50DMA.")
+    assert found["text"] == ("This edition does hold the close of Dec 15: SPY \u22121.20%; "
+                             "SPY \u22122.00% from its 50-day average.")
+    for reason in ("No AMZN close row is available.", "No opening-hour prints for SPY.", "No new close is available."):
+        assert found_for("unresolved", carried, run, reason) == []
+    assert found_for("unresolved", dict(carried, lifecycle="active"), run, "No SPY close row is available") == []
+
+
+def running(confirmation, now, earlier, verdict="weakened", declared="SESSION"):
+    """The findings on a watch still running at 10:02, New York; `earlier` are the prints it cites, from before."""
+    day, clock = "2026-12-15", "2026-12-15T{}:00+00:00".format
+    run = dict(run=dict(target_time=clock("15:02"), session=dict(date=day, open=clock("14:30"))), derived=[],
+               observations=[dict(id=f"{s}-intraday", topic=s, frequency="intraday", value=v, unit="%",
+                                  status="AVAILABLE", observed_at=clock("15:01")) for s, v in now.items()])
+    rows = [dict(ref=f"premarket:{s}-intraday", topic=s, value=v, observed_at=clock("14:00"))
+            for s, v in earlier.items()]
+    carried = watch(confirmation, lifecycle="active", horizon=dict(declared=declared, expires_session=day))
+    return found_for(verdict, carried, run, rows=rows)
+
+
+@pytest.mark.parametrize("verdict, now, earlier, said", [
+    ("weakened", dict(MSFT=-0.94, AAPL=-0.42), dict(MSFT=-0.57), True),
+    ("reversed", dict(MSFT=-0.94, AAPL=-0.42), dict(MSFT=-0.57), True),
+    ("strengthened", dict(MSFT=-0.94, AAPL=-0.42), dict(MSFT=-0.57), False),
+    ("weakened", dict(MSFT=-0.94, AAPL=-0.42), dict(MSFT=-1.4), False),  # it did weaken
+    ("weakened", dict(MSFT=-0.94, AAPL=-0.42), {}, False),
+    ("weakened", dict(MSFT=-0.94, AAPL=-0.1), dict(MSFT=-0.57), False),
+    ("weakened", dict(MSFT=-0.94), dict(MSFT=-0.57), False),
+])
+def test_a_running_watch_called_weaker_while_its_confirmation_is_true(verdict, now, earlier, said):
+    found = running("MSFT and AAPL trade lower in the opening hour.", now, earlier, verdict, "OPENING_HOUR")
+    assert [f["status"] for f in found] == (["true_so_far"] if said else [])
+    if said:
+        assert "At 8:01 AM this watch’s stated confirmation" in found[0]["text"]
+        assert "was true (MSFT \u22120.94%; AAPL \u22120.42%)." in found[0]["text"]
+
+
+@pytest.mark.parametrize("confirmation, now, earlier", [
+    # Independent review: AAPL alone was cited, NVDA had fallen from +3.0 to +0.3, and the page said "was true".
+    ("NVDA and AAPL hold most of their premarket gains", dict(NVDA=0.3, AAPL=0.8), dict(AAPL=0.7)),
+    ("GLD turns lower while SLV closes lower", dict(GLD=-0.5, SLV=-0.8), dict(SLV=-0.7)),  # lower from the start
+    ("NVDA gives back its gain", dict(NVDA=-0.5), dict(NVDA=-0.3)),
+    ("GLD falls while SLV closes lower", dict(GLD=-0.5, SLV=-0.8), dict(SLV=-0.7)),
+    ("GLD falls below its prior close while SLV closes lower", dict(GLD=-0.5, SLV=-0.8), dict(SLV=-0.7)),
+    # Whether it stayed there needs the first price of each fund it names.
+    ("GLD and SLV stay lower", dict(GLD=-0.5, SLV=-0.8), dict(SLV=-0.7)),
+    ("GLD reclaims its prior close while SLV closes higher", dict(GLD=0.5, SLV=0.8), dict(SLV=0.7)),
+])
+def test_nothing_is_said_of_a_running_watch_whose_words_need_more_than_the_price_now(confirmation, now, earlier):
+    assert running(confirmation, now, earlier) == []
+
+
+def test_a_running_watch_that_stayed_where_it_was_is_still_said_to_be_true():
+    found, = running("GLD and SLV stay lower", dict(GLD=-0.6, SLV=-0.8), dict(GLD=-0.5, SLV=-0.7))
+    assert found["status"] == "true_so_far"
+
+
+def test_a_change_that_happened_in_part_is_not_said_not_to_have_happened():
+    """Independent review: XLRE did close lower, and the page said that it "did not happen"."""
+    for returns, words in ((dict(XLRE=-1.0, XLU=1.0), "did not fully happen on Dec 15 (XLU +1.00%)"),
+                           (dict(XLRE=1.0, XLU=1.0), "did not happen on Dec 15 (XLRE +1.00%; XLU +1.00%)"),
+                           # Of the other half nothing is known here: it is not said to have failed.
+                           (dict(XLRE=-0.1, XLU=1.0), "did not fully happen on Dec 15 (XLU +1.00%)")):
+        found, = found_for("reversed", watch("XLRE and XLU firm", contradiction="XLRE and XLU close lower"),
+                           packet(RETURNS | returns))
+        assert found["status"] == "change_not_met" and words in found["text"]
+
+
+@pytest.mark.parametrize("state, said", [("not_met", 1), ("too_close", 0), ("met", 0)])
+def test_what_would_change_a_watch_agrees_with_the_page(state, said):
+    """With both switches on: the page left the confirmation open for a payout, and has settled the other side."""
+    run = packet()
+    run["continuity"] = dict(watch_outcomes=dict(previous=dict(items=[dict(
+        id="w", confirmation=dict(state="payout"), contradiction=dict(state=state))])))
+    carried = watch("XLRE and XLU stay atop sector returns into the close", **ATOP)
+    assert len(found_for("reversed", carried, run)) == said

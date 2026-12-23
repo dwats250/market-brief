@@ -157,14 +157,19 @@ again. A page without an analysis stores no state, and the next edition settles 
 in neither the interpretation record nor the analyst's context; both change only in `evidence_hash`, the seal of the
 evidence they were made from.
 
-### A verdict the closing prices contradict
+### A verdict the prices contradict
 
 `verdict_checks` (flag `verdict_check` in `config/experiments.json`, off; absent when there is nothing to say) lists,
 in the interpretation record, each verdict on an expired watch whose own stated confirmation the completed session
 contradicts: `strengthened` though it was not fully met, or any other verdict though it was met. Each entry has
-`path`, `carried_id`, `assessment`, `status` (`met`, `not_met`), `session`, `facts` (the instruments that decide it)
+`path`, `carried_id`, `assessment`, `status`, `session`, `facts` (the instruments that decide it), `partly` (only when a
+part failed and not every part is known to have: the sentence then says "did not fully happen")
 and `text`, the sentence printed under the verdict on this page and on every refresh that carries the analysis. The
-verdict, its reason and the analyst's request are never changed, and no analysis is refused. A test is read only when
+other statuses: `change_not_met` (`reversed`, but what the watch said would change it did not happen, and its
+confirmation is not known to have failed), `change_met` (`strengthened` or `unresolved`, but it did happen), `row_held`
+(the reason says an instrument's closing row is missing, and this run holds it) and `true_so_far` (`weakened` or
+`reversed` on a watch still running whose confirmation is true at this edition's prices, none of which has moved
+against it; never for words that ask how the price stood before, such as "hold their gains" or "turns lower"). The verdict, its reason and the analyst's request are never changed, and no analysis is refused. A test is read only when
 every word of it is in the grammar of `market_brief.verdict_check`. Anything else is left without a word, and so is a
 result nearer to the line than the SMALL magnitude of `config/magnitude.json` (0.25 points), a session outside every
 period in `covered` of `config/ex_dates.json`, and a result that a payout could have made. A payout can only lower a

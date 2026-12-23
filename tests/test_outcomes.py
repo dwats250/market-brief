@@ -158,7 +158,8 @@ def test_a_companion_that_did_its_part_is_not_a_part_of_the_test_that_happened()
                            dict(GOOG=0.6, GLD=-2.9, QQQ=2.0))
     assert found[1] == "not_met" and "GLD did" not in line["text"]
     # A companion that did otherwise is still named, and one that did the same is not counted among what happened.
-    confirm, _, line = closing("SPY and SLV turn negative alongside GLD", "", dict(SPY=-0.6, SLV=0.6, GLD=-0.6))
+    confirm, _, line = closing("SPY and SLV turn negative alongside GLD", "", dict(SPY=-0.6, SLV=0.6, GLD=-0.6),
+                               first=dict(SPY=0.6))
     assert confirm == "partly_met" and ": SPY did, SLV did not." in line["text"]
     confirm, _, line = closing("SPY closes higher alongside SLV", "", dict(SPY=0.6, SLV=-0.6))
     assert confirm == "partly_met" and ": SPY did, SLV did not." in line["text"]
@@ -167,7 +168,7 @@ def test_a_companion_that_did_its_part_is_not_a_part_of_the_test_that_happened()
 def test_not_met_is_said_only_when_every_part_failed():
     """Nov 24: SPY did not reclaim its prior close, but QQQ, whose payout dates we do not hold, did stay below."""
     *found, line = closing("SPY reclaims its prior close while QQQ stays below", "", dict(SPY=-0.5, QQQ=-2.0))
-    assert found[0] == "not_met" and line["label"] == "Confirmation not fully met"
+    assert found[0] == "not_fully_met" and line["label"] == "Confirmation not fully met"
     *found, line = closing("SPY and GLD close higher", "", dict(SPY=-0.5, GLD=-2.0))
     assert found[0] == "not_met" and line["label"] == "Confirmation not met"
     line = closing("SPY and GLD close higher", "GLD closes higher", dict(SPY=-0.5, GLD=-2.0))[2]
@@ -243,7 +244,7 @@ def test_a_gain_of_the_day_before_is_not_given_back_by_a_small_loss_of_the_next(
 def test_a_failed_part_still_fails_a_test_that_also_asks_for_a_gain_that_was_not_there():
     confirm, _, line = closing("SPY closes higher while XLE holds its gain", "", dict(SPY=-1.0, XLE=-0.6),
                                first=dict(SPY=0.5, XLE=-1.0))
-    assert confirm == "not_met" and line["label"] == "Confirmation not fully met"
+    assert confirm == "not_fully_met" and line["label"] == "Confirmation not fully met"
 
 
 def test_a_partly_met_test_names_both_halves():
@@ -255,7 +256,7 @@ def test_a_missing_price_is_named_and_is_not_a_failed_test():
     confirm, _, line = closing("GLD and GDX stay below prior closes into the close", "", dict(GLD=-3.0))
     assert confirm == "evidence_missing" and "no GDX price in the last 15 minutes" in line["text"]
     # One that failed on the price that is held has failed, whatever the other did.
-    assert closing("GLD and GDX stay below prior closes into the close", "", dict(GLD=3.0))[0] == "not_met"
+    assert closing("GLD and GDX stay below prior closes into the close", "", dict(GLD=3.0))[0] == "not_fully_met"
 
 
 @pytest.mark.parametrize("text, before, after, state", [
@@ -289,10 +290,39 @@ def test_true_at_the_close_is_said_without_claiming_the_hours_before():
 
 
 def test_the_average_is_read_when_the_other_side_names_it():
-    prints = dict(QQQ=2.0)
-    assert closing("QQQ trades back above its fifty-session average", "QQQ stays below the average into the close",
-                   prints)[:2] == ("met", "not_met")
+    prints = dict(SPY=2.0, QQQ=2.0)
+    assert closing("SPY trades back above its fifty-session average", "SPY stays below the average into the close",
+                   prints, first=dict(SPY=-1.0))[:2] == ("met", "not_met")
     assert closing("QQQ trades higher", "QQQ stays below the average into the close", prints)[1] == "needs_judgement"
+
+
+@pytest.mark.parametrize("text, before, after, said", [
+    ("XLP overtakes XLK", dict(XLP=1.0, XLK=-1.0), dict(XLP=1.0, XLK=0.2),
+     "XLP was already ahead of XLK when this was written"),
+    ("NVDA gives up its lead over GLD", dict(NVDA=-2.0, GLD=0.5), dict(NVDA=-1.0, GLD=0.5),
+     "NVDA was already behind GLD when this was written"),
+    ("GDX keeps its lead over GLD", dict(GDX=-1.0, GLD=0.0), dict(GDX=1.0, GLD=0.0),
+     "GDX had no lead over GLD when this was written"),
+    ("SPY reclaims its prior close", dict(SPY=1.0), dict(SPY=1.0),
+     "SPY already stood above its prior close when this was written"),
+    ("SPY reclaims its 50DMA", dict(SPY=1.0), dict(SPY=1.0),
+     "SPY already stood above its 50-day average when this was written"),
+    ("XLP overtakes XLK", dict(XLP=-1.0), dict(XLP=1.0, XLK=0.2),
+     "we hold no XLK price of that session from when this was written"),
+])
+def test_a_change_that_never_happened_is_not_met_and_the_line_says_how_it_stood(text, before, after, said):
+    state, _, line = closing(text, "", after, first=before)
+    assert state in ("needs_judgement", "evidence_missing") and line["label"] == "Not decided"
+    assert f"“{text}”: {said}" in line["text"]
+
+
+def test_a_payout_before_a_change_of_places_is_told_for_the_side_it_favours():
+    first, last = dict(GDX=-1.0, GLD=0.0), dict(GDX=1.0, GLD=0.0)
+    for text, said in (("GDX overtakes GLD", "a payout alone may be why GDX stood behind before"),
+                       ("GLD gives up its lead over GDX", "a payout alone may be why GLD stood ahead before")):
+        packet, held = day_of([written(text, "", day=PAID)], last, day=PAID, first=first)
+        item, = settled(packet, held)["today"]
+        assert item["confirmation"]["state"] == "payout" and said in item["reader"]["text"]
 
 
 def test_the_part_the_prices_speak_against_gives_the_reason():
@@ -317,13 +347,13 @@ def test_figures_without_a_result_only_where_a_days_move_is_what_the_words_are_a
     assert "AAPL −1.40%, QQQ −6.00%" in closing(
         "AAPL stays near flat while QQQ remains sharply lower.", "", dict(AAPL=-1.4, QQQ=-6.0))[2]["text"]
     for text in ("NVDA closes the session above its premarket level", "SPY and most sector ETFs firm",
-                 "The 2-year yield rises again", "GLD opens higher alongside SLV."):
+                 "The 2-year yield rises again", "GLD firms alongside most peers."):
         line = closing(text, "", dict(NVDA=1.0, SPY=1.0, GLD=1.0, SLV=1.0))[2]
         assert line["text"].endswith("not a test a rule can read.")
 
 
 def test_watches_nothing_can_be_said_of_are_counted_in_one_line():
-    unread = [written(f"{s} opens higher alongside SPY", "", ordinal=i) for i, s in enumerate(("GLD", "SLV"), 2)]
+    unread = [written(f"{s} firms alongside most peers", "", ordinal=i) for i, s in enumerate(("GLD", "SLV"), 2)]
     packet, held = day_of([written("SPY closes higher", ""), *unread], dict(SPY=1.0, GLD=1.0, SLV=1.0))
     record = settled(packet, held)
     assert [line["label"] for line in record["groups"][0]["lines"]] == ["Confirmation met", "Not decided"]
@@ -378,7 +408,7 @@ def test_delayed_prints_are_called_that():
     assert "(delayed)" not in settled(edition(TUES, "CLOSE_1M", dict(SPY=1.0)), held)["groups"][0]["note"]
 
 
-def hour(first, last, text="SPY stays above its prior close at the end of the opening hour"):
+def hour(first, last, text="SPY trades above its prior close at the end of the opening hour"):
     """An opening-hour watch written before the open, then the 10:02 and the 11:00 edition."""
     watch = written(text, declared="OPENING_HOUR", ends="10:30")
     opening = edition(TUES, "OPEN_30M", first)
@@ -445,7 +475,7 @@ def test_a_price_from_the_open_does_not_stand_for_the_end_of_the_opening_hour():
 def test_the_opening_hours_prices_are_not_said_to_be_from_just_beside_its_end():
     line = hour(dict(SPY=1.0), dict(SPY=0.8), "SPY stays above its prior close through the opening hour")
     line = line["today"][0]["reader"]
-    assert line["label"] == "True at the prices before and after the hour ended" and "just" not in str(line)
+    assert line["label"] == "True at every price held" and "just" not in str(line)
 
 
 def test_an_opening_hours_two_clocks_are_shown_and_a_premarket_print_is_not_one_of_them():
@@ -546,7 +576,7 @@ def test_a_price_missing_at_the_close_is_no_changed_answer_even_when_a_payout_wa
     held = after_the_close([written("GLD and QQQ hold above prior closes into the close")], dict(QQQ=-3.0))
     assert held["close"]["observed"]["watch_outcomes"]["today"][0]["confirmation"]["why"] == "payout"
     item, = settled(edition(WED, "PREMARKET", bars=dict(GLD=-1.8, QQQ=-3.0)), held)["previous"]["items"]
-    assert item["confirmation"]["state"] == "not_met" and "earlier" not in item
+    assert item["confirmation"]["state"] == "not_fully_met" and "earlier" not in item
 
 
 def test_a_morning_without_bars_keeps_the_closes_answer_and_a_later_one_tries_again():
@@ -576,7 +606,7 @@ PAID = "2026-12-21"  # the committed table lists the sector funds, GDX and (unco
 @pytest.mark.parametrize("text, prints, found", [
     ("XLK closes lower", dict(XLK=-0.6), "payout"),
     ("XLK closes higher", dict(XLK=0.6), "met"),
-    ("XLK closes higher and SPY closes lower", dict(XLK=-0.6, SPY=1.0), "not_met"),
+    ("XLK closes higher and SPY closes lower", dict(XLK=-0.6, SPY=1.0), "not_fully_met"),
     ("SPY closes lower", dict(SPY=-0.6), "met"),
     ("XLU closes ahead of XLK", dict(XLU=1.0, XLK=-1.0), "payout"),
 ])
@@ -623,11 +653,10 @@ def test_what_would_stay_open_without_a_payout_is_the_reason_given():
     # The time before the horizon is open either way, but "true at the close" cannot be said beside a possible payout.
     for text in ("SPY stays higher through the session as XLK stays lower",
                  "SPY closes higher as XLK stays lower into the close"):
-        why, text = ended(text, dict(SPY=1.0, XLK=-3.14))
+        why, text = ended(text, dict(SPY=1.0, XLK=-3.14), dict(SPY=0.5, XLK=-0.5))
         assert why == "payout" and ("”: the time before was not checked, and XLK may have begun trading without a "
                                     "payout on Dec 21. SPY") in text
-    # A companion's words ask about the close alone, and a part that would have failed leaves the payout as the one
-    # reason.
+    # A companion's words ask about the close alone; a part that would have failed leaves the payout as the one reason.
     for text in ("SPY closes higher alongside XLK", "SPY stays higher through the session as XLK stays higher"):
         why, text = ended(text, dict(SPY=1.0, XLK=-3.0))
         assert why == "payout" and "”: XLK may have begun trading without a payout on Dec 21. SPY" in text
@@ -817,3 +846,65 @@ def test_a_faulty_engine_never_costs_the_run(monkeypatch, tmp_path):
     day = Day(monkeypatch, tmp_path)
     assert day.run(f"{TUE}T13:01:00+00:00", "PREMARKET") == 0
     assert record_of(day, "PREMARKET") is None
+
+
+# --- the opening, and the way to the horizon (Dec 22, 2026) --------------------------------------------------------
+
+def morning_of(text, first, second, declared="NEXT_BRIEF", ends="10:00", checkpoint="OPEN_30M", other="", third=None):
+    """A premarket watch carried over the 9:31 edition (with `third`, the 10:02 one too) to the edition that ends it."""
+    held = bundle(latest=state(edition(TUES, "PREMARKET", {}), [written(text, other, declared, ends=ends)]))
+    later = [("OPEN_30M", second), ("HOURLY_1100", third)] if third else [(checkpoint, second)]
+    editions = [("OPEN_1M", first), *later]
+    for name, prints in editions:
+        packet = edition(TUES, name, prints)
+        settled(packet, held)
+        held = bundle(latest=state(packet))
+    item, = packet["continuity"]["watch_outcomes"]["today"]
+    return item
+
+
+@pytest.mark.parametrize("text, first, second, state", [
+    ("GLD opens lower alongside GDX", dict(GLD=-0.6, GDX=-1.0), dict(GLD=-0.9, GDX=-1.1), "met"),
+    ("GLD opens lower", dict(GLD=0.6), dict(GLD=0.9), "not_met"),
+    ("GLD opens lower", dict(GLD=-0.6), dict(GLD=0.9), "too_close"),  # the first print alone does not decide it
+    ("GLD opens lower", dict(SLV=1.0), dict(GLD=-0.9), "evidence_missing"),
+    ("XLP beats XLK on first prints", dict(XLP=0.9, XLK=0.1), dict(XLP=0.9, XLK=0.1), "met"),
+])
+def test_an_opening_is_settled_on_the_first_prints_and_the_next_editions(text, first, second, state):
+    item = morning_of(text, first, second)
+    assert item["confirmation"]["state"] == state
+    if state == "met":
+        assert "at the open" in item["reader"]["text"] and "At 8:01 AM" not in item["reader"]["text"]
+    if state == "evidence_missing":
+        assert "we hold no GLD price from the open" in item["reader"]["text"]
+
+
+def test_a_test_that_failed_in_part_and_is_open_in_part_is_not_fully_met():
+    found, _, line = closing("GLD closes higher while SLV firms", "", dict(GLD=-1.0, SLV=1.0))
+    assert found == "needs_judgement"
+    found, _, line = closing("GLD closes higher while SLV stays near flat", "", dict(GLD=-1.0, SLV=0.6))
+    assert found == "not_fully_met" and line["label"] == "Confirmation not fully met"
+
+
+@pytest.mark.parametrize("hours, label, said", [
+    ((0.8, 0.9), "True at every price held", "true at the end and at both editions before, from 8:02 AM"),
+    ((0.8, 0.1), "True at the close", "also true at 1 of the 2 editions before"),
+    ((0.8, -0.7), "True at the close, not all the way", "it was not true at 9:00 AM: GLD \u22120.70%"),
+])
+def test_the_way_to_the_close_is_told_from_every_edition_and_never_called_met(hours, label, said):
+    held = bundle(latest=state(edition(TUES, "PREMARKET", {}), [written("GLD stays higher into the close", "")]))
+    for name, value in zip(("OPEN_30M", "HOURLY_1100", "CLOSE_1M"), (*hours, 1.0), strict=True):
+        packet = edition(TUES, name, dict(GLD=value))
+        settled(packet, held)
+        held = bundle(latest=state(packet))
+    item, = packet["continuity"]["watch_outcomes"]["today"]
+    assert (item["confirmation"]["state"], item["level"]) == ("evidence_missing", "not_decided")
+    assert item["reader"]["label"] == label and said in item["reader"]["text"]
+    next_day = edition(WED, "PREMARKET", {}, dict(GLD=1.0))
+    assert settled(next_day, held)["previous"]["items"][0]["reader"]["label"] == label  # kept for the next morning
+
+
+def test_prices_on_the_way_are_kept_only_for_a_watch_that_asks_about_the_way():
+    held = bundle(latest=state(edition(TUES, "PREMARKET", {}), [written("GLD closes higher", "")]))
+    packet = edition(TUES, "OPEN_30M", dict(GLD=1.0))
+    assert not {"seen", "opened"} & set(settled(packet, held)["pending"][0])

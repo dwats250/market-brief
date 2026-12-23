@@ -955,8 +955,19 @@ def prior_values(context):
 
 # --- validation of the analyst's continuity records ------------------------------------------
 
-def validate_state(narrative, context, shown, topics, dated=None):
+# An acceptance rule (`analyst.repairs`, off unless listed). 2026-12-04 PREMARKET: both price feeds were down, and
+# "No current GDX or GLD prints are available to test it", a true sentence, cost the paid analysis. The rule does not
+# check the sentence: an untrue "unresolved" about the absent instrument passes too. That is harmless only while no
+# surface prints an unresolved relationship (the page and its Markdown list verdicts only, and continuity keeps the
+# carried statement); a surface that does must check it first.
+UNTESTABLE_RELATIONSHIP = "untestable-relationship.v1"
+
+
+def validate_state(narrative, context, shown, topics, rules=(), dated=None):
     """Carried IDs, allowed transitions, evaluability, and prior-ref namespacing.
+
+    With `UNTESTABLE_RELATIONSHIP` in `rules`, a carried relationship left `unresolved` may name the carried record's
+    own instruments although this edition has no row for them. Any other verdict still needs the rows.
 
     `dated` is the supplied evidence (`{id: row}`) when the rule `horizon-daily-row.v1` is enabled, else None: a verdict
     decided at its horizon may then also cite its `session_rows`, always beside a horizon print. The print stays
@@ -964,7 +975,7 @@ def validate_state(narrative, context, shown, topics, dated=None):
     prior = (context or {}).get("prior_state", {"status": "cold_start"})
     available = prior.get("status") == "available"
     carried_watches = {w["id"]: w for w in prior.get("watches", [])} if available else {}
-    carried_relationships = {r["id"] for r in prior.get("relationships", [])} if available else set()
+    carried_relationships = {r["id"]: r for r in prior.get("relationships", [])} if available else {}
     prior_refs = set(prior_values(context)) if available else set()
     comparisons = {c["id"]: c for c in (context or {}).get("comparisons", [])} if available else {}
 
@@ -1014,8 +1025,11 @@ def validate_state(narrative, context, shown, topics, dated=None):
         if carried is not None and carried in seen:  # as for watches: `edition_state` has one place for each record
             raise ValueError(f"repeated carried relationship at relationships[{index}]: {carried}")
         seen.add(carried)
-        if not set(relationship["instruments"]) <= topics:
-            outside = sorted(set(relationship["instruments"]) - topics)
+        known = topics
+        if UNTESTABLE_RELATIONSHIP in rules and carried is not None and relationship["assessment"] == "unresolved":
+            known = topics | set(carried_relationships[carried]["instruments"])
+        if not set(relationship["instruments"]) <= known:
+            outside = sorted(set(relationship["instruments"]) - known)
             raise ValueError(f"relationship names an instrument outside the supplied evidence at "
                              f"relationships[{index}]: {', '.join(outside)}")
         check_refs(relationship, carried is not None, f"relationships[{index}]")

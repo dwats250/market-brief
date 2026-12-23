@@ -2314,6 +2314,11 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
         # Deterministic citation repairs this edition's analyst response received before validation (OD-1).
         repairs=[f"{r['path'].removesuffix('.evidence_ids')}: {alias} → {', '.join(pair)}"
                  for r in repairs or [] for alias, pair in r.get("aliases", {}).items()],
+        # What was corrected, in words that fit every rule used; the comparison rule alone keeps its own sentence.
+        repairs_said=("Citations rewritten from a comparison to the two observations it compares"
+                      if all(r.get("rule", "comparison-alias.v1") == "comparison-alias.v1"
+                             for r in repairs or [] if "aliases" in r)
+                      else "Evidence names corrected before the checks, no word of the analysis changed"),
         # Records left out of the analysis this page shows, its own or the one it carries.
         withheld=[f"{w['path']}: {w['reason']}" for w in withheld],
         providers=[dict(name=s["name"], provider=s.get("provider"), feed=s.get("feed"),
@@ -2892,7 +2897,7 @@ def markdown(view):
               f"Continuity: {esc(technical['continuity']['status'])}"
               + (f" — {esc(technical['continuity']['reason'])}" if technical["continuity"]["reason"] else ""), "",
               esc(technical["cuttingboard"]), "",
-              *([f"Citations rewritten from a comparison to the two observations it compares: "
+              *([f"{technical['repairs_said']}: "
                  f"{esc('; '.join(technical['repairs']))}", ""] if technical["repairs"] else []),
               *([f"Withheld from the analyst's response: {esc('; '.join(technical['withheld']))}", ""]
                 if technical["withheld"] else []),

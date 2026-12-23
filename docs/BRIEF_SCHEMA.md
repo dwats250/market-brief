@@ -200,6 +200,20 @@ know the key ignores it and shows the verdict alone.
 in full, and no second request is made. An unlisted rule changes nothing.
 
 - `comparison-alias.v1` (enabled) rewrites a comparison id cited as evidence to the two observations it compares.
+- `evidence-id-order.v1` (**off**, not listed) corrects an evidence id in the citation list of the banner, character,
+  take, summary or a section when it names nothing supplied and its hyphenated parts are exactly those of one supplied
+  id and no other. No word is touched, and nothing a watch, verdict, relationship or change cites. It corrects a name;
+  it does not show that the sentence, or anything else in the analysis, is true.
+- `attention-row-name.v1` (**off**, not listed) corrects an attention id that is `attention-` and the id of the one row
+  a supplied trigger rests on (`attention-SLV-spread20` for `attention-SLV-spread`). Only triggers resting on one row
+  count: a row that two of them rest on, a row only a two-row trigger (a cross) rests on and a trigger already chosen
+  are left refused, while a two-row trigger that shares the row does not stand in the way.
+- `untestable-relationship.v1` (**off**, not listed) is an acceptance rule, not a rewrite: a carried relationship left
+  `unresolved` may name the carried record's own instruments when this edition has no row for them. Any other verdict
+  still needs the rows. What the sentence says is not checked, so it must stay unshown: no page or Markdown prints an
+  unresolved relationship, and continuity keeps the carried statement. An analysis
+  accepted only because of this rule says so in the run's own `repairs`, with the reason it would otherwise have been
+  refused; the public log gives the rule's name alone.
 - `optional-record.v1` (not listed: the owner's to enable) withholds the one optional record that holds a rejected
   response's whole fault: a new watch, an attention item or a new relationship. It applies only when leaving out that
   record, and no other, makes the rest valid, and only when no remaining sentence may point at it. The core, every

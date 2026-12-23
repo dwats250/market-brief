@@ -19,6 +19,7 @@ from .context import CONTEXT_PROJECTIONS, analyst_context, edition_profile, proj
 from .continuity import (
     ASSESSMENTS,
     CARRIED_ASSESSMENTS,
+    UNTESTABLE_RELATIONSHIP,
     WITHHELD_REASONS,
     depth_records,
     prior_values,
@@ -544,6 +545,16 @@ def as_returned(narrative, repairs):
     """The analyst's response as returned, rebuilt from an accepted narrative and its repairs, last repair first."""
     original = json.loads(json.dumps(narrative))
     for repair in reversed(repairs or []):
+        if repair.get("rule") in ACCEPTANCE_RULES:
+            continue  # nothing was changed
+        if repair.get("rule") == EVIDENCE_ID_ORDER:
+            dict(prose_records(original))[repair["path"].removesuffix(".evidence_ids")]["evidence_ids"] = list(
+                repair["from"])
+            continue
+        if repair.get("rule") == ATTENTION_ROW_NAME:
+            index = int(re.fullmatch(r"attention\[(\d+)\]\.id", repair["path"])[1])
+            original["attention"][index]["id"] = repair["from"]
+            continue
         if repair.get("rule") == OPTIONAL_RECORD:
             key, index = re.fullmatch(r"(\w+)\[(\d+)\]", repair["path"]).groups()
             original[key].insert(int(index), json.loads(json.dumps(repair["record"])))
@@ -553,25 +564,94 @@ def as_returned(narrative, repairs):
     return original
 
 
+# Two names written almost right (MI-CHRISTMAS-02 and -04), each off unless listed. Both correct a name against what
+# was supplied, by exact lookup, and prove nothing about the sentence, which every check then judges as before.
+# 2026-11-09 PREMARKET cited treasury-10y-real-change for the supplied treasury-real-10y-change.
+EVIDENCE_ID_ORDER = "evidence-id-order.v1"
+# 2026-11-25 PREMARKET chose the trigger attention-SLV-spread by the name of its one row: attention-SLV-spread20.
+ATTENTION_ROW_NAME = "attention-row-name.v1"
+
+
+def prose_records(narrative):
+    """`(path, record)` of the paragraphs that describe current conditions and cite only current evidence. Not the
+    watches, verdicts, relationships or changes: what those cite also decides how they are judged."""
+    found = [(key, narrative[key]) for key in ("banner", "character", "take")]
+    found += [(f"summary[{i}]", record) for i, record in enumerate(narrative["summary"])]
+    return found + [(f"sections.{name}[{i}]", record) for name, records in narrative["sections"].items()
+                    for i, record in enumerate(records)]
+
+
+def reorder_evidence_ids(narrative, context):
+    """Correct an evidence id written with its own hyphenated parts in another order.
+
+    Only an id that names nothing supplied, whose parts are exactly those of one supplied id and no other, and only in
+    the citation list: an id misnamed inside the text itself is left for the validator to refuse."""
+    shown, parts = supplied_ids(context), {}
+    for ident in shown:
+        parts.setdefault(tuple(sorted(ident.split("-"))), []).append(ident)
+    repaired, repairs = json.loads(json.dumps(narrative)), []
+    for path, record in prose_records(repaired):
+        refs = record["evidence_ids"]
+        meant = {ref: parts.get(tuple(sorted(ref.split("-"))), []) for ref in refs if ref not in shown}
+        rewritten = [meant[ref][0] if meant.get(ref) else ref for ref in refs]
+        if not meant or any(len(found) != 1 for found in meant.values()) or len(set(rewritten)) != len(refs):
+            continue
+        record["evidence_ids"] = rewritten
+        repairs.append({"path": f"{path}.evidence_ids", "aliases": meant, "from": refs, "to": rewritten,
+                        "rule": EVIDENCE_ID_ORDER})
+    return (repaired, repairs) if repairs else (narrative, [])
+
+
+def name_attention_triggers(narrative, context):
+    """Correct an attention id that is `attention-` and the id of the one row a supplied trigger rests on.
+
+    Only triggers resting on one row are looked up: that row is all they say. A trigger that rests on two (a cross) is
+    never meant by the name of one, also where it shares its row with another. A row that two one-row triggers rest on
+    and a trigger already chosen are left for the validator."""
+    triggers = {trigger["id"] for trigger in context["attention"]}
+    by_row = {}
+    for trigger in context["attention"]:
+        if len(trigger["evidence_ids"]) == 1:
+            by_row.setdefault(f"attention-{trigger['evidence_ids'][0]}", []).append(trigger["id"])
+    repaired, repairs = json.loads(json.dumps(narrative)), []
+    for index, item in enumerate(repaired["attention"]):
+        meant = by_row.get(item["id"], [])
+        if item["id"] in triggers or len(meant) != 1 or any(other["id"] == meant[0] for other in repaired["attention"]):
+            continue
+        repairs.append({"path": f"attention[{index}].id", "aliases": {item["id"]: meant}, "from": item["id"],
+                        "to": meant[0], "rule": ATTENTION_ROW_NAME})
+        item["id"] = meant[0]
+    return (repaired, repairs) if repairs else (narrative, [])
+
+
+NAME_REPAIRS = ((COMPARISON_ALIAS, canonicalize_comparison_aliases), (EVIDENCE_ID_ORDER, reorder_evidence_ids),
+                (ATTENTION_ROW_NAME, name_attention_triggers))
+
+
 def repair_citations(narrative, context, rules):
     """The enabled deterministic repairs (`rules`, read before the request), applied to a copy before validation;
     each is printed and recorded. Never raises on malformed output: it is returned unchanged for the validator."""
-    if context is None or COMPARISON_ALIAS not in rules:
-        return narrative, []
-    try:
-        repaired, repairs = canonicalize_comparison_aliases(narrative, context)
-    except (TypeError, AttributeError, KeyError, ValueError):
-        return narrative, []
+    repairs = []
+    for rule, repair_with in NAME_REPAIRS if context is not None else ():
+        if rule not in rules:
+            continue
+        try:
+            narrative, made = repair_with(narrative, context)
+        except (TypeError, AttributeError, KeyError, ValueError):
+            continue
+        repairs += made
     for repair in repairs:
         print(f"Citation repaired ({repair['rule']}): {repair['path']} "
               + "; ".join(f"{alias} -> {', '.join(pair)}" for alias, pair in repair["aliases"].items()), flush=True)
-    return repaired, repairs
+    return narrative, repairs
 
 
 # Not a repair: nothing is rewritten. While listed, a verdict on an expired watch may cite, beside its horizon print,
 # the daily row of the horizon's own session for its own test (`continuity.session_rows`). Listed nowhere: off.
 HORIZON_DAILY_ROW = "horizon-daily-row.v1"
 OPTIONAL_RECORD = "optional-record.v1"
+# The rule that accepts what would be refused, in the response's own words; an analysis that needed it records it.
+ACCEPTANCE_RULES = (UNTESTABLE_RELATIONSHIP,)
 # What may be withheld, by list: a new watch, an attention item, a new relationship. Nothing else is optional here.
 # A verdict on something carried (`watch_updates`, a relationship with a `carried_id`) and a `changes` item (What
 # changed, the page's account of the earlier read) are never withheld: the reader would lose the news that an earlier
@@ -660,16 +740,30 @@ def withhold_record(narrative, reason, check):
 
 def admit_narrative(narrative, packet, context, schema, rules, depth=None):
     """`validate_narrative`, and with `OPTIONAL_RECORD` enabled one contained second chance (`withhold_record`).
-    Returns the accepted narrative and the withheld records (none or one); a rejection raises the original error."""
-    def check(value):
+    Returns the accepted narrative and what its acceptance rests on: the withheld record (none or one) and each of
+    `ACCEPTANCE_RULES` without which it would have been refused, with that reason. A rejection raises the original
+    error."""
+    def check(value, rules=rules):
         return validate_narrative(value, packet, context, schema, depth=depth, rules=rules)
+
+    def rests_on(value):
+        needed = []
+        for rule in ACCEPTANCE_RULES:
+            if rule not in rules:
+                continue
+            try:
+                check(value, set(rules) - {rule})
+            except ValueError as exc:
+                print(f"Accepted under {rule}", flush=True)  # the log is public: the reason can quote the analyst
+                needed.append(dict(rule=rule, path="relationships", reason=str(exc)))
+        return needed
     try:
-        return check(narrative), []
+        return check(narrative), rests_on(narrative)
     except ValueError as exc:
         contained = withhold_record(narrative, str(exc), check) if OPTIONAL_RECORD in rules and context else None
         if contained is None:
             raise
-        return contained[0], [contained[1]]
+        return contained[0], [contained[1], *rests_on(contained[0])]
 
 
 # Depth fields speak in the Director's labels (docs/analytical-depth-schema.md). A claim that rests on one observation
@@ -861,7 +955,7 @@ def validate_narrative(narrative, packet, context=None, schema=None, depth=None,
     `schema` is the contract actually advertised to the model; by default the edition's profile-bounded one, with the
     analytical-depth object when `depth` (default: the `depth_fields` flag) is on. The depth rules apply exactly when
     the contract holds a `depth` object. `rules` are the enabled rule names (`enabled_repairs`); only
-    `HORIZON_DAILY_ROW` is read here.
+    `HORIZON_DAILY_ROW` and `ACCEPTANCE_RULES` are read here.
     """
     profile = (context or {}).get("edition") or edition_profile(packet["run"]["checkpoint"])
     schema = schema or narrative_schema(profile, depth=depth)
@@ -892,7 +986,7 @@ def validate_narrative(narrative, packet, context=None, schema=None, depth=None,
             raise ValueError("unknown, unavailable, or unsupplied evidence reference: "
                              + ", ".join(sorted(refs - catalog.keys())))
     validate_state(narrative, context, set(catalog), {row["topic"] for row in catalog.values() if "topic" in row},
-                   dated=catalog if HORIZON_DAILY_ROW in rules else None)
+                   rules, dated=catalog if HORIZON_DAILY_ROW in rules else None)
     if with_depth:
         validate_depth(narrative, packet, catalog, context)
     values = {ident: row for ident, row in catalog.items()}

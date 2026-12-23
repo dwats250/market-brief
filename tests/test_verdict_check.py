@@ -68,7 +68,9 @@ def wrote(text, returns=RETURNS):
 
 
 def status(confirmation, run=None, rows=None, **changes):
-    return judge(watch(confirmation, **changes), run or packet(), rows or {})["status"]
+    """The status, with "by price" after it where only a payout nobody can rule out keeps the answer open."""
+    result = judge(watch(confirmation, **changes), run or packet(), rows or {})
+    return result["status"] + (" by price" if result.get("by_price") else "")
 
 
 @pytest.mark.parametrize("text, answer", [
@@ -206,12 +208,12 @@ def test_a_payout_decides_nothing_but_what_happened_in_spite_of_it_stands(text, 
 @pytest.mark.parametrize("text, distance, answer", [
     ("XLY closes above its fifty-session average", 0.8, "met"),
     ("XLY closes below its fifty-session average", 0.8, "not_met"),
-    ("XLY closes above its fifty-session average", -0.8, "payout"),
-    ("XLY closes below its fifty-session average", -0.8, "payout"),
+    ("XLY closes above its fifty-session average", -0.8, "not_met by price"),
+    ("XLY closes below its fifty-session average", -0.8, "met by price"),
     ("XLY closes above its fifty-session average", 0.2, "undecided"),
 ])
 @pytest.mark.parametrize("day", [LATE, "2026-12-23"])  # the ex-date, and a day with the ex-date behind it
-def test_an_average_stands_only_where_the_price_is_above_it(text, distance, answer, day):
+def test_an_average_stands_where_the_price_is_above_it_and_by_price_alone_below(text, distance, answer, day):
     assert on_late(text, averages=(("XLY", distance),), day=day) == answer
 
 
@@ -283,11 +285,11 @@ def on_day(day, target="2027-12-31T14:00:00+00:00"):
     return dict(run=packet(day=day, target=target), horizon=dict(declared="SESSION", expires_session=day))
 
 
-@pytest.mark.parametrize("text", ["XLU closes ahead of SPY", "XLU closes higher", "XLI closes below its 50DMA.",
-                                  "NVDA closes higher"])
+@pytest.mark.parametrize("text", ["XLU closes ahead of SPY", "XLU closes higher", "NVDA closes higher",
+                                  "XLI closes below its 50DMA while XLU closes lower"])
 @pytest.mark.parametrize("day", ["2026-08-19", "2027-03-19", "2027-06-22"])
 def test_nothing_is_said_outside_every_period_of_the_payout_table(monkeypatch, tmp_path, text, day):
-    """A payout the table does not list must never decide a line."""
+    """A payout the table does not list must never decide a line. A test of an average is read by price alone."""
     use_table(monkeypatch, tmp_path)
     assert min(span["from"] for span in TABLE["covered"]) == "2026-08-20"
     assert max(span["through"] for span in TABLE["covered"]) == "2027-03-18"
@@ -305,48 +307,52 @@ def test_an_average_reaching_outside_the_period_may_hold_a_payout(monkeypatch, t
     assert status("SLV closes higher", **on_day("2026-12-23")) == "met"
     assert status("SLV closes higher", **on_day("2026-12-31")) == "met"
     on = dict(horizon=dict(declared="SESSION", expires_session="2026-12-18"))
-    for symbol, distance, answer in (("XLI", -2.0, "payout"), ("XLI", 2.0, "not_met"), ("GLD", -2.0, "met")):
+    for symbol, distance, answer in (("XLI", -2.0, "met by price"), ("XLI", 2.0, "not_met"),
+                                     ("GLD", -2.0, "met")):
         run = packet(day="2026-12-18", averages=((symbol, distance),))
         assert status(f"{symbol} closes below its 50DMA.", run, **on) == answer
 
 
 @pytest.mark.parametrize("symbol, day, answer", [
-    ("XLI", "2026-11-03", "payout"),  # Aug 25 to Nov 3: the payout of Sep 21 is inside
-    ("XLI", "2026-11-30", "payout"),  # Sep 21 to Nov 30: still inside, on its first day
+    ("XLI", "2026-11-03", "met by price"),  # Aug 25 to Nov 3: the payout of Sep 21 is inside
+    ("XLI", "2026-11-30", "met by price"),  # Sep 21 to Nov 30: still inside, on its first day
     ("XLI", "2026-12-01", "met"),  # Sep 22 to Dec 1: none inside
     ("SPY", "2026-11-30", "met"),  # Sep 18 is one session before the first of the fifty
     ("GDX", "2026-11-03", "met"),  # paid once a year, in December
-    ("XLI", "2026-12-21", "payout"),
-    ("GDX", "2026-12-28", "payout"),  # Dec 21
-    ("QQQ", "2026-12-02", "payout"),  # vendors only: it may have paid on another day
+    ("XLI", "2026-12-21", "met by price"),
+    ("GDX", "2026-12-28", "met by price"),  # Dec 21
+    ("QQQ", "2026-12-02", "met by price"),  # vendors only: it may have paid on another day
     ("NVDA", "2026-12-01", "met"),  # Sep 10 is before its fifty sessions, and Dec 2 after them
-    ("NVDA", "2026-12-02", "payout"),
-    ("AMZN", "2026-12-02", "payout"),  # not in the table
+    ("NVDA", "2026-12-02", "met by price"),
+    ("AMZN", "2026-12-02", "met by price"),  # not in the table
 ])
 def test_the_committed_table_reaches_the_averages_of_november(monkeypatch, tmp_path, symbol, day, answer):
     """A close below the average proves nothing while a listed payout is among its fifty sessions, and stands when the
-    issuer's schedule has none there. A run that began before the dates were added is told nothing."""
+    issuer's schedule has none there: until then, and for a run that began before the dates were added, it is said by
+    price alone."""
     use_table(monkeypatch, tmp_path)
     on = dict(horizon=dict(declared="SESSION", expires_session=day))
-    for target, expected in (("2026-12-31T21:00:00+00:00", answer), ("2026-12-22T02:00:00+00:00", "uncovered")):
+    for target, expected in (("2026-12-31T21:00:00+00:00", answer),
+                             ("2026-12-22T02:00:00+00:00", "met by price")):
         run = packet(day=day, averages=((symbol, -2.0),), target=target)
         assert status(f"{symbol} closes below its 50DMA.", run, **on) == expected
 
 
 def test_a_period_counts_only_for_a_run_that_began_after_it_was_added(monkeypatch, tmp_path):
     """14:00 UTC on Dec 22: the wide period was not yet kept, nor was the payout of Sep 21 inside XLI's average. With a
-    period that has no clock the run would call the test met, where the payout could have decided it."""
+    period that has no clock the run would call the test met, payouts or not, where one could have decided it."""
     use_table(monkeypatch, tmp_path)
     on = dict(horizon=dict(declared="SESSION", expires_session="2026-11-30"))
-    for target, answer in (("2026-12-22T14:00:00+00:00", "uncovered"), ("2026-12-23T14:00:00+00:00", "payout")):
+    for target, answer in (("2026-12-22T14:00:00+00:00", "uncovered"), ("2026-12-23T14:00:00+00:00", "met")):
         run = packet(day="2026-11-30", averages=(("XLI", -2.0),), target=target)
-        assert status("XLI closes below its 50DMA.", run, **on) == answer
+        assert status("XLI closes below its 50DMA.", run, **on) == "met by price"
+        assert status("SPY closes lower", run, **on) == answer
     # Nor may a record count when only the period named it too early.
     late = [period(FUNDS, "2026-08-20", "2026-12-31", "2026-12-22T20:03:00+00:00"), period(["SPY"], "2026-08-20",
                                                                                          "2026-12-31")]
     use_table(monkeypatch, tmp_path, covered=late)
     run = packet(day="2026-11-30", averages=(("XLI", -2.0),), target="2026-12-22T14:00:00+00:00")
-    assert status("XLI closes below its 50DMA.", run, **on) == "payout"
+    assert status("XLI closes below its 50DMA.", run, **on) == "met by price"
 
 
 def test_one_instruments_period_says_nothing_of_another(monkeypatch, tmp_path):
@@ -363,7 +369,7 @@ def test_one_instruments_period_says_nothing_of_another(monkeypatch, tmp_path):
 @pytest.mark.parametrize("text, day, answer", [
     ("SPY closes higher", "2027-01-05", "not_met"),
     ("SPY closes higher", "2027-03-18", "not_met"),  # its next date is the third Friday of March
-    ("XLI closes below its 50DMA.", "2027-03-05", "payout"),  # December's dates are inside its average to the end
+    ("XLI closes below its 50DMA.", "2027-03-05", "met by price"),  # December's dates are inside its average to the end
     ("NVDA closes higher", "2027-01-05", "payout"),
     ("GDX closes higher", "2027-01-05", "payout"),
     ("XLU closes higher", "2027-01-05", "payout"),  # no payout before mid-March for years is history, not a schedule
@@ -387,6 +393,8 @@ def test_january_does_not_fall_silent(monkeypatch, tmp_path, text, day, answer):
 def test_a_table_without_a_usable_period_silences_everything(monkeypatch, tmp_path, changes):
     use_table(monkeypatch, tmp_path, **dict(covered=WIDE) | changes)
     assert status("QQQ closes higher") == "uncovered"
+    # But the distance from an average is a price, and needs no table to be read as one.
+    assert status("XLI closes above its 50DMA") == "not_met by price"
 
 
 @pytest.mark.parametrize("confirmation, verdict, said", [
@@ -581,7 +589,8 @@ def test_turning_lower_is_measured_from_where_the_price_stood(before, answer):
 def test_the_check_never_speaks_against_what_the_page_says_the_test_did():
     context = dict(prior_state=dict(watches=[watch("SPY closes higher")], snapshots=[]))
     narrative = dict(watch_updates=[dict(carried_id="w", assessment="strengthened")])
-    for state, said in (("not_met", 1), ("partly_met", 1), ("met", 0), ("too_close", 0), ("evidence_missing", 0)):
+    for state, said in (("not_met", 1), ("partly_met", 1), ("met", 0), ("too_close", 0), ("evidence_missing", 0),
+                        ("payout", 0)):  # the page leaves it open; this line counts payouts
         run = packet()
         run["continuity"] = dict(watch_outcomes=dict(previous=dict(items=[dict(
             id="w", confirmation=dict(state=state), contradiction=dict(state="too_close"))])))
@@ -771,7 +780,7 @@ def test_an_amount_is_used_only_when_held_then_and_on_the_same_shares(monkeypatc
 def test_a_payout_of_known_amount_inside_the_average_is_counted_there():
     day = "2026-12-22"
     horizon = dict(declared="SESSION", expires_session=day)
-    for distance, answer in ((-3.0, "met"), (-0.4, "payout")):
+    for distance, answer in ((-3.0, "met"), (-0.4, "met by price")):
         run = with_history(dict(SPY=-1.0), (("SPY", distance),), day, target="2026-12-23T14:00:00+00:00")
         assert status("SPY closes below its 50DMA", run, horizon=horizon) == answer
     added = verdict_check.added_by_payouts(run, {"SPY"}, day, verdict_check.timestamp("2026-12-23T14:00:00+00:00"),
@@ -886,3 +895,100 @@ def test_what_would_change_a_watch_agrees_with_the_page(state, said):
         id="w", confirmation=dict(state="payout"), contradiction=dict(state=state))])))
     carried = watch("XLRE and XLU stay atop sector returns into the close", **ATOP)
     assert len(found_for("reversed", carried, run)) == said
+
+
+# --- a test of an average below its line: by price alone (Dec 23, 2026, after an independent review) ----------------
+
+ABOVE = "QQQ closes above its fifty-session average"
+FLIP = dict(contradiction="QQQ closes below its fifty-session average")
+
+
+@pytest.mark.parametrize("verdict, confirmation, distance, said", [
+    ("strengthened", ABOVE, -1.35, "this watch\u2019s stated confirmation, \u201c" + ABOVE + "\u201d, was not met"),
+    ("unresolved", ABOVE, -1.35, "what this watch said would change it, \u201c" + FLIP["contradiction"]
+     + "\u201d, happened"),
+    ("weakened", "QQQ closes below its 50DMA", -1.35,
+     "this watch\u2019s stated confirmation, \u201cQQQ closes below its 50DMA\u201d, was met"),
+    ("reversed", ABOVE, -1.35, None), ("weakened", ABOVE, -1.35, None),  # both agree with the price
+    ("strengthened", ABOVE, -0.2, None),  # nearer than SMALL
+])
+def test_a_close_below_an_average_is_said_by_price_alone_and_says_so(verdict, confirmation, distance, said):
+    """Its payout dates are not confirmed, so the check never spoke below the line. The watch and our own page both
+    measure price alone there."""
+    found = found_for(verdict, watch(confirmation, **FLIP), packet(averages=(("QQQ", distance),)))
+    assert [f["text"] for f in found] == ([] if said is None else [
+        f"By closing price alone, {said} on Dec 15 (QQQ \u22121.35% from its 50-day average; payouts not counted)."])
+    assert all(f["by_price"] is True for f in found)
+
+
+def test_a_line_a_payout_could_not_have_changed_says_nothing_of_payouts():
+    found, = found_for("reversed", watch(ABOVE, **FLIP), packet(averages=(("QQQ", 0.9),)))
+    assert found["text"].startswith("On closing prices, ") and "payout" not in found["text"]
+    assert "by_price" not in found
+
+
+@pytest.mark.parametrize("text, returns", [
+    ("QQQ closes above its 50DMA while SPY closes higher", dict(SPY=1.0)),  # a price test beside it
+    ("QQQ closes lower", dict(QQQ=-1.0)), ("SPY closes ahead of QQQ", dict(QQQ=-2.0)),
+])
+def test_only_a_test_of_averages_alone_is_read_by_price(text, returns):
+    assert status(text, packet(RETURNS | returns, averages=(("QQQ", -1.35),))) == "payout"
+
+
+@pytest.mark.parametrize("text, written, close", [
+    ("QQQ holds above its 50DMA through the session", 0.0, 1.0),  # the way there is still not known
+    ("QQQ reclaims its 50DMA", 0.9, 1.0),  # it stood above when this was written
+    ("QQQ reclaims its 50DMA", None, 1.0),
+])
+def test_what_is_open_for_another_reason_stays_open(text, written, close):
+    values = {} if written is None else {"QQQ-intraday": dict(topic="QQQ", value=written)}
+    assert status(text, packet(RETURNS | dict(QQQ=close), averages=(("QQQ", 0.8),)), values=values) == "undecided"
+
+
+def test_two_averages_one_below_give_the_one_that_failed():
+    text = "QQQ and SPY close above their fifty-session averages"
+    found, = found_for("strengthened", watch(text), packet(averages=(("QQQ", -1.35), ("SPY", 1.0))))
+    assert found["text"].endswith("was not fully met on Dec 15 (QQQ \u22121.35% from its 50-day average; "
+                                  "payouts not counted).")
+    # SPY's miss is certain and QQQ's could be a payout: both are named, or the line would read as if QQQ had held.
+    found, = found_for("strengthened", watch(text), packet(averages=(("QQQ", -1.35), ("SPY", -1.0))))
+    assert found["by_price"] and "partly" not in found
+    assert found["text"].startswith("By closing price alone") and found["text"].endswith(
+        "was not met on Dec 15 (QQQ \u22121.35% from its 50-day average; SPY \u22121.00% from its 50-day average; "
+        "payouts not counted).")
+    # One that is certain and one that held need no reserve, nor does one too close to say.
+    for other in (1.0, 0.1):
+        found, = found_for("strengthened", watch(text), packet(averages=(("QQQ", other), ("SPY", -1.0))))
+        assert "by_price" not in found and found["text"].endswith(
+            "was not fully met on Dec 15 (SPY \u22121.00% from its 50-day average).")
+    found, = found_for("strengthened", watch(text.replace("SPY", "AMZN")),
+                       packet(averages=(("QQQ", -1.35), ("AMZN", -1.0))))
+    assert "was not met on Dec 15 (QQQ \u22121.35%" in found["text"]
+
+
+def test_a_reason_that_denies_a_row_we_hold_is_answered_before_a_line_by_price_alone():
+    """Nov 3, 2026: the first is a plain fact, the second needs "payouts not counted" beside it."""
+    carried = watch("SPY recovers strongly", contradiction="QQQ closes below its fifty-session average")
+    run = packet(averages=(("SPY", -2.4), ("QQQ", -1.35)))
+    found, = found_for("unresolved", carried, run, "No SPY close row is available.")
+    assert found["status"] == "row_held"
+    found, = found_for("unresolved", carried, run)
+    assert found["status"] == "change_met" and found["by_price"]
+
+
+@pytest.mark.parametrize("state, said", [("payout", 1), ("not_met", 1), ("met", 0), ("too_close", 0)])
+def test_a_line_by_price_stands_beside_a_page_that_leaves_the_test_open_for_a_payout(state, said):
+    """With `watch_outcomes` on too: "open, payout dates not held" and "not met by price alone" do not disagree."""
+    run = packet(averages=(("QQQ", -1.35),))
+    run["continuity"] = dict(watch_outcomes=dict(previous=dict(items=[dict(
+        id="w", confirmation=dict(state=state), contradiction=dict(state="payout"))])))
+    assert len(found_for("strengthened", watch(ABOVE), run)) == said
+
+
+@pytest.mark.parametrize("text, returns, words", [
+    ("SPY closes higher", {}, "was not met on"), ("SPY and XLK close higher", {}, "was not met on"),
+    ("SPY and SLV close higher", {}, "was not fully met on"),
+])
+def test_a_test_that_failed_whole_is_not_said_to_have_failed_in_part(text, returns, words):
+    found, = found_for("strengthened", watch(text), packet(RETURNS | returns))
+    assert words in found["text"]

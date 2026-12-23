@@ -10,7 +10,8 @@ changes the analyst's words or verdict and never raises: a finding is stored bes
 the page prints it under the verdict as a fact about the test.
 
 Silence is the default. No finding is made for: a test with any word outside the grammar ("holds most of its gain",
-"near", "sharply", "further"); a session outside every period of the payout table (`config/ex_dates.json`, `covered`);
+"near", "sharply", "further"); a session outside every period of the payout table (`config/ex_dates.json`, `covered`),
+unless the test is of averages alone (below);
 a watch still running, or whose horizon is not a regular close; a missing daily row; a value nearer to the
 line than the project's SMALL magnitude (`config/magnitude.json`), or a daily row and horizon print that disagree; a
 result a payout could have made (below). "Weakened" and "reversed" are the analyst's choice of strength, so the
@@ -24,6 +25,11 @@ A payout can only lower a price from its ex-date on, so counting it can only rai
 the earlier closes an average is made of, only raise the distance from that average. A fund that may have made one
 (`_may_have_paid`) is therefore still above a line it closed above, and still ahead of an instrument that made none;
 that it closed below, or behind, decides nothing. Between two funds that may both have made one, nothing is decided.
+
+One test is read all the same, by price alone: that an instrument stands above, or below, its average. The watch and the
+pages' own figure measure price there, and silence would leave a wrong verdict on QQQ, whose dates are never confirmed,
+without a word for good. Where nothing but a possible payout keeps a test of averages alone open, `judge` takes the
+answer of the prices (`by_price`), and the sentence says "by closing price alone" and "payouts not counted".
 
 Some plain words can be decided one way only, and then only that way is ever said. "Holds its gain" is refuted by a
 price below the prior close. It is proved only by a gain at least as large as when the watch was written, whatever share
@@ -626,8 +632,9 @@ def so_far(watch, packet, prior_rows):
 
 def judge(watch, packet, prior_rows, key="confirmation"):
     """`dict(status, ...)` for one carried watch's confirmation, or the other side with `key`: `met`, `not_met`, or why
-    there is no answer (`running`, `horizon`, `unread`, `payout`, `uncovered`, `undecided`). `prior_rows` are the saved
-    prints the analyst was given."""
+    there is no answer (`running`, `horizon`, `unread`, `payout`, `uncovered`, `undecided`). `by_price` marks an answer
+    that counts no payout, given only where one may have been made and every clause is about an average. `prior_rows`
+    are the saved prints the analyst was given."""
     horizon = watch.get("horizon") or {}
     if watch.get("lifecycle") != "expired":
         return dict(status="running")
@@ -641,7 +648,8 @@ def judge(watch, packet, prior_rows, key="confirmation"):
     rows, daily, averages = bars(packet, day)
     prints = {row["topic"]: row["value"] for ref in [*watch.get("horizon_refs", []), *watch.get("comparator_refs", [])]
               if (row := prior_rows.get(ref)) and ref.endswith("-intraday")}
-    if not _kept(day, day, as_of):
+    averages_alone = all(clause["kind"] == "average" for clause in clauses)
+    if not _kept(day, day, as_of) and not averages_alone:
         return dict(status="uncovered", session=day)
     # The completed bars and the last prints before the close, which the analyst was shown, must give the same answer.
     parts = weigh(clauses, [(daily, averages), ({**daily, **prints}, averages)], day, as_of,
@@ -649,9 +657,15 @@ def judge(watch, packet, prior_rows, key="confirmation"):
                       watch.get("values") or {}).items() if ident.endswith("-intraday")}), premarket=before_open(watch),
                   added=added_by_payouts(packet, named(clauses), day, as_of, daily))
     result = _together(part["answer"] for part in parts)
-    if result is None:
-        on_price = _together(part["on_price"] for part in parts)
-        return dict(status="undecided" if on_price is None else "payout", session=day)
+    by_price = False
+    # Also when one average's miss is certain and another's may be a payout: the first named alone reads as if the
+    # second had held.
+    if result is None or (averages_alone and result is False and any(
+            part["answer"] is None and part["on_price"] is False for part in parts)):
+        result = _together(part["on_price"] for part in parts)
+        if result is None or not averages_alone:
+            return dict(status="undecided" if result is None else "payout", session=day)
+        by_price, parts = True, [dict(part, answer=part["on_price"], holds=part["on_price"]) for part in parts]
     facts = {}
     for at, part in enumerate(parts):
         kind = "dma50" if part["test"] == "average" else "daily"
@@ -668,6 +682,7 @@ def judge(watch, packet, prior_rows, key="confirmation"):
     # A test fails with one of its parts; `partly` says that not every one is known to have failed.
     partly = result is False and not all(part["answer"] is False for part in parts if not part["beside"])
     return dict(status="met" if result else "not_met", session=day, **(dict(partly=True) if partly else {}),
+                **(dict(by_price=True) if by_price else {}),
                 facts=[fact for fact in facts if fact["holds"] is result])
 
 
@@ -680,17 +695,19 @@ def bars(packet, day):
 
 
 def _agrees(settled, ident, result):
-    """Whether `result` says no other than what `outcomes` has settled of that side, if it has."""
+    """Whether `result` says no other than what `outcomes` has settled of that side, if it has. A side it leaves open
+    for a payout alone is no other than an answer that counts none and says so."""
     status = result["status"] if result["status"] in ("met", "not_met") else "undecided"
-    return settled.get(ident, status) == status
+    held = settled.get(ident, status)
+    return held == status or (held == "payout" and (status == "undecided" or bool(result.get("by_price"))))
 
 
 def _settled(packet, key="confirmation"):
-    """`{watch id: met, not_met or undecided}` for the confirmations (or the other sides) `outcomes` has settled on this
-    edition."""
+    """`{watch id: met, not_met, payout or undecided}` for the confirmations (or the other sides) `outcomes` has
+    settled on this edition."""
     held = ((packet.get("continuity") or {}).get("watch_outcomes") or {}).get("previous") or {}
     return {item["id"]: {"met": "met", "not_met": "not_met", "partly_met": "not_met",
-                         "not_fully_met": "not_met"}.get(
+                         "not_fully_met": "not_met", "payout": "payout"}.get(
         item[key]["state"], "undecided") for item in held.get("items", [])}
 
 
@@ -728,6 +745,8 @@ def findings(packet, narrative, context, enabled=None):
                 else:
                     result = denied(update, watch, packet) or (
                         so_far(watch, packet, prior_rows) if said in ("weakened", "reversed") else None)
+            if result and result.get("by_price"):  # a row the reason calls missing needs no such reserve
+                result = denied(update, watch, packet) or result
             if result:
                 finding = dict(path=f"watch_updates[{index}]", carried_id=update["carried_id"],
                                assessment=update["assessment"], **result)
@@ -759,6 +778,8 @@ def sentence(finding, confirmation):
     day = date.fromisoformat(finding["session"])
     ranked = any(fact["test"] == "rank" for fact in finding["facts"])
     status, words = finding["status"], f"“{confirmation.strip().rstrip('.')}”"
+    basis, reserve = (("By closing price alone", "; payouts not counted") if finding.get("by_price")
+                      else ("On closing prices", ""))
     if status == "row_held":
         return f"This edition does hold the close of {day:%b} {day.day}: " + "; ".join(parts) + "."
     if status == "true_so_far":
@@ -768,9 +789,9 @@ def sentence(finding, confirmation):
     if status in CHANGE:
         did = ("happened" if status == "change_met" else
                "did not fully happen" if finding.get("partly") else "did not happen")
-        return (f"On closing prices, what this watch said would change it, {words}, "
+        return (f"{basis}, what this watch said would change it, {words}, "
                 f"{did} on {day:%b} {day.day} ("
-                + "; ".join(parts) + ").")
-    return (f"On closing prices, this watch’s stated confirmation, {words}, "
-            f"was {'met' if status == 'met' else 'not fully met'} on {day:%b} {day.day} ("
-            + "; ".join(parts) + ("; compared with all eleven sector funds" if ranked else "") + ").")
+                + "; ".join(parts) + f"{reserve}).")
+    did = "met" if status == "met" else "not fully met" if finding.get("partly") else "not met"
+    return (f"{basis}, this watch’s stated confirmation, {words}, was {did} on {day:%b} {day.day} ("
+            + "; ".join(parts) + ("; compared with all eleven sector funds" if ranked else "") + f"{reserve}).")

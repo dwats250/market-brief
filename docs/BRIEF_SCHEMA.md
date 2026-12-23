@@ -161,9 +161,10 @@ evidence they were made from.
 
 `verdict_checks` (flag `verdict_check` in `config/experiments.json`, off; absent when there is nothing to say) lists,
 in the interpretation record, each verdict on an expired watch whose own stated confirmation the completed session
-contradicts: `strengthened` though it was not fully met, or any other verdict though it was met. Each entry has
+contradicts: `strengthened` though it was not met, or not fully, or any other verdict though it was met. Each entry has
 `path`, `carried_id`, `assessment`, `status`, `session`, `facts` (the instruments that decide it), `partly` (only when a
-part failed and not every part is known to have: the sentence then says "did not fully happen")
+part failed and not every part is known to have: the sentence then says "not fully met" or "did not fully happen"),
+`by_price` (below)
 and `text`, the sentence printed under the verdict on this page and on every refresh that carries the analysis. The
 other statuses: `change_not_met` (`reversed`, but what the watch said would change it did not happen, and its
 confirmation is not known to have failed), `change_met` (`strengthened` or `unresolved`, but it did happen), `row_held`
@@ -174,11 +175,16 @@ every word of it is in the grammar of `market_brief.verdict_check`. Anything els
 result nearer to the line than the SMALL magnitude of `config/magnitude.json` (0.25 points), a session outside every
 period in `covered` of `config/ex_dates.json`, and a result that a payout could have made. A payout can only lower a
 fund's price, so a fund that closed above a line, or ahead of an instrument that made no payout, did so whatever the
-payout was; that it closed below or behind decides nothing. A closing price cannot prove a test about the way there:
+payout was; that it closed below or behind decides nothing. **One test is read all the same, by price alone:** that
+an instrument stands above or below its average, when every part of the test is about an average and only a possible
+payout keeps it open, or keeps one failed average open beside another whose miss is certain, so that both are named;
+inside `covered` or not. The watch and the page's own figure measure price there. The entry then has `by_price: true` and its sentence begins "By closing price alone" and ends "payouts not counted". A reason that
+denies a row this run holds (`row_held`) is answered first. A closing price cannot prove a test about the way there:
 "through the session", or "stays", "holds", "remains", "trades" or "is" with "into the close" or "to the close", can
 be refuted by it and is otherwise left without a word. "Closes", "turns", "falls", "slips", "reclaims", "recovers" and
 comparisons of the day ("beats", "leads", "outperforms") are read at the close, but "keeps leading" is not. Two limits
-are accepted and are why the line begins "On closing prices": "stays higher" with no word of time is read at the
+are accepted and are why the line begins "On closing prices" (or "By closing price alone"): "stays higher" with no word
+of time is read at the
 close, and "turns positive", "reclaims" or "trades above", unless "in the session" is added, is refuted by the close
 although an earlier hour may have met it. An instrument may have made a payout when a record of any status lists it, or
 when no period of `covered` that names it holds all the days asked about: the session, or an average's fifty sessions.

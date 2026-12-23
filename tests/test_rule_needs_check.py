@@ -58,3 +58,24 @@ def test_the_check_speaks_on_what_the_rule_lets_in_with_the_committed_payout_tab
         for verdict in ("strengthened", "weakened", "reversed")}
     assert carried["horizon"]["expires_at"] == CLOSES[day]
     assert said == dict(strengthened=[], weakened=[("met", day)], reversed=[("met", day)])
+
+
+@pytest.mark.parametrize("symbol, day, target", [
+    ("QQQ", "2026-12-24", "2026-12-28T14:02:00+00:00"),  # payout dates never confirmed
+    ("NVDA", "2026-12-24", "2026-12-28T14:02:00+00:00"), ("GDX", "2026-12-30", "2026-12-31T14:02:00+00:00"),
+    # The table is over:
+    ("XLK", "2027-01-04", "2027-01-05T14:02:00+00:00"), ("SPY", "2027-04-01", "2027-04-02T14:02:00+00:00"),
+])
+def test_the_check_speaks_on_a_close_below_the_average_too(symbol, day, target):
+    """Whatever the payout table holds: what the rule lets in must not stand there unmarked when the price denies it."""
+    ref = f"previous_close:{symbol}-intraday"
+    carried = dict(watch(f"{symbol} closes above its fifty-session average.", f"{symbol} closes below it.", day,
+                         f"{day}T21:00:00+00:00"), evaluability="assessable", horizon_refs=[ref], values={})
+    packet = dict(run=dict(target_time=target, session=dict(date=target[:10], previous_session=day)), history=[],
+                  derived=[dict(id=f"{symbol}-{kind}", topic=symbol, status="AVAILABLE", observed_at=day, value=value)
+                           for kind, value in (("daily", -1.0), ("dma50", -2.0))])
+    said = {verdict: [(found["status"], found["by_price"]) for found in verdict_check.findings(
+        packet, dict(watch_updates=[dict(carried_id="w", assessment=verdict, reason="r")]),
+        dict(prior_state=dict(watches=[carried], snapshots=[dict(ref=ref, topic=symbol, value=-1.0)])), True)]
+        for verdict in ("strengthened", "weakened", "reversed", "unresolved")}
+    assert said == dict(strengthened=[("not_met", True)], weakened=[], reversed=[], unresolved=[("change_met", True)])

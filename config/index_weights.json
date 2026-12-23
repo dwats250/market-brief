@@ -1,0 +1,57 @@
+{
+  "schema": "mb-index-weights/1",
+  "fund": "SPY",
+  "as_of": "2026-09-30",
+  "filed": "2026-11-25",
+  "max_age_days": 190,
+  "note": "Company shares behind 1,000 SPY units on `as_of`, and their weight that day. Used for ESTIMATES only (`market_brief.beneath`). Rebuild with tools/index_weights.py when the next filing is out, and at once after a share split of any company here.",
+  "source": {
+    "document": "Form N-PORT-P, SPDR S&P 500 ETF Trust",
+    "accession": "0001410368-26-123764",
+    "url": "https://www.sec.gov/Archives/edgar/data/884394/000141036826123764/primary_doc.xml",
+    "sha256": "ecebbcc4a3b06225e54095d7c2eda12a4e4c9d46a512e8c2c923f8630af924ec",
+    "unit_value_from": "Form N-30D filed 2026-11-27, accession 0001193125-26-480231"
+  },
+  "companies": {
+    "NVDA": {
+      "per_1000_units": 279.7043,
+      "weight_pct": 8.38
+    },
+    "AAPL": {
+      "per_1000_units": 168.6795,
+      "weight_pct": 7.369
+    },
+    "MSFT": {
+      "per_1000_units": 85.8238,
+      "weight_pct": 5.775
+    },
+    "AMZN": {
+      "per_1000_units": 113.451,
+      "weight_pct": 3.708
+    },
+    "GOOG": {
+      "per_1000_units": 122.7591,
+      "weight_pct": 5.517
+    },
+    "META": {
+      "per_1000_units": 25.4873,
+      "weight_pct": 2.425
+    },
+    "AVGO": {
+      "per_1000_units": 54.9897,
+      "weight_pct": 2.533
+    },
+    "TSLA": {
+      "per_1000_units": 32.5703,
+      "weight_pct": 1.516
+    },
+    "MU": {
+      "per_1000_units": 13.054,
+      "weight_pct": 1.824
+    },
+    "AMD": {
+      "per_1000_units": 18.866,
+      "weight_pct": 1.514
+    }
+  }
+}

@@ -127,27 +127,59 @@ without an analysis therefore carries `data-earlier-analysis="published"` on its
 carried that mark. `none_accepted_today` reads it, so `first` is not claimed and the previous session's watches are not
 given out a second time. No reader sees it, and Amon Hen's pages do not have it.
 
+### How a watch ended
+
+`continuity.watch_outcomes` (flag `watch_outcomes` in `config/experiments.json`, off; absent when there is nothing
+to say) holds how each accepted watch's own two tests ended, settled by the edition that holds the prices, analysis
+or not (`market_brief.outcomes`; one grammar and one judge with `verdict_check`). `rule` is its version; `today`
+lists this session's settled watches, `pending` those not due, and `previous` {`session`, `items`} the previous
+session's closing watches up to the 10:02 edition; `groups` is the text of the page, printed as stored. An item
+keeps the watch as written and, for `confirmation` and `contradiction`, `words`, `state`, `why`, `parts` and
+`evidence` (value, row reference, clock, status). `basis` says which prices: `closing_prints` (the last fifteen
+minutes), `completed_bars` (the next morning), `either_side` (one from the last half hour before the end of the
+opening hour and one after it) or `edition` (the first after the horizon). `settled` is the run that did it and,
+when a completed bar changed the answer of the close, `earlier` keeps the first one.
+
+States: `met`, `partly_met` (a companion, "alongside NVDA", that did its part is not a part that came true),
+`not_met` (the page says "not met" when every part is known to have failed, else "not fully met"), `too_close`
+(within SMALL of `config/magnitude.json`, or two prices held disagree), `payout` (a possible payout could change the
+answer), `evidence_missing` (no price, or the words ask about the time before the horizon, which is not checked) and
+`needs_judgement` (words no rule reads). For `payout` the page says which it is: a date listed for the instrument,
+or no confirmed dates held for it. "Holds its gain" and "gives back its gain" are settled only when the price is known
+to have been up when the watch was written, in the same session; the first is met only by a gain at least as large as
+then. "Turns higher" is left open where a payout was possible: it alone may be why the price stood lower before. When
+a test is open for several reasons, one that would leave it open without a payout is given before the payout. A price
+of an earlier moment than the close carries its clock, in the line and in the note. They are about the words of the
+test, never about the idea or the analyst.
+
+The edition state keeps the record without `groups` (`observed.watch_outcomes`), so a later page never works it out
+again. A page without an analysis stores no state, and the next edition settles the same bars again. The record is
+in neither the interpretation record nor the analyst's context; both change only in `evidence_hash`, the seal of the
+evidence they were made from.
+
 ### A verdict the closing prices contradict
 
-`verdict_checks` (flag `verdict_check` in `config/experiments.json`, off; absent when there is nothing to say) lists, in
-the interpretation record, each verdict on an expired watch whose own stated confirmation the completed session
-contradicts: `strengthened` though it was not fully met, or any other verdict though it was met. Each entry has `path`,
-`carried_id`, `assessment`, `status` (`met`, `not_met`), `session`, `facts` (the instruments that decide it) and `text`,
-the sentence printed under the verdict on this page and on every refresh that carries the analysis. The verdict, its
-reason and the analyst's request are never changed, and no analysis is refused. A test is read only when every word of
-it is in the grammar of `market_brief.verdict_check`. Anything else is left without a word, and so is a result nearer to
-the line than the SMALL magnitude of `config/magnitude.json` (0.25 points), a session outside the `covered` period of
-`config/ex_dates.json`, and a result that a payout could have made. A payout can only lower a fund's price, so a fund
-that closed above a line, or ahead of an instrument that made no payout, did so whatever the payout was; that it closed
-below or behind decides nothing. A closing price cannot prove a test about the way there: "through the session", or
-"stays", "holds", "remains", "trades" or "is" with "into the close" or "to the close", can be refuted by it and is
-otherwise left without a word. "Closes", "turns", "falls", "reclaims" and comparisons of the day ("beats",
-"outperforms") are read at the close. Two limits are accepted and are why the line begins "On closing prices": "stays
-higher" with no word of time is read at the close, and "turns positive", "reclaims" or "trades above", unless "in the
-session" is added, is refuted by the close although an earlier hour may have met it. A fund may have made one when a
-record of any status lists it, on any day when no issuer's schedule in the table covers it (individual shares, and QQQ,
-whose one date comes from vendors), or, for an average, when its fifty sessions reach outside the period. The absence of
-an entry does not mean that a verdict was found right.
+`verdict_checks` (flag `verdict_check` in `config/experiments.json`, off; absent when there is nothing to say) lists,
+in the interpretation record, each verdict on an expired watch whose own stated confirmation the completed session
+contradicts: `strengthened` though it was not fully met, or any other verdict though it was met. Each entry has
+`path`, `carried_id`, `assessment`, `status` (`met`, `not_met`), `session`, `facts` (the instruments that decide it)
+and `text`, the sentence printed under the verdict on this page and on every refresh that carries the analysis. The
+verdict, its reason and the analyst's request are never changed, and no analysis is refused. A test is read only when
+every word of it is in the grammar of `market_brief.verdict_check`. Anything else is left without a word, and so is a
+result nearer to the line than the SMALL magnitude of `config/magnitude.json` (0.25 points), a session outside every
+period in `covered` of `config/ex_dates.json`, and a result that a payout could have made. A payout can only lower a
+fund's price, so a fund that closed above a line, or ahead of an instrument that made no payout, did so whatever the
+payout was; that it closed below or behind decides nothing. A closing price cannot prove a test about the way there:
+"through the session", or "stays", "holds", "remains", "trades" or "is" with "into the close" or "to the close", can
+be refuted by it and is otherwise left without a word. "Closes", "turns", "falls", "slips", "reclaims", "recovers" and
+comparisons of the day ("beats", "leads", "outperforms") are read at the close, but "keeps leading" is not. Two limits
+are accepted and are why the line begins "On closing prices": "stays higher" with no word of time is read at the
+close, and "turns positive", "reclaims" or "trades above", unless "in the session" is added, is refuted by the close
+although an earlier hour may have met it. An instrument may have made a payout when a record of any status lists it, or
+when no period of `covered` that names it holds all the days asked about: the session, or an average's fifty sessions.
+Each entry of `covered` has `symbols`, `from`, `through`, `sources` and `admitted_at`, and a run knows only those
+added before it began. QQQ, whose dates come from vendors, is in none. The absence of an entry does not mean that a
+verdict was found right.
 Pages print the stored `text`, so turning the flag off never changes an edition already written. A reader that does not
 know the key ignores it and shows the verdict alone.
 

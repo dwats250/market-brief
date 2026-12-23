@@ -14,17 +14,17 @@ code (3), so a successful workflow cannot conceal a source that stays down.
 A further verdict (MI-ARCHIVE-PRODUCTION-01) exists only once the private archive push is switched on: a checkpoint
 whose receipt records a failed or timed-out push (the step never fails its run) fails the audit with exit code 6.
 Its precedence is the lowest of these failure codes (1 missed wake, 5 silent publication, 4 synthesis or alarm, 3
-source, 6 archive; only the incomplete session, 7, ranks below it), and no verdict hides another: every verdict line
-is always reported. Two archive findings are report-only and never change an exit code (MI-CONVERGENCE-05 WP1):
-`ARCHIVE WRITE /` (a v2 run-archive write that failed and left the run folder a v1 archive) and, inside the
-`ARCHIVE /` line, the sweep's quarantined and accepted-without-digest artifacts.
+source, 6 archive; only the incomplete session, 7, and the end of the payout dates, 8, rank below it), and no verdict
+hides another: every verdict line is always reported. Two archive findings are report-only and never change an exit
+code (MI-CONVERGENCE-05 WP1): `ARCHIVE WRITE /` (a v2 run-archive write that failed and left the run folder a v1
+archive) and, inside the `ARCHIVE /` line, the sweep's quarantined and accepted-without-digest artifacts.
 
 A last verdict (MI-FOUNDATION-02 DB-02) counts the session as N of M checkpoints complete and names every shortfall: a
 page not published by a successful run (including one committed but superseded before deployment, and a close
 recorded without a page), a PREMARKET or OPEN_30M analysis not accepted (a data-only or degraded page is a page, not an
 analysis), a run whose evidence was not retained, a regular-hours checkpoint that did not collect a valid current SPY
 and QQQ print, and a delivery the receipt records as failed. Any shortfall fails the audit with exit code 7, below
-every other code, and the `SESSION /` line is reported in every case. Delivery to a reader is not checked here: a
+every other code but 8, and the `SESSION /` line is reported in every case. Delivery to a reader is not checked here: a
 receipt records the Pages deployment only.
 
 The benchmark fact (MI-FOUNDATION-02-R1) is judged by the audit from the facts the receipt's versioned record states,
@@ -37,6 +37,12 @@ regular-hours page whose receipt has no record, a null one, an unreadable one or
 A session with no declaring receipt is legacy: its benchmark fact is unknown, which is neither complete nor failed. A
 `LEGACY SESSION /` headline says so, the session's completeness is "not established", pages, analyses and retained
 runs are still counted and judged on their own, and the unknown alone does not change the exit code (see `audit`).
+
+A warning that is not about the session (MI-CHRISTMAS-03): the payout dates kept in `config/ex_dates.json` run out, and
+after the last covered day a missing payout note on a page says nothing. From PAYOUT_NOTICE sessions before that day
+every audit adds a `PAYOUT DATES /` line; it is report-only, except that the audit of the last covered session itself
+fails with exit code 8, below every other code, so that the existing failure email goes out once
+(`payout_dates_verdict`). It stops when the next schedule is entered.
 
 Two paths answer exit 0 without auditing completeness, and say `NOT AUDITED` (MI-FOUNDATION-02 review B6): a session
 audited before its close plus grace, and a call without a payload reader (`gh_bytes`, a library path; the CLI supplies
@@ -53,10 +59,11 @@ import json
 import math
 import re
 import zipfile
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import exchange_calendars as xcals
 
+from . import ex_dates
 from .continuity import WORKFLOW_PATH, own_repository_run
 from .evidence import timestamp
 from .receipts import BENCHMARK_DECLARATION, BENCHMARK_RECORD_VERSION, RECEIPT_SCHEMA
@@ -107,6 +114,13 @@ ARCHIVE_FAILURE = 6
 # delivery. Before it, 8 of 9 pages from a red run, a rejected OPEN_30M or PREMARKET with a page, and a page superseded
 # before deployment all exited 0.
 INCOMPLETE_SESSION = 7
+# MI-CHRISTMAS-03. The payout dates of `config/ex_dates.json` run out: said from this many sessions before the last
+# covered one, and the audit of that session fails, once, with the lowest precedence (`payout_dates_verdict`).
+PAYOUT_NOTICE = 10
+PAYOUT_DATES_END = 8
+# The funds the pages show whose issuers publish a year of dates ahead: these are the ones that can run out. QQQ is in
+# no period (vendors only), and companies announce one quarter at a time, so their periods always end soon.
+PAYOUT_FUNDS = ex_dates.SECTOR_FUNDS | {"SPY", "GDX"}
 # The premarket run has no current ETF print on this feed (no IEX trade yet: 2026-12-17 shows SPY absent and QQQ
 # STALE at 09:02 ET), so it is never short of a benchmark; every later checkpoint is a regular-hours page.
 BENCHMARK_EXEMPT = ("PREMARKET",)
@@ -623,6 +637,61 @@ def archive_write_verdict(session_date, expected, receipts):
             + "; ".join(failed))
 
 
+def payout_ends(session_date, now):
+    """`{fund: last day}` for PAYOUT_FUNDS: how far the payout table keeps every date of each fund, from the audited
+    session on and without a trading day between two periods, or, for a fund whose periods are over, when the last one
+    ended. A fund whose periods all begin later is left out: a session from before the table has nothing to run out."""
+    if not ex_dates.load()[0]:
+        raise ValueError("payout table unusable")
+    calendar, spans = xcals.get_calendar("XNYS"), json.loads(ex_dates.CONFIG.read_text())["covered"]
+    spans = sorted((s["from"], s["through"], tuple(s["symbols"])) for s in spans if timestamp(s["admitted_at"]) <= now)
+    ends = {}
+    for fund in sorted(PAYOUT_FUNDS):
+        for start, end, symbols in spans:
+            if fund not in symbols:
+                continue
+            held = ends.get(fund)
+            # A period joins the one before it when no session lies between them; a later one is not reached yet.
+            reached = session_date if held is None or held < session_date else calendar.date_to_session(
+                (date.fromisoformat(held) + timedelta(days=1)).isoformat(), "next").date().isoformat()
+            if start <= reached:
+                ends[fund] = max(end, held or end)
+    return ends
+
+
+def payout_dates_verdict(session_date, now):
+    """`(line or None, whether this is the last covered session of a fund)`.
+
+    The last covered day is the earliest end among PAYOUT_FUNDS. A fund that ran out unattended does not hide the next
+    end: each day on which some of them end is announced by itself. Never raises: a warning must not cost an audit."""
+    try:
+        calendar, today = xcals.get_calendar("XNYS"), date.fromisoformat(session_date)
+        ends, parts, last = payout_ends(session_date, now), [], False
+        for end in sorted(set(ends.values())):
+            if date.fromisoformat(end) > today + timedelta(days=40):
+                continue  # far more than PAYOUT_NOTICE sessions, and possibly past the calendar's own end
+            final = calendar.date_to_session(end, "previous")
+            left = len(calendar.sessions_in_range(session_date, final)) - 1  # -1: it is over
+            if left > PAYOUT_NOTICE:
+                continue
+            funds = {fund for fund in ends if ends[fund] == end}
+            names = sorted(funds - ex_dates.SECTOR_FUNDS if ex_dates.SECTOR_FUNDS <= funds else funds)
+            names += ["the eleven sector funds"] if ex_dates.SECTOR_FUNDS <= funds else []
+            names = " and ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
+            when, after = date.fromisoformat(end), calendar.next_session(final)
+            last = last or left == 0
+            parts.append(f"{'ended' if left < 0 else 'end'} {when:%b} {when.day}, {when.year} for {names}: from "
+                         f"{after:%b} {after.day} a missing payout note says nothing"
+                         + (" (this is the last covered session)" if left == 0 else ""))
+        if not parts:
+            return None, False
+        return (f"PAYOUT DATES / {session_date} / " + "; ".join(parts) + ". Enter the issuer's next schedule in "
+                "config/ex_dates.json, as records and a new period in `covered`"), last
+    except Exception as exc:  # noqa: BLE001 - any at all
+        return (f"PAYOUT DATES / {session_date} / not checked ({type(exc).__name__}): config/ex_dates.json could not "
+                "be read, and then no page names a payout"), False
+
+
 def list_artifacts(gh_json, repository, session_date, earliest=None):
     """This repository's artifacts, newest first, down to the day before the session (or before `earliest`, the
     previous session whose analyst opportunities are also read). A listing that hits MAX_PAGES before reaching that
@@ -727,7 +796,8 @@ def audit(now, gh_json, repository, session_date=None, branch="main", gh_bytes=N
     4: a sustained synthesis failure or an operational alarm (`SYNTHESIS FAILURE /`); 5: a run that concluded success
     and published no page (`PUBLICATION FAILURE /`); 6: every wake was observed and nothing above is failing, but a
     private-archive push failed (`ARCHIVE FAILURE /`); 7: nothing above, but the session is below complete
-    (`INCOMPLETE SESSION /`). Precedence: 1, 5, 4, 3, 6, 7; every verdict line is reported whatever the code. A missed
+    (`INCOMPLETE SESSION /`); 8: nothing above, and the payout dates end with this session (`PAYOUT DATES END /`).
+    Precedence: 1, 5, 4, 3, 6, 7, 8; every verdict line is reported whatever the code. A missed
     wake keeps exit 1 and no headline, whatever the sources did. The wake verdict comes next, then the separate
     publication verdict (`PUBLICATION / ...`), the session's completeness (`SESSION / ...`) and the source verdict
     (`SOURCES / ...`).
@@ -879,13 +949,20 @@ def audit(now, gh_json, repository, session_date=None, branch="main", gh_bytes=N
         headline.append(incomplete)
     if legacy:
         headline.append(legacy)
+    # Not about this session: the kept payout dates run out. A line near their end; the last covered session fails, only
+    # when this audit read the receipts (an audit without them says that its exit 0 is not a pass).
+    payout_line, payout_last = payout_dates_verdict(session_date, now)
+    payout_last = payout_last and gh_bytes is not None
+    if payout_last:
+        headline.append(payout_line.replace("PAYOUT DATES / ", "PAYOUT DATES END / ", 1))
     verdicts = [publication, session_line, sources_line, synthesis_line, *([archive_line] if archive_line else []),
-                *([write_line] if write_line else [])]
+                *([write_line] if write_line else []), *([payout_line] if payout_line else [])]
     if missing:
         return 1, [f"MISSED / {session_date} / {len(missing)} of {len(expected)} checkpoints left no receipt from "
                    "their wake: " + ", ".join(missing), *verdicts, *lines]
     code = (SILENT_FAILURE if silent else SYNTHESIS_FAILURE if synthesis_failing else SOURCE_FAILURE if failing
-            else ARCHIVE_FAILURE if unarchived else INCOMPLETE_SESSION if incomplete else 0)
+            else ARCHIVE_FAILURE if unarchived else INCOMPLETE_SESSION if incomplete
+            else PAYOUT_DATES_END if payout_last else 0)
     return code, [*headline, f"AUDIT / {session_date} / all {len(expected)} checkpoints left a receipt (all wakes "
                   "observed; wakes only, not publication)", *verdicts, *lines]
 
@@ -936,7 +1013,8 @@ AUDIT_WORKFLOW_PATH = ".github/workflows/receipt-audit.yml"
 PUNCTUAL_TITLE = "Receipt audit {} (punctual)"
 VERDICT_STEP = "Audit verdict reached"
 # The exit codes `audit` returns with a verdict: a pass and every shortfall. Exit 2 (the audit could not verify) is not.
-VERDICT_CODES = (0, 1, SOURCE_FAILURE, SYNTHESIS_FAILURE, SILENT_FAILURE, ARCHIVE_FAILURE, INCOMPLETE_SESSION)
+VERDICT_CODES = (0, 1, SOURCE_FAILURE, SYNTHESIS_FAILURE, SILENT_FAILURE, ARCHIVE_FAILURE, INCOMPLETE_SESSION,
+                 PAYOUT_DATES_END)
 # Headlines that are not a verdict: an error, or nothing was checked.
 NOT_A_VERDICT = ("AUDIT ERROR /", "NOT AUDITED /", "AUDIT / nothing to audit")
 # Only runs on the ref the scheduler dispatches (`main`) count; a step of the same name on any other branch does not.

@@ -18,7 +18,17 @@
     "distribution_note": false,
     "breadth_line": false,
     "verdict_check": false,
-    "first_analysis_wording": false
+    "first_analysis_wording": false,
+    "watch_outcomes": false,
+    "target_range_line": false,
+    "nyfed_notice": false,
+    "absent_credit_liquidity": false,
+    "official_background": false,
+    "beneath_prices": false,
+    "beneath_participation": false,
+    "beneath_contribution": false,
+    "beneath_markets": false,
+    "beneath_records": false
   },
   "analysis": {
     "context_projection": false,
@@ -30,7 +40,8 @@
     "distribution_context": true,
     "raised_input_limit": true,
     "horizon_row_names": false,
-    "carry_past_premarket": false
+    "carry_past_premarket": false,
+    "carry_past_close": false
   },
   "session_timeline": {},
   "distribution_note": {
@@ -38,5 +49,21 @@
   },
   "breadth_line": {
     "from_session": null
+  },
+  "target_range_line": {
+    "from_session": null
+  },
+  "nyfed_notice": {
+    "from_session": null
+  },
+  "absent_credit_liquidity": {
+    "from_session": null
+  },
+  "official_background": {
+    "from_session": null
+  },
+  "beneath": {
+    "from_session": null,
+    "rights": "private"
   }
 }

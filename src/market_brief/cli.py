@@ -11,7 +11,17 @@ import webbrowser
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from . import __version__, editorial, experiments, glance, payouts, run_archive
+from . import (
+    __version__,
+    beneath,
+    editorial,
+    experiments,
+    glance,
+    official_background,
+    outcomes,
+    payouts,
+    run_archive,
+)
 from . import audit as receipt_audit
 from .collect import ALPACA_UNIVERSE, SourceError, alpaca_probe, collect_live, cuttingboard_record
 from .context import analyst_context, edition_profile
@@ -40,7 +50,16 @@ from .continuity import (
     withheld_records,
     write_bundle,
 )
-from .evidence import ROOT, USABLE, digest, finalize_coverage, normalize_packet, read_json, timestamp
+from .evidence import (
+    ROOT,
+    USABLE,
+    digest,
+    finalize_coverage,
+    normalize_packet,
+    read_json,
+    session_info,
+    timestamp,
+)
 from .memory import MEMORY_FILE, eligible, session_memory
 from .metrics import annotate_magnitude, derive
 from .receipts import build_receipt, source_health, write_receipt
@@ -577,12 +596,28 @@ def sample_interpretation(packet, prior, comparisons):
     return interpretation_record(packet, narrative, context, __version__, digest(context), origin)
 
 
+def before_the_close(started):
+    """Why a production close may not start yet, or None.
+
+    A close sent by hand during the session was stored as the session's close, and the real one was then skipped as
+    already completed: the next morning compared with midday prices named the previous close. The exchange calendar
+    decides, never a fixed 16:00: the session ends at 13:00 New York on a day like Dec 24."""
+    closing = timestamp(session_info(started, "CLOSE_1M")["close"])
+    if started >= closing:
+        return None
+    local = closing.astimezone(ET)
+    return f"the session of {local:%Y-%m-%d} closes at {local:%-I:%M %p} New York time"
+
+
 def run(args):
     started = datetime.now(timezone.utc)
     mode = "SAMPLE" if args.replay else "LIVE"
     commissioning = bool(getattr(args, "commissioning", False))
     experiment = bool(getattr(args, "experiment", False))
     production = mode == "LIVE" and not experiment and not commissioning
+    if production and args.checkpoint == "CLOSE_1M" and (early := before_the_close(started)):
+        print(f"NOT RUN / CLOSE_1M / {early}; nothing was collected or written", file=sys.stderr)
+        return 2
     full = bool(getattr(args, "full_packet", False))
     if args.replay:
         raw = read_json(args.input or ROOT / "tests/fixtures/evidence.sample.json")
@@ -654,11 +689,15 @@ def run(args):
         packet["continuity"]["first_analysis"] = first_analysis(bundle, packet, bundle_note, published_page)
     elif kind != "synthesis" and prior.get("first_analysis"):
         packet["continuity"]["first_analysis"] = prior["first_analysis"]  # the analysis this page will carry
+    outcomes.attach(packet, bundle)  # flag `watch_outcomes`, off: the packet is returned as it came
     # Optional Global Equity Proxies line (five US-listed country ETFs): display only, never in the packet, so
     # evidence, continuity and the analyst's context are unchanged; any failure is a quiet line, never a failed run.
     glance_record = (glance.resolve(target, packet["run"]["session"], checkpoint)
                      if mode == "LIVE" and not experiment else None)
     overseas = glance.view(glance_record)
+    # Display only, kept in the run's own `beneath.json`: never in the packet, so the evidence, its hash, continuity and
+    # the analyst's context are unchanged; switches off, nothing is measured or written.
+    beside = beneath.resolve(packet, checkpoint) if mode == "LIVE" and not experiment else None
     if kind != "synthesis" and prior.get("market_state"):
         # A deterministic page may need the session's last live market snapshot for "Since the analysis" when its
         # own prints cannot be compared (the close's are all DELAYED). A synthesis's evidence never carries it.
@@ -878,6 +917,10 @@ def run(args):
         metadata["continuity"].update(data_status=state["observed"]["data_status"],
                                       handoff="written" if handoff else handoff_reason,
                                       watches=[w["id"] for w in state["assessment"]["watches"]])
+        if not production:
+            # Said in the record: an accepted run with a handoff beside `advanced: false` reads like a lost one.
+            why = "experiment" if experiment else "commissioning" if commissioning else "sample"
+            metadata["continuity"]["not_advanced"] = f"{why} run: the stored state is not touched"
         if production and packet["coverage"]["status"] in {"READY", "PARTIAL"}:
             pointer = RUN_ROOT / "runs/latest-success.json"
             if pointer.is_symlink():
@@ -908,15 +951,21 @@ def run(args):
         metadata["completed_at"] = datetime.now(timezone.utc).isoformat()
         # Run archive v2: the carried interpretation record and the glance as data, beside the page (never a gate).
         run_archive.complete(folder, metadata, interpretation, glance_record, overseas)
+        beneath.write(folder, metadata, beside)
         try:
             write_json(folder / "metadata.json", metadata)
         except OSError:
             # Without its acceptance metadata a session record would stand alone in the archived run folder.
             (folder / MEMORY_FILE).unlink(missing_ok=True)
             raise
+        if metadata.get("publication") == "DATA_ONLY" and mode == "LIVE" and not experiment:
+            official_background.keep(folder, packet)  # a data-only page has returned: the same last step as below
     outcome = ("degraded to refresh" if degraded else "validated" if kind == "synthesis"
                else "refreshed" if published else "recorded")
     print(f"{mode} / {packet['coverage']['status']} / {outcome}: {folder / 'brief.html'}")
+    if mode == "LIVE" and not experiment:
+        # Last, with the edition finished and its record on disk: optional, page-only, bounded, off by default.
+        official_background.keep(folder, packet)
     return 0
 
 
@@ -960,7 +1009,8 @@ def _gh_bytes(args, runner=subprocess.run):
 def audit_receipts(args, runner=subprocess.run):
     """Fail (exit 1) when a checkpoint the calendar expected left no receipt, and (exit 3) when a required data source
     stayed down across the session's latest checkpoints, and (exit 6) when a private-archive push failed, and (exit 7)
-    when the session is otherwise below complete; read-only. See audit.py for every code and its precedence."""
+    when the session is otherwise below complete, and (exit 8) once when the kept payout dates end;
+    read-only. See audit.py for every code and its precedence."""
     repository = args.repository or os.environ.get("GITHUB_REPOSITORY")
     if not repository:
         raise ValueError("repository not configured")

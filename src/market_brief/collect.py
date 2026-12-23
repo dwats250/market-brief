@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 
 import exchange_calendars as xcals
 
-from . import distribution_gate, experiments
+from . import beneath, distribution_gate, experiments
 from .actuals import (
     FAMILIES,
     MONTHS,
@@ -58,8 +58,17 @@ ALPACA_SNAPSHOTS = f"{ALPACA_DATA}/v2/stocks/snapshots"
 # The New York Fed's documented Markets Data API: only these two exact requests (the last 30 published rates).
 NYFED = "https://markets.newyorkfed.org/api/rates"
 FUNDING = {"sofr": f"{NYFED}/secured/sofr/last/30.json", "effr": f"{NYFED}/unsecured/effr/last/30.json"}
+# Read by `official_background` alone, never by `collect_live` (MI-CHRISTMAS-03). The Board's own page on interest on
+# reserve balances reads this file; the Office of Financial Research (OFR) documents the second address and offers the
+# third as the download of its stress index.
+IORB = "https://www.federalreserve.gov/monetarypolicy/prates/PRATES.json"
+OFR_REPO = "https://data.financialresearch.gov/v1/series/multifull"
+OFR_REPO_SERIES = ("REPO-DVP_AR_OO-P", "REPO-DVP_TV_OO-P", "REPO-TRIV1_AR_OO-P", "REPO-TRIV1_TV_OO-P")
+OFR_REPO_URL = re.compile(re.escape(f"{OFR_REPO}?mnemonics={','.join(OFR_REPO_SERIES)}&start_date=")
+                          + r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+OFR_FSI = "https://www.financialresearch.gov/financial-stress-index/data/fsi.csv"
 HOSTS = {urlsplit(u).hostname for u in (TREASURY, BLS, BEA, FED, CB, ALPACA_DATA, STATCAN_SCHEDULE, NVIDIA_IR,
-                                        NYFED)}
+                                        NYFED, OFR_REPO, OFR_FSI)}
 ALPACA_UNIVERSE = (
     "SPY", "QQQ", "XLK", "XLF", "XLE", "XLI", "XLY", "XLP", "XLV", "XLU",
     "XLB", "XLRE", "XLC", "GLD", "SLV", "GDX", "AAPL", "MSFT", "NVDA", "META", "AMZN", "GOOG",
@@ -78,7 +87,7 @@ class SourceError(ValueError):
 def allowed(url):
     """An allowlisted host over HTTPS; on BLS, only the calendar file, the monthly List View pages and the two
     current-edition release pages; on BEA, only its schedule file; on NVIDIA's newsroom, only the press-release feed
-    itself."""
+    itself; on OFR, only the one repo request and the stress index file."""
     parts = urlsplit(url)
     if parts.scheme != "https" or parts.hostname not in HOSTS:
         return False
@@ -88,6 +97,10 @@ def allowed(url):
         return url == BEA
     if parts.hostname == urlsplit(NYFED).hostname:
         return url in FUNDING.values()
+    if parts.hostname == urlsplit(OFR_REPO).hostname:
+        return bool(OFR_REPO_URL.fullmatch(url))
+    if parts.hostname == urlsplit(OFR_FSI).hostname:
+        return url == OFR_FSI
     if parts.hostname == urlsplit(BLS).hostname:
         return url == BLS or url in RELEASE_PAGES or bool(BLS_LIST.fullmatch(url))
     return (parts.hostname != urlsplit(STATCAN_SCHEDULE).hostname or url == STATCAN_SCHEDULE
@@ -1278,6 +1291,21 @@ def missing_prints(missing, symbols):
     return f"no current print for {len(missing)} of {len(symbols)} symbols — {detail}"
 
 
+def _priced(path, params, symbols, extra, field, deadline, key_id, secret_key):
+    """One price request for the page's `symbols` and, on the same request, the display-only `extra` ones (`beneath`):
+    `(the answer as if only `symbols` had been asked for, every row of the wider answer or None)`. The wider request has
+    ten seconds of its own; if it fails in any way, or lacks one of `symbols`, they are asked for alone, exactly as
+    without the extras."""
+    if extra:
+        try:
+            answer = _alpaca_request(path, beneath.widened(params, symbols, extra),
+                                     min(deadline, time.monotonic() + 10), key_id, secret_key)
+            return beneath.split(answer, symbols, field, params.get("start"))
+        except Exception:  # noqa: BLE001 - optional symbols never cost the page its prices
+            pass
+    return _alpaca_request(path, dict(params, symbols=",".join(symbols)), deadline, key_id, secret_key), None
+
+
 def alpaca_collect(now, symbols=ALPACA_UNIVERSE, key_id=None, secret_key=None):
     key_id = key_id or os.environ.get("APCA_API_KEY_ID")
     secret_key = secret_key or os.environ.get("APCA_API_SECRET_KEY")
@@ -1289,6 +1317,8 @@ def alpaca_collect(now, symbols=ALPACA_UNIVERSE, key_id=None, secret_key=None):
             observations=[], history=[])
     deadline = time.monotonic() + 90
     symbols = tuple(dict.fromkeys(symbols))
+    beneath.HELD.clear()
+    extra, more_bars = beneath.extras(symbols), None  # display only, switch off: nothing is added to a request
     # Every response is stamped when it arrives, and a source by the last input it needed (MI-FOUNDATION-02-R1,
     # Astra "Clocks"): the history was stamped before the bars were asked for, and a trade recovered after the close
     # carried the earlier snapshot time. The run's start (`now`) stays on a source that was never asked.
@@ -1299,11 +1329,11 @@ def alpaca_collect(now, symbols=ALPACA_UNIVERSE, key_id=None, secret_key=None):
                       now, expected_freshness="LIVE", provider="Alpaca Trading API", feed="IEX",
                       plan="Basic", data_delay="IEX real-time when timestamped current")
     try:
-        bars = _alpaca_request("/v2/stocks/bars", {
-            "symbols": ",".join(symbols), "timeframe": "1Day",
+        bars, more_bars = _priced("/v2/stocks/bars", {
+            "symbols": "", "timeframe": "1Day",
             "start": (now - timedelta(days=120)).date().isoformat(), "end": now.date().isoformat(),
             "limit": 10000, "adjustment": "split", "feed": "iex", "sort": "asc",
-        }, deadline, key_id, secret_key)
+        }, symbols, extra, "bars", deadline, key_id, secret_key)
         retrieved = datetime.now(timezone.utc)
         daily["retrieved_at"] = retrieved.isoformat()
         histories = _alpaca_history(bars, now, retrieved, "alpaca-daily")
@@ -1313,12 +1343,15 @@ def alpaca_collect(now, symbols=ALPACA_UNIVERSE, key_id=None, secret_key=None):
         daily.update(status="UNAVAILABLE", reason=str(exc), retrieved_at=datetime.now(timezone.utc).isoformat())
         histories = []
     try:
-        snapshots = _alpaca_request("/v2/stocks/snapshots", {
-            "symbols": ",".join(symbols), "feed": "iex",
-        }, deadline, key_id, secret_key)
+        # Without their history the extra symbols have no use, so they are not asked for again.
+        snapshots, more = _priced("/v2/stocks/snapshots", {"symbols": "", "feed": "iex"}, symbols,
+                                  extra if more_bars else (), None, deadline, key_id, secret_key)
         # The snapshot's own observation window closes when its response arrives: that moment bounds every trade
         # it reports and is when this source was checked.
         snapped = datetime.now(timezone.utc)
+        if more:
+            beneath.HELD.update(now=now, extra=extra, bars=more_bars, retrieved=retrieved, snapshots=more,
+                                snapped=snapped)
         snapshots, recovered, lookups = _regular_session_trades(snapshots, snapped, deadline, key_id, secret_key)
         last_input = max([snapped, *recovered.values()])
         missing, distributions, unchecked, withheld, adjustments, adjusted_at = {}, {}, [], None, None, None

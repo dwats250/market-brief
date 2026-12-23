@@ -174,6 +174,12 @@ def reader_applies(packet):
     return start is not None and packet["run"]["session"]["date"] >= start
 
 
+def _share(symbol):
+    """A company's share, which `render.TICKER_NAMES` calls by the company's name; every fund is called a fund there."""
+    from .render import TICKER_NAMES
+    return not TICKER_NAMES.get(symbol, "fund").endswith("fund")
+
+
 def _names(symbols):
     """The funds as a reader is told them: the eleven sector funds as a group only when every one is meant."""
     from .render import TICKER_NAMES  # render imports this module
@@ -181,7 +187,7 @@ def _names(symbols):
     if SECTOR_FUNDS <= set(symbols):
         symbols = [symbol for symbol in symbols if symbol not in SECTOR_FUNDS]
         names = ["all eleven sector funds"]
-    names = [f"the {TICKER_NAMES[symbol]} {symbol}" if symbol in TICKER_NAMES else symbol
+    names = [f"{'' if _share(symbol) else 'the '}{TICKER_NAMES[symbol]} {symbol}" if symbol in TICKER_NAMES else symbol
              for symbol in symbols] + names
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
@@ -221,8 +227,11 @@ def _sentences(listed, day, changes, counted=frozenset()):
                      f"issuer’s own record; the {changes(on, one)} {'is' if one else 'are'} price alone, and the value "
                      f"with the payout counted is given with {'it' if one else 'them'}.")
     if sure := {symbol: source for symbol, source in listed.get("scheduled", {}).items() if symbol not in counted}:
-        one, issuers = len(sure) == 1, len(set(sure.values()))
-        parts.append(f"On {on}, by the {'issuer’s schedule' if issuers == 1 else 'issuers’ schedules'}, {_names(sure)} "
+        one, issuers, shares = len(sure) == 1, len(set(sure.values())), {_share(symbol) for symbol in sure}
+        source = ("issuers’ schedules and announcements" if len(shares) > 1
+                  else ("company’s announcement" if one else "companies’ announcements") if True in shares
+                  else "issuer’s schedule" if issuers == 1 else "issuers’ schedules")
+        parts.append(f"On {on}, by the {source}, {_names(sure)} "
                      f"{'was' if one else 'were'} due to begin trading without a payout to {'its' if one else 'their'} "
                      f"holders, which would lower {'its price' if one else 'their prices'} whatever the market does; "
                      f"the {changes(on, one)} shown here {'is' if one else 'are'} not adjusted for it, and its size is "

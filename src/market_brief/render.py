@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from . import amon_macro, editorial, ex_dates, experiments, payouts
+from . import amon_macro, editorial, ex_dates, experiments, official_rates, payouts
 from .actuals import CHANGE as PERCENT_CHANGE
 from .actuals import (
     COMBINED,
@@ -1293,6 +1293,9 @@ def rates_panel(packet, catalog):
     decided = [limits.get("fed-target-lower"), limits.get("fed-target-upper")]
     funding = funding_view(record.get("funding"), run_date, decided if None not in decided else None)
     if funding:
+        trend = (record["funding"].get("trend") or []) if funding["trend"] else []
+        if trend and (line := official_rates.target_line(packet, trend[0]["date"], trend[-1]["date"])):
+            funding["target_change"] = line
         ids += [i for i in ("nyfed-sofr", "nyfed-sofr-change", "nyfed-effr", "nyfed-effr-change", "nyfed-sofr-effr")
                 if i in catalog]
     if not (rows or funding):
@@ -1414,10 +1417,11 @@ def next_update_label(info, session_date):
     return next_update(info, session_date)["text"]
 
 
-def since_caption(anchors, unpublished=()):
+def since_caption(anchors, unpublished=(), session=None):
     """`vs the previous close · Fri, Sep 11` or `vs premarket and the 7:00 AM update`. An anchor that was collected
     but never published reads `the unpublished 6:32 AM Vancouver time refresh`: readers never saw it, though it is
-    still what the comparison was made against."""
+    still what the comparison was made against. An edition of a session other than the page's own (`session`) is dated:
+    it stands in for a close that was never recorded (`continuity._previous_state`)."""
     if "previous_close" in anchors:
         return f"vs the previous close · {short_date(anchors['previous_close']['session_date'])}"
     parts = []
@@ -1427,7 +1431,9 @@ def since_caption(anchors, unpublished=()):
             parts.append(f"the {hidden}premarket" if hidden else "premarket")
         else:
             noun = "refresh" if CHECKPOINT_KINDS.get(anchor.get("checkpoint")) == "refresh" else "update"
-            parts.append(f"the {hidden}{pacific_time(anchor['evidence_cutoff'])} {noun}")
+            other = session and anchor.get("session_date") not in (None, session)
+            dated = f" · {short_date(anchor['session_date'])}" if other else ""
+            parts.append(f"the {hidden}{pacific_time(anchor['evidence_cutoff'])} {noun}{dated}")
     return "vs " + " and ".join(parts) if parts else None
 
 
@@ -2266,7 +2272,8 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
         omitted.append("Sector view")
     if not mega_rows and not narrative["sections"]["equities"] and not equity:
         omitted.append("Equity structure")
-    limitations = [reader_limitation(item) for item in packet["coverage"]["limitations"]]
+    limitations = official_rates.name_absent(
+        [reader_limitation(item) for item in packet["coverage"]["limitations"]], packet)
     if omitted:
         limitations.append("Not in this edition: " + ", ".join(omitted))
     withheld = interpretation.get("withheld") or []
@@ -2405,7 +2412,7 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
         clocks = [dict(label="Prices", text=prices, anchor=True), dict(label="Analysis", text=analysis)]
     clocks.append(dict(label="Next", text=next_label, next_at=upcoming["at"], next_when=upcoming["when"],
                        grace_minutes=int(OVERDUE_GRACE.total_seconds() // 60)))
-    since_label = since_caption(anchors, prior.get("unpublished", ()) if available else ())
+    since_label = since_caption(anchors, prior.get("unpublished", ()) if available else (), session_date)
     if since_label and carried:
         # A carried page's comparisons end where its analysis was written, not at this refresh.
         since_label += f" · through the {interpretation_clock} analysis"
@@ -2439,6 +2446,8 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
         summary=[paragraph(p) for p in narrative["summary"]], take=take, rates_lead=rates_lead,
         shift=state_notice(interpretation, packet, carried, refs, catalog),
         evidence_charts=charts_for,
+        # How watches ended, as this run settled and worded it (flag `watch_outcomes`): printed as stored.
+        ended=((packet.get("continuity") or {}).get("watch_outcomes") or {}).get("groups") or [],
         since=dict(heading="What changed", label=since_label, entries=since_entries, note=since_note,
                    status=prior.get("status", "cold_start")),
         next=dict(watches=watches, carried=live_carried, retired=retired_watches, attention=attention,
@@ -2468,6 +2477,8 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
         cuttingboard_section=dict(visible=cuttingboard_visible,
                                   paragraphs=[paragraph(p) for p in narrative["sections"]["cuttingboard"]]),
         sources=sources, unavailable_sources=sum(1 for s in sources if s["unavailable"]),
+        nyfed_notice=official_rates.notice(packet, (*catalog.values(), *frozen.values()),
+                                           "Amon Hen" if native else "Market Brief"),
         interpretation_groups=interpretation_groups,
         cuttingboard=cuttingboard,
         evidence=evidence_rows, evidence_groups=evidence_groups, context_items=packet["context_items"])
@@ -2612,6 +2623,10 @@ def markdown(view):
                   + (f". At {esc(shift['later_clock'])}: " if shift["later_ledger"] else ". Now: ")
                   + " · ".join(f"[{esc(i)}](#{shift['later_namespace']}-{i})" for i in shift["current_ids"]) + ".",
                   ""]
+    for group in view["ended"]:
+        lines += [f"## {esc(group['heading'])}", ""]
+        lines += [f"- **{esc(line['label'])}** — {esc(line['text'])}" for line in group["lines"]]
+        lines += [esc(group["note"]), ""]
     since = view["since"]
     if since["entries"] or since["note"]:
         lines += [f"## {since['heading']}" + (f" · {esc(since['label'])}" if since["label"] else ""), ""]
@@ -2814,6 +2829,8 @@ def markdown(view):
     for s in view["sources"]:
         lines += [f"- [{esc(s['name'])}](<{s['url']}>) · {esc(s['kind'])} · {esc(s['status'])} "
                   f"· retrieved {esc(s['retrieved_at'])}"]
+    if notice := view["nyfed_notice"]:
+        lines += ["", f"{esc(notice['before'])} [{esc(notice['link'])}](<{notice['url']}>) {esc(notice['after'])}"]
     lines += ["", "### Evidence ledger", ""]
     if view["interpretation_groups"]:
         lines += [f"**Evidence at analysis · {esc(view['interpretation_clock'])}**", ""]
@@ -2963,7 +2980,7 @@ def define_tickers(page):
 
 
 # The views a reading desk may hand the native page (MI-CONVERGENCE-05). Each is None unless its flag is on.
-DESK_VIEWS = ("analysis_depth", "participation_view", "breadth_line")
+DESK_VIEWS = ("analysis_depth", "participation_view", "breadth_line", "official_background")
 
 
 def render(packet, narrative=None, context=None, interpretation=None, glance=None, repairs=None, degraded=None,

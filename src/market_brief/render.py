@@ -788,10 +788,27 @@ def table_notes(rows, change_label, packet, session):
     return notes
 
 
+def _change_day(rows):
+    """`Dec 18`: the one day these daily rows are changes of, or None when one does not say or they differ. From the
+    rows themselves, never from a clock: the last close a page holds may be older than the one before the page."""
+    try:
+        days = {date.fromisoformat(row["observed_at"]) for row in rows}
+    except (KeyError, TypeError, ValueError):
+        return None
+    if len(days) != 1:
+        return None
+    day = days.pop()
+    return f"{day:%b} {day.day}"
+
+
 def _withheld_notes(packet):
     """Why a comparison holding a known payout is on price alone: the funds whose payout could not be counted."""
     held, groups = payouts.withheld(packet), {}
-    for name, words in (("prints", "today’s changes"), ("daily", "the changes at the last close"),
+    funds = {payouts.BENCHMARK, *SECTOR_LABELS}
+    day = _change_day([row for row in packet.get("derived", [])
+                       if row.get("topic") in funds and row.get("metric") == "daily return"])
+    daily = f"the changes on {day}" if day else "each fund’s latest daily change"
+    for name, words in (("prints", "today’s changes"), ("daily", daily),
                         ("spreads", "the 20-session returns, the spreads and the order")):
         if name in held:
             groups.setdefault(tuple(held[name].items()), []).append(words)
@@ -839,10 +856,13 @@ def count_payouts(rows, packet):
         if up := payouts.up_counts(packet):
             notes.append(f"Sector funds up today: {up['price']} of {up['of']} on price, {up['with_payout']} of "
                          f"{up['of']} with payouts counted.")
-    for name, words in (("intraday", "today"), ("daily", "at the last close")):
+    for name in ("intraday", "daily"):
         row = next((row for field in ("observations", "derived") for row in packet[field]
                     if row["id"] == f"{payouts.BENCHMARK}-{name}" and row["id"] in held), None)
         if row:
+            day = _change_day([row]) if name == "daily" else None
+            words = ("today" if name == "intraday" else
+                     f"on {day}" if day else "in its latest daily change (day not known)")
             notes.append(f"SPY {words}: {formatted(row)} on price, "
                          f"{formatted(dict(value=held[row['id']]['with_payout'], unit='%'))} with its payout.")
     return notes
@@ -1409,6 +1429,19 @@ def since_caption(anchors, unpublished=()):
             noun = "refresh" if CHECKPOINT_KINDS.get(anchor.get("checkpoint")) == "refresh" else "update"
             parts.append(f"the {hidden}{pacific_time(anchor['evidence_cutoff'])} {noun}")
     return "vs " + " and ".join(parts) if parts else None
+
+
+def first_analysis_note(known, clock=None):
+    """What a page says of an analysis written with no earlier state of its session (`continuity.first_analysis`):
+    never that it is the session's first edition, because pages without an analysis may precede it. `clock` is the
+    analysis's own on a page that carries it."""
+    reviewed = ("earlier calls from the previous session were not reviewed" if known["unreviewed"]
+                else "no earlier calls were available to review")
+    if known["first"]:
+        said = f"The {clock} read was the first" if clock else "First"
+        return f"{said} accepted analysis of this session; {reviewed}."
+    said = f"The {clock} read" if clock else "This analysis"
+    return f"{said} had no earlier analysis to compare with; {reviewed}."
 
 
 def state_notice(interpretation, packet, carried, refs, catalog):
@@ -2056,6 +2089,7 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
     prior = interpretation["prior_state"]
     available = prior.get("status") == "available"
     updates = {u["carried_id"]: u for u in narrative.get("watch_updates", [])}
+    checks = {check["carried_id"]: check["text"] for check in interpretation.get("verdict_checks") or []}
     carried_watches = []
     for watch in prior.get("watches", []) if available else []:
         update = updates.get(watch["id"])
@@ -2077,6 +2111,7 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
             evaluability=watch["evaluability"], payout_decides=watch.get("payout_decides", []),
             assessment=update["assessment"] if update else "",
             reason=expand(update["reason"]) if update else "",
+            check=checks.get(watch["id"], ""),  # our own line beside the verdict, never a change to it
             evidence_ids=update["evidence_ids"] if update else watch["evidence_refs"],
             refs=(refs(update["evidence_ids"]) if update
                   else [dict(ref, anchor=ref["id"] in (watch.get("values") or {}),
@@ -2136,7 +2171,8 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
         return {i for i in ids if ":" not in i}
 
     ranked = [[dict(kind="watch", text=c["hypothesis"], assessment=c["assessment"], reason=c["reason"],
-                    payout_decides=c["payout_decides"], evidence_ids=c["evidence_ids"], refs=c["refs"])
+                    payout_decides=c["payout_decides"], evidence_ids=c["evidence_ids"], refs=c["refs"],
+                    check=c["check"])
                for c in verdicts],
               [dict(kind="relationship", text=expand(r["statement"]), assessment=r["assessment"],
                     reason=expand(r["reason"]), evidence_ids=r["evidence_ids"], refs=refs(r["evidence_ids"]))
@@ -2208,6 +2244,10 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
         # Reader copy; the admission reason stays in Technical details.
         since_note = ("No accepted close to carry forward, so this is a baseline read."
                       if interpreted["checkpoint"] == "PREMARKET"
+                      else first_analysis_note(first, pacific_time(interpreted["target_time"]) if carried else None)
+                      if (first := (packet.get("continuity") or {}).get("first_analysis"))
+                      # Evidence without the key (flag `first_analysis_wording` off, or older than it): its published
+                      # pages are rendered again as they were.
                       else "First edition of this session; nothing is carried forward yet.")
 
     cuttingboard = packet["cuttingboard"]
@@ -2491,7 +2531,7 @@ def data_only_view(packet, data_only, view, prices, upcoming):
         why = (f"No analysis of this session has been accepted, so the {clock} update carries no analysis and no "
                "analysis was requested for it")
     return dict(
-        data_only=True,
+        data_only=True, earlier_analysis=bool(data_only.get("earlier_analysis")),
         banner=dict(title=DATA_ONLY_HEADING, limitation="", refs=[], evidence_ids=[]),
         character=f"{day:%A, %B} {day.day}, {day.year} · {edition} ({checkpoint})",
         character_ids=[], character_refs=[], summary=[], take=None, rates_lead=None, shift=None,
@@ -2584,6 +2624,8 @@ def markdown(view):
                              f"{refs(item['evidence_ids'])}")
             if item.get("payout_decides"):
                 lines.append(f"  - The payout decides this: {esc('; '.join(item['payout_decides']))}.")
+            if item.get("check"):
+                lines.append(f"  - {esc(item['check'])}")
             for move in item.get("moves", []):
                 # Before → after, with its window: two measurements, never a path.
                 lines.append(f"  - {esc(move['label'])} · {move['earlier']['display']} → "
@@ -2620,7 +2662,8 @@ def markdown(view):
     if nxt["retired"]:
         count = len(nxt["retired"])
         lines.append(f"- Earlier watches · {count} ended without a verdict: "
-                     + " · ".join(f"{esc(c['hypothesis'])} {esc(c['reason'])}".strip() for c in nxt["retired"]))
+                     + " · ".join(" ".join(filter(None, (esc(c["hypothesis"]), esc(c["reason"]), esc(c["check"]))))
+                                  for c in nxt["retired"]))
     for a in nxt["attention"]:
         lines.append(f"- **{esc(a['display_symbol'])}** — {esc(a['why'] or a['reason'])} "
                      f"({esc(a['trigger'])} · {esc(a['date_label'])}) {refs(a['evidence_ids'])}")

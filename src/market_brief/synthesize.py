@@ -302,6 +302,7 @@ REJECTION_REASONS = WITHHELD_REASONS + (
     "malformed narrative", "sample/live narrative mode mismatch", "headline must be one claim without a semicolon",
     "take text and evidence must be both present or both empty", "analyst context does not match the evidence record",
     "prior evidence reference not admitted for this record", "watch update names an unknown or repeated carried watch",
+    "repeated carried relationship",
     "a watch without comparable current evidence can only be unresolved",
     "a verdict on an expired watch must cite only its horizon prints", "an assessed watch must cite current evidence",
     "a new relationship must be assessed as new",

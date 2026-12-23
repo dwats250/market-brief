@@ -74,7 +74,7 @@ are caller-owned provenance in `metadata.json`. Fields:
 - `character`: one short paragraph on the session's character with current evidence IDs;
   after a substantiated close it becomes the closing character.
 - `relationships`: up to three; `carried_id` null with assessment `new`, or an exact carried
-  ID with strengthened / weakened / reversed / unresolved.
+  ID with strengthened / weakened / reversed / unresolved, each carried record at most once.
 - `watch_updates`: assessments of carried watches by exact ID; only `unresolved` is allowed
   when the watch is not `assessable` on current comparisons. A verdict is the change: the same
   move is not written again as a `changes` or `relationships` record.

@@ -1004,12 +1004,16 @@ def validate_state(narrative, context, shown, topics, dated=None):
                                  f"watch_updates[{index}]: {'; '.join(found)}")
         elif not any(":" not in ref for ref in update["evidence_ids"]) and watch["evaluability"] == "assessable":
             raise ValueError("an assessed watch must cite current evidence")
+    seen = set()
     for index, relationship in enumerate(narrative["relationships"]):
         carried = relationship["carried_id"]
         if carried is None and relationship["assessment"] != "new":
             raise ValueError("a new relationship must be assessed as new")
         if carried is not None and (carried not in carried_relationships or relationship["assessment"] == "new"):
             raise ValueError("relationship names an unknown carried record or restarts it as new")
+        if carried is not None and carried in seen:  # as for watches: `edition_state` has one place for each record
+            raise ValueError(f"repeated carried relationship at relationships[{index}]: {carried}")
+        seen.add(carried)
         if not set(relationship["instruments"]) <= topics:
             outside = sorted(set(relationship["instruments"]) - topics)
             raise ValueError(f"relationship names an instrument outside the supplied evidence at "

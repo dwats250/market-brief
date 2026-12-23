@@ -321,6 +321,26 @@ def test_invalid_continuity_records_are_rejected(mutation):
     assert bundle == before
 
 
+@pytest.mark.parametrize("second", ["unresolved", "weakened", "reversed"])
+def test_one_carried_relationship_named_twice_is_refused_by_name(second):
+    """`edition_state` takes each carried record once: the second would end the run with a KeyError and no page."""
+    packet, context, _ = carried_setup()
+    value = trimmed(narrative(), edition_profile("OPEN_30M"))
+    carried = "rel-sample-premarket-124500-tue-1"
+    value["relationships"] = [dict(value["relationships"][0], carried_id=carried, assessment="unresolved")]
+    assert validate_narrative(value, packet, context)
+    value["relationships"].append(dict(value["relationships"][0], assessment=second))
+    with pytest.raises(ValueError, match=rf"repeated carried relationship at relationships\[1\]: {carried}$"):
+        validate_narrative(value, packet, context)
+
+
+def test_two_new_relationships_carry_no_id_and_are_not_a_repetition():
+    packet, context, _ = carried_setup()
+    value = trimmed(narrative(), edition_profile("OPEN_30M"))
+    value["relationships"] = [dict(value["relationships"][0], carried_id=None, assessment="new")] * 2
+    assert validate_narrative(value, packet, context)
+
+
 def test_valid_change_interpretation_cites_the_deterministic_comparison():
     packet, context, bundle = carried_setup()
     value = trimmed(narrative(), edition_profile("OPEN_30M"))

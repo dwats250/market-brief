@@ -23,6 +23,7 @@ from pathlib import Path
 import pytest
 import test_cadence
 from test_cadence import TUE, Day
+from test_comparison_alias import paid_response
 from test_receipt_audit import ALL, EVENING, MON, REPO, FakeGitHub, full_day, run_details
 
 from market_brief import audit, cli
@@ -30,7 +31,14 @@ from market_brief.continuity import bundle_path
 from market_brief.evidence import digest, read_json
 from market_brief.receipts import RECEIPT_SCHEMA, build_receipt
 from market_brief.render import DATA_ONLY_HEADING, presentation, render
-from market_brief.synthesize import NarrativeRejected, construct_prompt, enabled_repairs, repair_citations
+from market_brief.synthesize import (
+    NarrativeRejected,
+    construct_prompt,
+    enabled_repairs,
+    log_reason,
+    repair_citations,
+    synthesize_openrouter,
+)
 from market_brief.synthesize import validate_narrative as strict_validator
 
 FRI = "2026-09-04"
@@ -248,6 +256,35 @@ def test_a_rejected_premarket_with_no_analysis_publishes_observations_only(day):
     assert (day.root / "runs" / "attempts" / f"{TUE}-PREMARKET.json").is_file()
     assert_nothing_accepted(day, "PREMARKET")
     assert bundle_bytes(day) is None
+
+
+def test_a_premarket_that_names_one_carried_relationship_twice_still_publishes_its_observations(day):
+    """Every check passed such an answer, and packaging it then ended the run with a KeyError: no page at all."""
+    assert day.run(f"{TUE}T14:01:00+00:00", "OPEN_30M", command="schedule") == 0
+    assert day.run(f"{TUE}T20:03:00+00:00", "CLOSE_1M", command="schedule", print_at=f"{TUE}T19:59:58+00:00") == 0
+    before, wednesday, paid = bundle_bytes(day), "2026-09-09", []
+
+    def wire(packet, full=False, context=None, on_request=None, **kwargs):
+        value = test_cadence.edition_response(test_cadence.edition_profile("PREMARKET"), context)
+        carried = context["prior_state"]["relationships"][0]
+        record = dict(value["relationships"][0], carried_id=carried["id"], instruments=carried["instruments"],
+                      assessment="unresolved")
+        value.update(mode="LIVE", relationships=[record, record])
+        return synthesize_openrouter(packet, api_key="k", requester=paid_response(value, paid), context=context,
+                                     on_request=on_request)
+    day.monkeypatch.setattr(test_cadence, "wire_synthesize", wire)
+    day.published.clear()
+    assert day.run(f"{wednesday}T13:01:00+00:00", "PREMARKET", command="schedule", wire=True,
+                   last_history_date=TUE) == 0
+    metadata = day.metadata("PREMARKET", wednesday)
+    assert len(paid) == 1 and day.published == ["PREMARKET"]
+    assert DATA_ONLY_HEADING in day.page("PREMARKET", wednesday)
+    assert metadata["validation"] == "FAILED" and metadata["publication"] == "DATA_ONLY"
+    assert "repeated carried relationship at relationships[1]: rel-" in metadata["error"]
+    assert bundle_bytes(day) == before
+    # Where the public log gives the reason, it is the rule and the place.
+    assert log_reason(NarrativeRejected(metadata["error"], {})).startswith(
+        "analysis rejected: repeated carried relationship at relationships[1];")
 
 
 def test_refreshes_after_a_failed_opening_publish_their_own_collection_with_no_model_call(day):

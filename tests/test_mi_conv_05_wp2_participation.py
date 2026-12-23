@@ -233,8 +233,8 @@ def test_dispersion_boundaries(up, down, key):
 
 def test_the_constants_are_declared_and_the_rule_is_described_in_plain_words():
     assert (P.RULE_VERSION, P.DIRECTION_BAND_PCT, P.WEAK_BREADTH_PCT, P.STRONG_BREADTH_PCT, P.CONCENTRATION_PP) == \
-        ("participation-rule/1", 0.10, 40.0, 60.0, 0.25)
-    for needle in ("0.10%", "40%", "60%", "0.25 percentage points", "participation-rule/1",
+        ("participation-rule/2", 0.10, 40.0, 60.0, 0.25)
+    for needle in ("0.10%", "40%", "60%", "0.25 percentage points", "participation-rule/2",
                    "median stock minus the index"):
         assert needle in P.RULE_TEXT
 

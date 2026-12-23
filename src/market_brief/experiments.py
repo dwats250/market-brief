@@ -25,7 +25,10 @@ FLAGS = ("source_health_gate", "session_handoff_line", "continuity_line", "sessi
          "distribution_adjusted_proxies",
          # MI-CHRISTMAS-01 (DB-01), native reading surface only: says which moves may include a payout (`ex_dates`). It
          # also needs `distribution_note.from_session` in the same file; earlier sessions' pages never change.
-         "distribution_note")
+         "distribution_note",
+         # MI-CHRISTMAS-02, native reading surface only: one sentence of S&P 500 breadth at the open (`breadth_line`).
+         # It also needs `breadth_line.from_session` in the same file and the desk's kept Lab figures.
+         "breadth_line")
 
 
 def section(name, path=None):
@@ -55,7 +58,10 @@ ANALYSIS_FLAGS = ("context_projection", "usage_record", "session_basis_labels", 
                   "distribution_context",
                   # MI-CHRISTMAS-02: an edition over its input budget is sent, up to `input_limit_raised_bytes`, instead
                   # of refused. A request within the budget is unchanged.
-                  "raised_input_limit")
+                  "raised_input_limit",
+                  # MI-CHRISTMAS-02 (DB-01): returns with payouts counted, beside the price rows; funds are compared on
+                  # them (`payouts`). It reaches the page too, because one ranking serves both.
+                  "payout_companion")
 
 
 def analysis_enabled(name, path=None):

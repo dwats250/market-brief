@@ -411,13 +411,23 @@ def attach(packet, path=None, read_at=None):
 # One deterministic, versioned reading of an index's direction against its breadth. Every threshold is a declared
 # constant; the rule is described on the page in plain words (RULE_TEXT). It reads only the Lab's own figures: the
 # index fund's move (SPY, QQQ) comes from the same tape frame as the spreads, never from a Brief print.
-RULE_VERSION = "participation-rule/1"
+RULE_VERSION = "participation-rule/2"   # /2: a fund on an ex-date is judged only where its payout cannot matter
 DIRECTION_BAND_PCT = 0.10      # |index move| below this is flat
 WEAK_BREADTH_PCT = 40.0        # share of members rising at or below this is weak
 STRONG_BREADTH_PCT = 60.0      # at or above this is strong
 CONCENTRATION_PP = 0.25        # equal-weight minus cap-weight beyond +/- this is not "in line"
 DISPERSION_WIDE_PCT = 50.0     # share of members beyond +/-1% at or above this is wide
 DISPERSION_TIGHT_PCT = 20.0    # at or below this is tight
+# On its ex-date a fund's move holds the fall by its payout, and no feed here says how much that is (the Lab's prior
+# close takes a payout in only from the next session). A listed fund's move is therefore a range, from the move shown to
+# that plus this much; a reading that is not the same over the whole range is not judged. SPY's December 2026 payout was
+# 0.33% of its price; this is a little under twice that. It is a bound, not an estimate, and is never shown as one.
+PAYOUT_MAX_PCT = 0.60
+# RSP holds the members at equal weights, so it moves with the Lab's own mean member move: in 110 readings near 10:00
+# (Oct 7 - Dec 17 2026) RSP minus that mean had a spread of 0.14 and fell below -0.21 on one session (Nov 23, SPY +4.6).
+# A larger lag means that RSP's move holds something else, such as a payout the table does not list. QEW follows its
+# members too loosely (spread 0.50) for the same check.
+RSP_LAG_PP = 0.30
 MINUS = "\N{MINUS SIGN}"
 VIEW_NAMES = {"SPX": "S&P 500", "NDX": "Nasdaq-100"}
 PROXY = {"SPX": "SPY", "NDX": "QQQ"}
@@ -428,7 +438,9 @@ RULE_TEXT = (
     f"({WEAK_BREADTH_PCT:.0f}% or fewer is weak, {STRONG_BREADTH_PCT:.0f}% or more is strong). A rising index with "
     "weak breadth, or a falling one with strong breadth, is a divergence; direction and breadth that agree are a "
     f"confirmation. Concentration compares the equal-weight fund with the cap-weight fund; a gap under "
-    f"{CONCENTRATION_PP:.2f} percentage points is in line. Rule {RULE_VERSION}. It does not use the median stock minus "
+    f"{CONCENTRATION_PP:.2f} percentage points is in line. On a day a fund is listed to trade without a payout, a "
+    "reading its payout could change is not judged; dates are held for SPY and QQQ, not for the equal-weight funds. "
+    f"Rule {RULE_VERSION}. It does not use the median stock minus "
     "the index, which mostly follows semiconductors rather than the market.")
 REASON_TEXT = {
     "no digest": "no Market Lab reading reached this edition",
@@ -484,6 +496,43 @@ VERDICTS = {
                        "the index is flat while few members are rising"),
     ("flat", "mixed"): ("mixed", "Flat index, mixed breadth", f"the index is flat {_NEITHER}"),
 }
+
+
+def _over(move_pct, reading, listed):
+    """`reading` of a fund's move, or None when the fund is on an ex-date and the answer depends on its payout."""
+    found = {reading(move_pct), reading(move_pct + (PAYOUT_MAX_PCT if listed else 0.0))}
+    return found.pop() if len(found) == 1 else None
+
+
+def payouts(packet, digest, index):
+    """`{fund: why}` for the two funds of one index whose move may hold a payout's fall this session."""
+    from . import ex_dates
+    from .evidence import timestamp
+
+    _, equal, cap = EQUAL_WEIGHT_FUND[index]
+    run = packet["run"]
+    out = {fund: "listed" for fund in ex_dates.listed(run["session"]["date"], timestamp(run["target_time"]),
+                                                      {equal, cap})}
+    leg = _equal_weight((digest.get("index_moves") or {}).get(index) or {})
+    mean = finite(((digest.get("breadth") or {}).get(index) or {}).get("eqw_mean_pct"))
+    if equal == "RSP" and leg is not None and leg[0] == equal and mean is not None and round(
+            leg[1] - mean, 4) <= -RSP_LAG_PP:
+        out.setdefault(equal, "lag")
+    return out
+
+
+def payout_note(found, unjudged):
+    """The plain sentence for one index, or "". `found` is `payouts`; `unjudged` what was left open because of it."""
+    if not unjudged:
+        return ""
+    listed = [fund for fund, why in found.items() if why == "listed"]
+    parts = []
+    if listed:
+        parts.append(f"{' and '.join(listed)} {'was' if len(listed) == 1 else 'were'} listed to begin trading without "
+                     "a payout this session, which lowers the price whatever the market does")
+    if found.get("RSP") == "lag":
+        parts.append("RSP fell behind its own members by more than it normally does, which a payout would explain")
+    return f"{'; '.join(parts)}. Not judged here for that reason: {'; '.join(unjudged)}."
 
 
 def verdict(move_pct, adv_pct):
@@ -701,8 +750,10 @@ def concentration_sentence(key, spread_pp, move_pct, cap, equal, equal_move_pct=
     return f"{cap_leg} {joiner} {equal_leg}: {_tail(key, way, equal_way)}"
 
 
-def _index_view(index, digest, missing):
-    """The view of one index: figures as numbers and display strings, its components' clocks, the rule's reading."""
+def _index_view(index, digest, missing, found=None):
+    """The view of one index: figures as numbers and display strings, its components' clocks, the rule's reading.
+    `found` is `payouts`: a reading that the payout of a fund named there could change is left open, and says so."""
+    found = found or {}
     v2 = digest.get("schema") == SCHEMA2
     name = VIEW_NAMES[index]
     block_ = digest["breadth"][index]
@@ -721,8 +772,18 @@ def _index_view(index, digest, missing):
         spread = digest["spreads"][spread_name].get("pp")
     elif not v2:
         spread = digest["spreads_pp"].get(spread_name)
-    reading = verdict(move, block_["adv_pct"])
-    carried = concentration(spread)
+    fund, equal, cap = EQUAL_WEIGHT_FUND[index]
+    reading, carried, unjudged = verdict(move, block_["adv_pct"]), concentration(spread), []
+    if move is not None and _over(move, direction, cap in found) is None:
+        reading = dict(key="not_determined", label="Direction not judged", direction=None, breadth=reading["breadth"],
+                       because=f"{cap}'s move may be its payout")
+        unjudged.append(f"whether the index itself rose or fell ({cap})")
+    # The sentence about the gap says that the index rose or fell, so it goes with the direction. (The issuers often pay
+    # on one day, and no date is held for the equal-weight funds.)
+    if spread is not None and (unjudged or len({concentration(spread + a * PAYOUT_MAX_PCT - b * PAYOUT_MAX_PCT)["key"]
+                                   for a in {0, int(equal in found)} for b in {0, int(cap in found)}}) > 1):
+        carried = dict(key="not_judged", spread_pp=spread)
+        unjudged.append(f"the gap between {equal} and {cap}")
     tails = dispersion(block_)
     out.update(
         adv_pct=block_["adv_pct"], adv_display=f"{block_['adv_pct']:.1f}%", at=max(0.0, min(100.0, block_["adv_pct"])),
@@ -733,14 +794,15 @@ def _index_view(index, digest, missing):
         move=(dict(pct=move, display=_signed(move), symbol=PROXY[index], tone=direction(move),
                    as_of=digest["index_moves"][index]["as_of"] if v2 else None) if move is not None else None),
         verdict=reading, concentration=carried, dispersion=tails)
-    fund, equal, cap = EQUAL_WEIGHT_FUND[index]
     leg = _equal_weight(digest["index_moves"][index]) if v2 and f"index_moves:{index}" not in missing else None
     equal_move = None
     if leg is not None and move is not None and spread is not None and leg[0] == equal and abs(
             (leg[1] - move) - spread) <= LEG_TOLERANCE_PP:
         equal_move = leg[1]
     carried["equal_move_pct"] = equal_move
-    carried["text"] = concentration_sentence(carried["key"], spread, move, cap, equal, equal_move)
+    out["payout_note"] = payout_note(found, unjudged)
+    carried["text"] = "" if carried["key"] == "not_judged" else concentration_sentence(
+        carried["key"], spread, move, cap, equal, equal_move)
     if carried["key"] != "not_measured":
         carried["display"] = _signed(spread, 2, "pp")
     tails["text"] = (f"{tails['share_pct']:.0f}% of the {tails['n']} members moved more than 1% either way "
@@ -789,7 +851,8 @@ _SHOWS = {
 def _shows(i):
     reading = i["verdict"]
     if reading["key"] == "not_determined":
-        return f"{i['adv_display']} of members rising with no index move to set that against"
+        why = "an index move that may hold a payout" if i["payout_note"] else "no index move to set that against"
+        return f"{i['adv_display']} of members rising with {why}"
     return _SHOWS[(reading["direction"], reading["breadth"])]
 
 
@@ -843,7 +906,7 @@ def section(digest, packet, *, reason=None, read_at=None):
                     codes=list(result["reasons"]), indexes=[], limitations=[], values=[])
     missing = result.get("not_measured_components", {})
     v2 = digest.get("schema") == SCHEMA2
-    indexes = [_index_view(index, digest, missing) for index in INDEXES]
+    indexes = [_index_view(index, digest, missing, payouts(packet, digest, index)) for index in INDEXES]
     measured = [i for i in indexes if i["status"] == "measured"]
     notes = [i["concentration"]["text"] for i in measured if i["concentration"]["key"] != "not_measured"]
     clocks = sorted({i["clock"] for i in measured})
@@ -854,7 +917,8 @@ def section(digest, packet, *, reason=None, read_at=None):
     began = f"capture began {capture['clock']}; " if capture else ""
     return dict(
         base, status="measured" if len(measured) == len(indexes) else "partial", indexes=indexes,
-        sentence=together(indexes), concentration_sentence=" ".join(notes),
+        sentence=together(indexes), concentration_sentence=" ".join(filter(None, notes)),
+        payout_note=" ".join(filter(None, (i["payout_note"] for i in measured))),
         dispersion_sentence=" ".join(i["dispersion"]["text"] for i in measured),
         rule=dict(version=RULE_VERSION, text=RULE_TEXT, direction_band_pct=DIRECTION_BAND_PCT,
                   weak_breadth_pct=WEAK_BREADTH_PCT, strong_breadth_pct=STRONG_BREADTH_PCT,
@@ -903,7 +967,8 @@ def carried_reference(digest, packet, origin, reason=None):
     if result["status"] != "measured":
         return None
     missing = result.get("not_measured_components", {})
-    shown = [i for i in (_index_view(index, digest, missing) for index in INDEXES) if i["status"] == "measured"]
+    shown = [i for i in (_index_view(index, digest, missing, payouts(packet, digest, index)) for index in INDEXES)
+             if i["status"] == "measured"]
     if not shown:
         return None
     clocks = sorted({i["clock"] for i in shown})
@@ -918,8 +983,10 @@ def carried_reference(digest, packet, origin, reason=None):
     return dict(
         kind="carried_reference", id="participation-reference", checkpoint="OPEN_30M", session=session,
         rule_version=RULE_VERSION, producer=result.get("producer"), status="measured", indexes=lines, clock=clock,
+        payout_note=" ".join(i["payout_note"] for i in shown if i["payout_note"]),
         route=f"{session}-open-30m", edition_title=CHECKPOINT_TITLES["OPEN_30M"],
         note=(f"Market Lab reading at {clock}. It is the opening reading, not a current one."
-              + (f" Its capture began {capture['clock']}." if capture else "")),
+              + (f" Its capture began {capture['clock']}." if capture else "")
+              + "".join(f" {i['payout_note']}" for i in shown if i["payout_note"])),
         reader_limitations=[capture] if capture else [],
         digest_sha256=hashlib.sha256(canonical(digest)).hexdigest())

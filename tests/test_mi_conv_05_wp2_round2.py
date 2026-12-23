@@ -42,7 +42,7 @@ def at_all(d, stamp):
 
 
 def shape_1210(d):
-    d["breadth"]["SPX"].update(adv_pct=9.8, median_pct=-1.18, up_1pct=20, down_1pct=293)
+    d["breadth"]["SPX"].update(adv_pct=9.8, median_pct=-1.18, eqw_mean_pct=-1.21, up_1pct=20, down_1pct=293)
     d["breadth"]["NDX"].update(adv_pct=23.0, median_pct=-1.16, up_1pct=14, down_1pct=55)
     d["index_moves"]["SPX"]["pct"], d["index_moves"]["NDX"]["pct"] = -0.47, 0.09
     d["spreads"]["RSP/SPY"]["pp"], d["spreads"]["QEW/QQQ"]["pp"] = -0.73, -0.91

@@ -110,7 +110,9 @@ in full, and no second request is made. An unlisted rule changes nothing.
   record. The repair keeps the record and the reason; the page's coverage limitations and technical details (also on
   refreshes that carry the analysis), the receipt's `synthesis.withheld`, the audit's `SYNTHESIS` line and a run
   warning each say what was withheld and why, in fixed words (the validator's own message can quote the analyst and stays in the run's
-  `repairs`). The record's text is on none of them and never reaches continuity.
+  `repairs`). The record's text is on none of them and never reaches continuity. A short note in plain words also stands
+  beside the watches or the flagged names, wherever a watch or an attention item is missing. It is the renderer's own
+  (`render.PLAIN_REASONS`); the interpretation record is unchanged. A new relationship is listed on no page and has none.
   Amon Hen's reader must understand the rule before it is enabled here: older readers refuse such an archive.
 
 Absent source evidence cannot be recovered through model confidence. "No major

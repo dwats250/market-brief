@@ -386,7 +386,8 @@ def breadth_note(participation):
         return None
     capture = next(iter(participation.get("reader_limitations") or []), None) or {}
     return (f'Market Lab, {participation["clock"]}'
-            + (f'; capture began {capture["clock"]}' if capture.get("clock") else "") + ".")
+            + (f'; capture began {capture["clock"]}' if capture.get("clock") else "") + "."
+            + (f' {participation["payout_note"]}' if participation.get("payout_note") else ""))
 
 
 MARK = ' <details class="cite">'

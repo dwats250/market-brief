@@ -55,11 +55,14 @@ def dma_distance(close, average):
     return 100 * (close / average - 1)
 
 
-def rank_by_spread(rows, order):
-    """Strongest to weakest by the labeled twenty-session spread; missing last; stable ties."""
+def rank_by_spread(rows, order, counted=None):
+    """Strongest to weakest by the labeled twenty-session spread; missing last; stable ties. `counted` gives the
+    values that decide instead, by row id, when payouts are counted (`payouts.ranking`)."""
+    counted = counted or {}
     present = [row for row in rows if row.get("relative") and row["relative"].get("value") is not None]
     missing = [row for row in rows if row not in present]
-    present.sort(key=lambda row: (-row["relative"]["value"], order.index(row["symbol"])))
+    present.sort(key=lambda row: (-counted.get(row["relative"].get("id"), row["relative"]["value"]),
+                                order.index(row["symbol"])))
     missing.sort(key=lambda row: order.index(row["symbol"]))
     return present + missing
 

@@ -626,7 +626,8 @@ def test_what_would_stay_open_without_a_payout_is_the_reason_given():
         why, text = ended(text, dict(SPY=1.0, XLK=-3.14))
         assert why == "payout" and ("”: the time before was not checked, and XLK may have begun trading without a "
                                     "payout on Dec 21. SPY") in text
-    # A companion's words ask about the close alone, and a part that would have failed leaves the payout as the one reason.
+    # A companion's words ask about the close alone, and a part that would have failed leaves the payout as the one
+    # reason.
     for text in ("SPY closes higher alongside XLK", "SPY stays higher through the session as XLK stays higher"):
         why, text = ended(text, dict(SPY=1.0, XLK=-3.0))
         assert why == "payout" and "”: XLK may have begun trading without a payout on Dec 21. SPY" in text

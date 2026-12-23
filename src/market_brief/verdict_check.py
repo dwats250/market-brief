@@ -405,15 +405,16 @@ def findings(packet, narrative, context, enabled=None):
     """The verdicts whose watch's stated confirmation the completed session contradicts; none while the flag is off."""
     if not (experiments.enabled(FLAG) if enabled is None else enabled):
         return []
-    prior = (context or {}).get("prior_state") or {}
-    watches = {watch["id"]: watch for watch in prior.get("watches", [])}
-    prior_rows = {row["ref"]: row for row in prior.get("snapshots", [])}
     found = []
     try:
-        settled = _settled(packet)
-    except Exception:  # any at all, as below
+        prior = (context or {}).get("prior_state") or {}
+        watches = {watch["id"]: watch for watch in prior.get("watches", [])}
+        prior_rows = {row["ref"]: row for row in prior.get("snapshots", [])}
+        settled, updates = _settled(packet), list(enumerate(narrative.get("watch_updates") or []))
+    except Exception as exc:  # any at all, as below
+        print(f"Verdict check left out ({type(exc).__name__})", flush=True)
         return found
-    for index, update in enumerate(narrative.get("watch_updates") or []):
+    for index, update in updates:
         try:
             watch = watches[update["carried_id"]]
             if watch["evaluability"] != "assessable":
@@ -426,8 +427,8 @@ def findings(packet, narrative, context, enabled=None):
                                assessment=update["assessment"], **result)
                 # The words are stored too: every later page prints these, whatever this module says by then.
                 found.append(dict(finding, text=sentence(finding, watch["confirmation"])))
-        except Exception:  # any at all: a second look at a verdict must never cost an accepted analysis
-            continue
+        except Exception as exc:  # any at all: a second look at a verdict must never cost an accepted analysis
+            print(f"Verdict check: watch_updates[{index}] left out ({type(exc).__name__})", flush=True)
     return found
 
 

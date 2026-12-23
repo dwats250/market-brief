@@ -404,6 +404,12 @@ def test_an_opening_hour_needs_a_price_on_either_side_of_its_end(first, last, fo
     assert item["basis"] == "either_side" and record["pending"] == []
 
 
+def test_a_distance_that_is_not_held_is_not_called_a_missing_price():
+    line = hour(dict(SPY=1.0), dict(SPY=0.8), "SPY stays higher and SPY stays above its 50-day average")
+    text = line["today"][0]["reader"]["text"]
+    assert "we hold no distance of SPY from its 50-day average at that time" in text and "no SPY price" not in text
+
+
 def test_two_instruments_may_lack_a_price_on_different_sides():
     line = hour(dict(SPY=1.0), dict(XLF=-0.6), "SPY and XLF trade lower by the end of the opening hour")
     assert ("we hold no SPY price from after the opening hour and no XLF price from the last half hour of the opening "
@@ -620,6 +626,10 @@ def test_what_would_stay_open_without_a_payout_is_the_reason_given():
         why, text = ended(text, dict(SPY=1.0, XLK=-3.14))
         assert why == "payout" and ("”: the time before was not checked, and XLK may have begun trading without a "
                                     "payout on Dec 21. SPY") in text
+    # A companion's words ask about the close alone, and a part that would have failed leaves the payout as the one reason.
+    for text in ("SPY closes higher alongside XLK", "SPY stays higher through the session as XLK stays higher"):
+        why, text = ended(text, dict(SPY=1.0, XLK=-3.0))
+        assert why == "payout" and "”: XLK may have begun trading without a payout on Dec 21. SPY" in text
     # Whether it had turned is open with or without one.
     assert ended("XLK turns lower", dict(XLK=-0.6), dict(XLK=-0.2))[0] == "direction"
     assert ended("XLK turns lower", dict(XLK=-0.6), dict(XLK=0.2))[0] == "payout"

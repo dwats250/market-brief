@@ -272,6 +272,8 @@ def _reason(found, item):
     basis = item["basis"]
     parts = [part for part in found["parts"] if part["why"] == found["why"]]
     if found["why"] == "missing":
+        if averages := [part["symbol"] for part in parts if part["test"] == "average"]:
+            return f"we hold no distance of {_names(averages, 'or')} from its 50-day average at that time"
         if basis == "either_side":
             return _missing_hour(parts)
         gone = _names((symbol for part in parts for symbol in part["missing"]), "or")
@@ -286,8 +288,11 @@ def _reason(found, item):
         return f"{_names(tight)} too close to call"
     if found["why"] == "payout":
         # What would leave it open without a payout is said first: then only the time before the horizon is left.
-        beside = any(part["why"] == "path" or part["why"] == "payout" and part["on_price"] is None
-                     for part in found["parts"])
+        # Not where a part would have failed without the payout: then the payout is the only reason. Nor for a companion
+        # that did otherwise, whose words do not ask about the time before.
+        beside = not any(part["on_price"] is False for part in found["parts"]) and any(
+            part["why"] == "path" or part["why"] == "payout" and part["on_price"] is None and not part["beside"]
+            for part in found["parts"])
         return ("the time before was not checked, and " if beside else "") + _payout(
             parts, item["horizon"]["expires_session"])
     if found["why"] == "no_gain":

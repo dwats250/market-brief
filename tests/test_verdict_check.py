@@ -407,7 +407,7 @@ def test_a_watch_the_rules_left_undecided_is_not_marked():
 
 
 @pytest.mark.parametrize("part", ["_settled", "judge", "sentence"])
-def test_a_fault_in_any_part_costs_only_the_line(judged, part, monkeypatch):
+def test_a_fault_in_any_part_costs_only_the_line_and_is_logged(judged, part, monkeypatch, capsys):
     """The link to the outcomes and the sentence stood outside the guard: a fault there lost a paid analysis."""
     run, context, narrative = judged
     assert len(findings(run, narrative, context, enabled=True)) == 1
@@ -416,6 +416,8 @@ def test_a_fault_in_any_part_costs_only_the_line(judged, part, monkeypatch):
         raise RuntimeError("planted")
     monkeypatch.setattr(verdict_check, part, broken)
     assert findings(run, narrative, context, enabled=True) == []
+    said = capsys.readouterr().out  # otherwise it looks exactly like "no verdict is contradicted"
+    assert "Verdict check" in said and "left out (RuntimeError)" in said
     monkeypatch.setattr(experiments, "enabled", lambda name: name == verdict_check.FLAG)
     assert "verdict_checks" not in interpretation_record(run, narrative, context)
 
@@ -428,6 +430,7 @@ def test_a_damaged_outcomes_record_costs_only_the_line(judged):
 
 
 def test_it_never_raises_on_a_malformed_record():
+    assert findings(packet(), {}, dict(prior_state=dict(watches=[{}])), enabled=True) == []  # one without an id
     context = dict(prior_state=dict(watches=[watch("SPY closes higher", horizon=dict(declared="SESSION"))]))
     narrative = dict(watch_updates=[dict(carried_id="w", assessment="strengthened"),
                                     dict(carried_id="gone", assessment="strengthened")])

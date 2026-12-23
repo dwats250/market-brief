@@ -1007,7 +1007,8 @@ def _gh_bytes(args, runner=subprocess.run):
 def audit_receipts(args, runner=subprocess.run):
     """Fail (exit 1) when a checkpoint the calendar expected left no receipt, and (exit 3) when a required data source
     stayed down across the session's latest checkpoints, and (exit 6) when a private-archive push failed, and (exit 7)
-    when the session is otherwise below complete; read-only. See audit.py for every code and its precedence."""
+    when the session is otherwise below complete, and (exit 8) once when the kept payout dates end;
+    read-only. See audit.py for every code and its precedence."""
     repository = args.repository or os.environ.get("GITHUB_REPOSITORY")
     if not repository:
         raise ValueError("repository not configured")

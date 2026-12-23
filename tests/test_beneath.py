@@ -178,9 +178,10 @@ def tree(root):
         data = path.read_bytes()
         if path.name == "metadata.json":
             meta = json.loads(data)
-            assert ("experiments" in meta) == ("beneath" in meta)  # the switches a run had are named in its metadata
-            for key in ("beneath", "experiments"):
-                meta.pop(key, None)
+            named = meta.pop("experiments", [])  # the switches a run had are named in its metadata
+            assert any(flag in MEASURES for flag in named) == ("beneath" in meta)
+            meta.pop("beneath", None)
+            meta["experiments"] = [flag for flag in named if flag not in MEASURES]  # the rest stays compared
             data = json.dumps(meta).encode()
         out[path.relative_to(root).as_posix()] = data
     return out

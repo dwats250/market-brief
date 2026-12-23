@@ -173,8 +173,8 @@ def resolve(packet, fetcher=fetch, clock=lambda: datetime.now(timezone.utc)):
 
 
 def keep(folder, packet, fetcher=fetch):
-    """Write the run's record, or nothing with the flag off. Called last, when the edition is finished and every file it
-    needs is on disk. Never raises."""
+    """Write the run's record, or nothing with the flag off. Called last, when the edition, with an analysis or without,
+    is finished and every file it needs is on disk. Never raises."""
     try:
         if not experiments.dated(FLAG, packet["run"]["session"]["date"]):
             return None

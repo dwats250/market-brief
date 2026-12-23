@@ -7,7 +7,11 @@ analyst: the request, the evidence and every stored record are the same with the
   page already has: the New York Fed gives the target range with each day's EFFR. It names no cause and no effect.
 - `notice` (`nyfed_notice`): the notice the New York Fed's terms require with any presentation of its reference rates.
 - `name_absent` (`absent_credit_liquidity`): two things the page never measures, named with the others it does not.
+
+One that fails is left out, with its name and the kind of fault in the log: it never costs the page.
 """
+
+import functools
 
 from . import experiments
 
@@ -18,6 +22,20 @@ NYFED_TERMS = "https://www.newyorkfed.org/privacy/termsofuse"
 NYFED_NAMES = (("nyfed-sofr", "SOFR"), ("nyfed-effr", "EFFR"))
 ABSENT = ("issuer credit spreads", "market liquidity")
 NOT_COLLECTED = "Not collected:"
+
+
+def _optional(without):
+    """A statement that cannot be made is left out: the page gets `without` of the same arguments instead."""
+    def wrap(make):
+        @functools.wraps(make)
+        def made(*args, **kwargs):
+            try:
+                return make(*args, **kwargs)
+            except Exception as exc:  # noqa: BLE001 - any at all
+                print(f"Official rates: {make.__name__} left out ({type(exc).__name__})", flush=True)
+                return without(*args, **kwargs)
+        return made
+    return wrap
 
 
 def applies(flag, packet):
@@ -45,6 +63,7 @@ def target_changes(packet):
             if a.get("target") and b.get("target") and list(map(_bp, a["target"])) != list(map(_bp, b["target"]))]
 
 
+@_optional(lambda *_, **__: "")
 def target_line(packet, first, last, two_year=None):
     """The line for a window of days `first` to `last` on the page, or "" when its flag is off or no change lies wholly
     inside. `two_year` (`{date: yield}`) adds what the step did to the gap between the 2-year and EFFR."""
@@ -73,6 +92,7 @@ def target_line(packet, first, last, two_year=None):
     return " ".join(parts)
 
 
+@_optional(lambda *_, **__: None)
 def notice(packet, rows, publisher):
     """The required notice for the New York Fed rates among `rows` (everything the page's ledgers print), or None."""
     if not applies("nyfed_notice", packet):
@@ -88,6 +108,7 @@ def notice(packet, rows, publisher):
                        "liability for your use."))
 
 
+@_optional(lambda limitations, packet: limitations)
 def name_absent(limitations, packet):
     """The page's limitations with ABSENT added to its one "Not collected" line; the list as it came with the flag off,
     and for a page that has no such line."""

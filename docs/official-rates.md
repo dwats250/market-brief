@@ -3,6 +3,7 @@
 Four switches in `config/experiments.json`, all off. Each has a section with the first session it applies to
 (`from_session`, and optionally `through_session`); a switch without a valid date stays off, and no earlier session's
 page changes. None of them touches the evidence, the analyst's context, the request, the schema or a stored record.
+One of the first three that fails is left out of the page, with a line in the log; it never costs the page.
 Code: `official_rates.py`, `official_background.py`. Tests: `tests/test_official_rates.py`.
 
 | Switch | What the reader sees |
@@ -26,9 +27,11 @@ The page uses that form, filled in. The terms can change; read them again before
 
 ## The background record
 
-Flag on, a live run ends by asking three fixed addresses and writes `official_background.json` beside its other files.
-This is the last thing the run does: the page is written and the run's record is on disk. It is bounded (6 seconds a
-request, 15 for all three), never raises, and a failure is recorded as `UNAVAILABLE` with its reason. The reading desk
+Flag on, a live run that made a page, with an analysis or without (data-only), ends by asking three fixed addresses and
+writes `official_background.json` beside its other files. This is the last thing the run does: the page is written and
+the run's record is on disk. It is bounded (6 seconds a request, 15 for all three), never raises, and a failure is
+recorded as `UNAVAILABLE` with its reason. It is not free: the page goes out after the program ends, so it can be up to
+15 seconds later. The reading desk
 reads the record from the run's own archive, checks the run id and target time, and draws what it can. An item that is
 absent, older than seven days or inconsistent with the page is named as not available; nothing older is substituted.
 

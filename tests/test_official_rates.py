@@ -174,6 +174,29 @@ def test_the_real_pages_carry_all_three_only_from_the_first_session(dated, monke
     assert on["brief"].index("posted at newyorkfed.org") > on["brief"].index('id="sources-coverage"')
 
 
+@pytest.mark.parametrize("name, inner, plain", [
+    ("target_range_line", "target_changes", "within these dates"), ("nyfed_notice", "NYFED_NAMES", "does not sanction"),
+    ("absent_credit_liquidity", "ABSENT", "issuer credit spreads")])
+def test_a_statement_that_fails_is_left_out_and_never_costs_the_page(dated, monkeypatch, capsys, name, inner, plain):
+    """With one planted error in any of the three no page came out, a page without an analysis included."""
+    packet = hiked_packet()
+    monkeypatch.setattr(experiments, "active", lambda: [])
+    off = pages(packet)
+    dated(packet["run"]["session"]["date"], *NEW[:3])
+    on = pages(packet)
+    monkeypatch.setattr(official_rates, inner, None)  # not callable, not a list: a fault inside that statement alone
+    broken = pages(packet)
+    assert "left out (TypeError)" in capsys.readouterr().out
+    others = [text for text in ("within these dates", "does not sanction", "issuer credit spreads") if text != plain]
+    for kind in ("brief", "amon"):  # the Markdown never had the first of the three
+        assert plain in on[kind] and plain not in broken[kind] and all(text in broken[kind] for text in others)
+    dated(packet["run"]["session"]["date"], name)
+    assert pages(packet) == off
+    data_only = dict(reason="r", basis="no_accepted_analysis", checkpoint="PREMARKET",
+                     scheduled_at=packet["run"]["target_time"])
+    assert plain not in render.render(packet, data_only=data_only)[1]
+
+
 # -- the readers ------------------------------------------------------------------------------------------------------
 
 def answers(url, deadline):
@@ -396,6 +419,30 @@ def test_a_whole_paid_run_sends_the_same_bytes_and_keeps_the_record_after_the_ed
     assert len(order) == 3 and (folder / official_background.FILE).is_file()
     assert not (plain / official_background.FILE).exists()
     assert json.loads((folder / "metadata.json").read_text())["validation"] == "PASS"
+
+
+def test_a_page_without_an_analysis_keeps_the_record_too(monkeypatch, tmp_path, dated):
+    """`keep` ran only after an accepted run, so the rows were missing on the page of every rejected morning."""
+    from test_data_only_recovery import rejecting
+
+    def published(root):
+        day = Day(monkeypatch, root)
+        rejecting(day)
+        assert day.run(f"{TUE}T13:01:00+00:00", "PREMARKET", command="schedule", wire=True) == 0
+        folder = folder_of(root)
+        assert json.loads((folder / "metadata.json").read_text())["publication"] == "DATA_ONLY"
+        return folder
+
+    def watched(url, deadline):
+        assert (folder_of(tmp_path / "on") / "metadata.json").is_file(), "asked for only when the run is on record"
+        return answers(url, deadline)
+    monkeypatch.delenv("GITHUB_REPOSITORY", raising=False)
+    monkeypatch.setattr(official_background.keep, "__defaults__", (watched,))
+    assert not (published(tmp_path / "off") / official_background.FILE).exists()
+    dated(TUE, "official_background")
+    folder = published(tmp_path / "on")
+    record = json.loads((folder / official_background.FILE).read_text())
+    assert record["run_id"] == folder.name and len(record["sources"]) == 3
 
 
 def folder_of(root):

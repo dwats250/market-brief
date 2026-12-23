@@ -958,6 +958,8 @@ def run(args):
             # Without its acceptance metadata a session record would stand alone in the archived run folder.
             (folder / MEMORY_FILE).unlink(missing_ok=True)
             raise
+        if metadata.get("publication") == "DATA_ONLY" and mode == "LIVE" and not experiment:
+            official_background.keep(folder, packet)  # a data-only page has returned: the same last step as below
     outcome = ("degraded to refresh" if degraded else "validated" if kind == "synthesis"
                else "refreshed" if published else "recorded")
     print(f"{mode} / {packet['coverage']['status']} / {outcome}: {folder / 'brief.html'}")

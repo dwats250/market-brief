@@ -145,8 +145,12 @@ States: `met`, `partly_met` (a companion, "alongside NVDA", that did its part is
 (within SMALL of `config/magnitude.json`, or two prices held disagree), `payout` (a possible payout could change the
 answer), `evidence_missing` (no price, or the words ask about the time before the horizon, which is not checked) and
 `needs_judgement` (words no rule reads). For `payout` the page says which it is: a date listed for the instrument,
-or no confirmed dates held for it. "Holds its gain" is met only by a gain at least as large as when the watch was
-written, in the same session. They are about the words of the test, never about the idea or the analyst.
+or no confirmed dates held for it. "Holds its gain" and "gives back its gain" are settled only when the price is known
+to have been up when the watch was written, in the same session; the first is met only by a gain at least as large as
+then. "Turns higher" is left open where a payout was possible: it alone may be why the price stood lower before. When
+a test is open for several reasons, one that would leave it open without a payout is given before the payout. A price
+of an earlier moment than the close carries its clock, in the line and in the note. They are about the words of the
+test, never about the idea or the analyst.
 
 The edition state keeps the record without `groups` (`observed.watch_outcomes`), so a later page never works it out
 again. A page without an analysis stores no state, and the next edition settles the same bars again. The record is

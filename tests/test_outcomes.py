@@ -187,7 +187,7 @@ def test_not_met_is_said_only_when_every_part_failed():
     ("XLK holds its gain", 1.5, 1.5, "met"),
     ("XLK holds most of its gain", 1.5, 2.5, "met"),
     ("XLK holds its gain", 1.5, 1.4, "needs_judgement"),
-    ("XLK holds its gain", None, 2.5, "needs_judgement"),
+    ("XLK holds its gain", None, 2.5, "evidence_missing"),
     ("XLK holds its gain", -0.4, 2.5, "needs_judgement"),  # there was no gain to hold
     # The opening's gain, or the premarket's, need not be the one it had when the words were written.
     ("XLK holds its opening gain", 1.5, 2.5, "needs_judgement"),
@@ -212,7 +212,38 @@ def test_a_gain_is_not_compared_with_another_sessions():
     monday = edition(MON, "OPEN_30M", dict(XLK=1.0))
     before = state(monday, [watch])
     item, = settled(close, bundle(latest=before))["today"]
-    assert item["confirmation"]["state"] == "needs_judgement"
+    assert item["confirmation"]["state"] == "evidence_missing"
+
+
+@pytest.mark.parametrize("text", ["XLE gives back its gain", "XLE gives back its opening gain", "XLE holds its gain"])
+@pytest.mark.parametrize("before, after, said", [
+    (-1.0, -0.6, "XLE had no gain when this was written"), (-1.0, 0.6, "XLE had no gain when this was written"),
+    (0.0, -0.6, "XLE had no gain when this was written"),
+    (None, -0.6, "we hold no XLE price of that session from when this was written"),
+])
+def test_a_gain_that_was_not_there_is_neither_held_nor_given_back(text, before, after, said):
+    """Written on -1.00% and closing at -0.60%, "XLE gives back its gain" read "Confirmation met"."""
+    confirm, _, line = closing(text, "", dict(XLE=after), first={} if before is None else dict(XLE=before))
+    assert confirm in ("needs_judgement", "evidence_missing") and line["label"] == "Not decided"
+    assert f"”: {said}. XLE" in line["text"]
+
+
+def test_a_gain_of_the_day_before_is_not_given_back_by_a_small_loss_of_the_next():
+    """NVDA +3.00% on Dec 14 and -0.30% after the release of Dec 15 read "“Changes it” met": nine tenths of it stood."""
+    watch = written("GLD holds its gain after the release", "GLD gives back its gain after the release",
+                    declared="EVENT(us-cpi)", ends="08:30", first_observed_at=at(MON, "09:02").isoformat())
+    close = edition(MON, "CLOSE_1M", dict(GLD=3.0))
+    outcomes.attach(close, bundle(latest=state(edition(MON, "PREMARKET", dict(GLD=3.0)), [watch])))
+    held = bundle(latest=state(close), close=state(close, kind="session_handoff"))
+    item, = settled(edition(TUES, "OPEN_30M", dict(GLD=-0.3)), held)["today"]
+    assert item["level"] == "not_decided" and item["contradiction"]["why"] == "start"
+    assert "we hold no GLD price of that session from when this was written" in item["reader"]["text"]
+
+
+def test_a_failed_part_still_fails_a_test_that_also_asks_for_a_gain_that_was_not_there():
+    confirm, _, line = closing("SPY closes higher while XLE holds its gain", "", dict(SPY=-1.0, XLE=-0.6),
+                               first=dict(SPY=0.5, XLE=-1.0))
+    assert confirm == "not_met" and line["label"] == "Confirmation not fully met"
 
 
 def test_a_partly_met_test_names_both_halves():
@@ -265,15 +296,15 @@ def test_the_average_is_read_when_the_other_side_names_it():
 
 
 def test_the_part_the_prices_speak_against_gives_the_reason():
-    gain = " while NVDA holds its gain"
-    confirm, _, line = closing("AMZN closes higher" + gain, "", dict(AMZN=-1.7, NVDA=3.0))
+    gain, more = " while NVDA holds its gain", dict(NVDA=4.0)
+    confirm, _, line = closing("AMZN closes higher" + gain, "", dict(AMZN=-1.7, NVDA=3.0), first=more)
     assert confirm == "payout" and "we hold no confirmed payout dates for AMZN that cover Dec 15" in line["text"]
     # It may have turned higher and back: not true at the close is all the close can say.
-    for text in ("GLD turns higher" + gain, "NVDA turns higher and GLD turns higher"):
-        confirm, _, line = closing(text, "", dict(GLD=-1.7, NVDA=3.0), first=dict(GLD=-0.5, NVDA=-2.0))
+    for text, start in (("GLD turns higher" + gain, 4.0), ("NVDA turns higher and GLD turns higher", -2.0)):
+        confirm, _, line = closing(text, "", dict(GLD=-1.7, NVDA=3.0), first=dict(GLD=-0.5, NVDA=start))
         assert confirm == "evidence_missing" and line["label"] == "Not true at the close"
         assert "the time before was not checked" in line["text"]
-    confirm, _, line = closing("NVDA holds its gain", "", dict(NVDA=3.0))
+    confirm, _, line = closing("NVDA holds its gain", "", dict(NVDA=3.0), first=more)
     assert confirm == "needs_judgement" and "some gain remains, and it does not say how much is enough" in line["text"]
 
 
@@ -360,14 +391,28 @@ def hour(first, last, text="SPY stays above its prior close at the end of the op
     (dict(SPY=1.0), dict(SPY=0.8), "met", "SPY +0.80%"),
     (dict(SPY=1.0), dict(SPY=-0.8), "too_close", "it changed around the end of the hour"),
     (dict(SPY=1.0), dict(SPY=0.1), "too_close", "SPY too close to call"),
-    ({}, dict(SPY=0.8), "evidence_missing", "no SPY price is held from both"),
-    (dict(SPY=1.0), {}, "evidence_missing", "no SPY price is held from both"),
+    ({}, dict(SPY=0.8), "evidence_missing", 
+     "hour”: we hold no SPY price from the last half hour of the opening hour. At 8:59 AM: SPY +0.80%"),
+    (dict(SPY=1.0), {}, "evidence_missing", "hour”: we hold no SPY price from after the opening hour."),
+    ({}, {}, "evidence_missing",
+     "we hold no SPY price from the last half hour of the opening hour or from after it."),
 ])
 def test_an_opening_hour_needs_a_price_on_either_side_of_its_end(first, last, found, said):
     record = hour(first, last)
     item, = record["today"]
     assert item["confirmation"]["state"] == found and said in item["reader"]["text"]
     assert item["basis"] == "either_side" and record["pending"] == []
+
+
+def test_two_instruments_may_lack_a_price_on_different_sides():
+    line = hour(dict(SPY=1.0), dict(XLF=-0.6), "SPY and XLF trade lower by the end of the opening hour")
+    assert ("we hold no SPY price from after the opening hour and no XLF price from the last half hour of the opening "
+            "hour. At 8:59 AM: XLF −0.60%.") in line["today"][0]["reader"]["text"]
+
+
+def test_prices_none_of_which_is_held_are_joined_by_or():
+    line = hour({}, dict(SPY=-0.6, XLF=-0.6), "SPY and XLF trade lower by the end of the opening hour")
+    assert "we hold no SPY or XLF price from the last half hour" in line["today"][0]["reader"]["text"]
 
 
 def test_a_price_from_the_open_does_not_stand_for_the_end_of_the_opening_hour():
@@ -386,8 +431,9 @@ def test_a_price_from_the_open_does_not_stand_for_the_end_of_the_opening_hour():
     record = settled(edition(TUES, "HOURLY_1100", dict(SPY=1.0, QQQ=1.0)), held)
     for item in record["today"]:
         assert item["confirmation"]["state"] == "evidence_missing" and item["reader"]["label"] == "Not decided"
-        assert "the last half hour before its end and the time after it" in item["reader"]["text"]
+        assert "price from the last half hour of the opening hour. At 8:59 AM: " in item["reader"]["text"]
     assert "clocks" not in record["today"][0] and "either side of its end" not in record["groups"][0]["note"]
+    assert "Opening hour: prices at 8:59 AM Vancouver time, after its end" in record["groups"][0]["note"]
 
 
 def test_the_opening_hours_prices_are_not_said_to_be_from_just_beside_its_end():
@@ -411,6 +457,23 @@ def test_the_next_interpretation_settles_what_was_set_for_it_even_when_it_is_rej
     held = bundle(latest=state(edition(TUES, "PREMARKET"), [watch]))
     packet = edition(TUES, "OPEN_30M", dict(XLP=1.0, XLK=-1.0))
     assert settled(packet, held)["today"][0]["confirmation"]["state"] == "met"
+
+
+def test_a_result_of_the_opening_update_keeps_its_time_on_every_later_page():
+    """The close page of Nov 19 said "XLK +2.75%" in one line and "XLK -1.85%" in another, without a time in either."""
+    early = written("XLK prints above its prior close", declared="NEXT_BRIEF", ends="10:00")
+    noon = written("XLK trades higher after the release", declared="EVENT(x)", ends="11:30", ordinal=2)
+    late = written("XLK closes lower", ordinal=3)
+    held = bundle(latest=state(edition(TUES, "PREMARKET"), [early, noon, late]))
+    for checkpoint, move in (("OPEN_30M", 2.75), ("HOURLY_1200", 1.5), ("CLOSE_1M", -1.85)):
+        packet = edition(TUES, checkpoint, dict(XLK=move))
+        record = settled(packet, held)
+        held = bundle(latest=state(packet))
+    group, = record["groups"]
+    assert [line["text"].partition("”. ")[2] for line in group["lines"]] == [
+        "At 8:01 AM: XLK +2.75%.", "At 9:59 AM: XLK +1.50%.", "XLK −1.85%."]
+    assert ("Other horizons: the first prices collected after them, at 8:01 AM and 9:59 AM Vancouver time"
+            in group["note"])
 
 
 def test_an_event_is_settled_on_the_first_prices_after_it():
@@ -521,6 +584,45 @@ def test_a_payout_day(text, prints, found):
     assert "cannot be ruled out" not in text and "we hold no" not in text
     note = packet["continuity"]["watch_outcomes"]["groups"][0]["note"]
     assert ("A payout lowers a price" in note) == (found == "payout")
+
+
+@pytest.mark.parametrize("day, state", [(PAID, "payout"), (TUES, "met")])
+def test_a_price_that_turned_higher_may_have_stood_lower_for_a_payout_alone(day, state):
+    """GDX -0.30% before the open of its payout day and +0.40% at the close read "Confirmation met"."""
+    def ended(text, prints, first):
+        packet, held = day_of([written(text, "", day=day)], prints, day=day, first=first)
+        return settled(packet, held)["today"][0]
+    item = ended("GDX turns higher", dict(GDX=0.4), dict(GDX=-0.3))
+    assert item["confirmation"]["state"] == state
+    if state == "payout":
+        assert item["reader"] == dict(label="Not decided", text=(
+            "“GDX turns higher”: GDX may have begun trading without a payout on Dec 21, and a payout alone may be why "
+            "GDX stood lower before. GDX +0.40%."))
+    # What a payout cannot have made still stands: a close above the line, and a price that never turned.
+    assert ended("GDX closes higher", dict(GDX=0.4), dict(GDX=-0.3))["confirmation"]["state"] == "met"
+    assert ended("GDX turns higher", dict(GDX=0.4), dict(GDX=0.3))["confirmation"]["why"] == "direction"
+
+
+def test_what_would_stay_open_without_a_payout_is_the_reason_given():
+    """Dec 2: SPY -0.04% left "SPY stays positive ... as NVDA stays lower" open, and the page named NVDA's payout."""
+    def ended(text, prints, first=None):
+        packet, held = day_of([written(text, "", day=PAID)], prints, day=PAID, first=first)
+        item = settled(packet, held)["today"][0]
+        return item["confirmation"]["why"], item["reader"]["text"]
+    why, text = ended("SPY stays positive as XLK stays lower", dict(SPY=-0.04, XLK=-3.14))
+    assert why == "close" and "”: SPY too close to call. SPY −0.04%, XLK −3.14%." in text
+    # Without a payout XLK would be known to have failed, and the test with it: there the payout is the reason.
+    why, text = ended("SPY stays positive as XLK stays higher", dict(SPY=-0.04, XLK=-3.14))
+    assert why == "payout" and "”: XLK may have begun trading without a payout on Dec 21. SPY" in text
+    # The time before the horizon is open either way, but "true at the close" cannot be said beside a possible payout.
+    for text in ("SPY stays higher through the session as XLK stays lower",
+                 "SPY closes higher as XLK stays lower into the close"):
+        why, text = ended(text, dict(SPY=1.0, XLK=-3.14))
+        assert why == "payout" and ("”: the time before was not checked, and XLK may have begun trading without a "
+                                    "payout on Dec 21. SPY") in text
+    # Whether it had turned is open with or without one.
+    assert ended("XLK turns lower", dict(XLK=-0.6), dict(XLK=-0.2))[0] == "direction"
+    assert ended("XLK turns lower", dict(XLK=-0.6), dict(XLK=0.2))[0] == "payout"
 
 
 @pytest.mark.parametrize("text, prints, said", [

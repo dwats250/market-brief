@@ -406,6 +406,27 @@ def test_a_watch_the_rules_left_undecided_is_not_marked():
     assert findings(packet(), narrative, context, enabled=True) == []
 
 
+@pytest.mark.parametrize("part", ["_settled", "judge", "sentence"])
+def test_a_fault_in_any_part_costs_only_the_line(judged, part, monkeypatch):
+    """The link to the outcomes and the sentence stood outside the guard: a fault there lost a paid analysis."""
+    run, context, narrative = judged
+    assert len(findings(run, narrative, context, enabled=True)) == 1
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("planted")
+    monkeypatch.setattr(verdict_check, part, broken)
+    assert findings(run, narrative, context, enabled=True) == []
+    monkeypatch.setattr(experiments, "enabled", lambda name: name == verdict_check.FLAG)
+    assert "verdict_checks" not in interpretation_record(run, narrative, context)
+
+
+def test_a_damaged_outcomes_record_costs_only_the_line(judged):
+    run, context, narrative = judged
+    for damage in ([1], dict(previous=[1]), dict(previous=dict(items=[dict(id="w")]))):
+        broken = dict(run, continuity=dict(watch_outcomes=damage))
+        assert findings(broken, narrative, context, enabled=True) == []
+
+
 def test_it_never_raises_on_a_malformed_record():
     context = dict(prior_state=dict(watches=[watch("SPY closes higher", horizon=dict(declared="SESSION"))]))
     narrative = dict(watch_updates=[dict(carried_id="w", assessment="strengthened"),
@@ -490,7 +511,7 @@ def test_a_production_day_logs_the_place_alone_and_every_later_page_keeps_the_li
     ("QQQ keeps outpacing SPY into the close", "undecided"), ("QQQ keeps leading SPY into the close", "undecided"),
     ("QQQ leads SPY into the close", "met"), ("XLK slips below its prior close into the close", "met"),
     ("SLV recovers its prior close into the close", "met"), ("XLK fades to flat or lower into the close", "met"),
-    ("SPY gives back its gain into the close", "met"), ("QQQ prints above its prior close into the close", "met"),
+    ("QQQ prints above its prior close into the close", "met"),
     ("SLV and GLD both trade above the prior close", "not_met"),
     ("GLD recovers its prior close", "not_met"), ("XLK slips below its prior close", "met"),
     ("QQQ fades below its prior close", "not_met"), ("XLRE slips to flat or lower", "undecided"),
@@ -505,10 +526,30 @@ def test_other_plain_forms(text, answer):
 
 @pytest.mark.parametrize("text, answer", [
     ("SPY holds its gain", "not_met"), ("SLV holds its gain", "undecided"),
+    ("SPY gives back its gain into the close", "met"),
     ("SPY gives back its opening gain", "met"), ("SLV gives back its opening gain", "undecided"),
 ])
 def test_a_gain_kept_or_lost_is_decided_only_the_way_a_price_can(text, answer):
-    assert status(text) == answer
+    values = {f"{s}-intraday": dict(topic=s, value=2.0) for s in ("SPY", "SLV")}
+    assert status(text, values=values) == answer
+
+
+@pytest.mark.parametrize("before, session", [(-1.0, DAY), (0.0, DAY), (None, DAY), (3.0, "2026-12-14")])
+def test_without_a_gain_when_it_was_written_nothing_is_said_of_one(before, session):
+    """"XLE gives back its gain", written on -1.00%, was called met at -0.60%; so was a gain of the day before."""
+    values = {} if before is None else {"SPY-intraday": dict(topic="SPY", value=before)}
+    for text in ("SPY gives back its gain", "SPY gives back its opening gain", "SPY holds its gain"):
+        assert status(text, values=values, first_observed_at=f"{session}T14:02:00+00:00") == "undecided"
+
+
+@pytest.mark.parametrize("day, answer", [(DAY, "met"), ("2026-12-21", "payout")])
+def test_a_turn_higher_is_not_said_where_a_payout_may_be_why_it_stood_lower(day, answer):
+    held = watch("GDX turns higher", values={"GDX-intraday": dict(topic="GDX", value=-0.3)},
+                 horizon=dict(declared="SESSION", expires_session=day))
+    run = packet(dict(RETURNS, GDX=0.4), day=day, target="2026-12-22T14:00:00+00:00")
+    assert judge(held, run, {})["status"] == answer
+    lower = dict(held, confirmation="GDX closes higher")
+    assert judge(lower, run, {})["status"] == "met"  # that it closed higher stands in spite of a payout
 
 
 @pytest.mark.parametrize("before, session, answer", [(0.4, DAY, "met"), (0.6, DAY, "undecided"),

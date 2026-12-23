@@ -24,8 +24,11 @@ that it closed below, or behind, decides nothing. Between two funds that may bot
 Some plain words can be decided one way only, and then only that way is ever said. "Holds its gain" is refuted by a
 price below the prior close. It is proved only by a gain at least as large as when the watch was written, whatever share
 was meant; how much of a smaller one is enough is not stated. "Gives back its gain" is proved by a price below the prior
-close and never refuted. "Turns lower" is proved when the price stood above the prior close when the watch
-was written and stands below it at the horizon; anything else depends on what "lower" is measured from.
+close and never refuted. Both ask for a gain to begin with: neither is decided unless the price is known to have stood
+above the prior close when the watch was written, in the same session. "Turns lower" is proved when the price stood
+above the prior close when the watch was written and stands below it at the horizon; anything else depends on what
+"lower" is measured from. "Turns higher" is the same the other way round, but not where a payout may have been made:
+that alone may be why the price stood below the line before.
 """
 
 import json
@@ -269,15 +272,17 @@ def weigh(clauses, shown, day, as_of, written=None):
 
     `shown` holds one or more `(returns, averages)` for the horizon, each `{symbol: percent}`. An answer stands only
     when all of them give it: the completed bar and the print before the close, or the prints either side of an opening
-    hour's end. `written` are the returns when the watch was written, of the same session: for "turns lower" and "holds
-    its gain" alone.
+    hour's end. `written` are the returns when the watch was written, of the same session: for "turns lower", "holds
+    its gain" and "gives back its gain" alone.
 
     Each part is `dict(symbol, other, test, up, beside, holds, answer, on_price, why)`. `holds` is what the prices show;
     `answer` is what that says of the words, None when it decides nothing, and `why` then gives the reason: `missing`,
     `payout`, `close` (smaller than the project's SMALL), `differ` (the prices shown disagree), `path` (true at the
-    horizon, or not, where the words ask about the time before it), `extent` (how much of a gain is left), `direction`
-    (whether it had turned) or `companion`. `on_price` is the answer if no payout is considered; `payers` are, for
-    `payout`, the instruments that may have made one (`_may_have_paid`)."""
+    horizon, or not, where the words ask about the time before it), `extent` (how much of a gain is left), `start` (no
+    price from when the watch was written), `no_gain` (it had none then), `direction` (whether it had turned; also where
+    a payout was possible, since it would be open without one) or `companion`. `on_price` is the answer if no payout is
+    considered; `payers` are, for `payout`, the instruments that may have made one (`_may_have_paid`); `missing` gives,
+    for each instrument without a price, the places in `shown` that lack it."""
     small = read_json(ROOT / "config/magnitude.json")["%"]["SMALL"]
     averaged = {symbol for clause in clauses if clause["kind"] == "average" for symbol in clause["who"]}
     payers = _may_have_paid(named(clauses), day, as_of), _may_have_paid(averaged, day, as_of, 50)
@@ -288,19 +293,22 @@ def weigh(clauses, shown, day, as_of, written=None):
                 each = {_holds(clause, returns, averages, small, *paid)[symbol] for returns, averages in shown}
                 return "differ" if {True, False} <= each else None if None in each else each.pop()
 
-            def said(holds):
+            def said(holds, paid=()):
                 """`(answer, why)` of one reading of the prices."""
+                started = (written or {}).get(symbol)
+                if clause["only"] and not clause["turn"] and (started is None or started <= 0):
+                    return None, "start" if started is None else "no_gain"
                 if holds is None or holds == "differ":
                     return None, "differ" if holds else "close"
-                started = (written or {}).get(symbol)
                 if holds and clause["only"] == "refute" and not (
-                        clause["kept"] and started is not None and started > 0
-                        and all(returns[symbol] >= started for returns, _ in shown)):
+                        clause["kept"] and all(returns[symbol] >= started for returns, _ in shown)):
                     return None, "extent"
                 if holds and clause["path"]:
                     return None, "path"
                 if holds and clause["turn"]:
                     crossed = started is not None and started != 0 and (started > 0) != clause["up"]
+                    if crossed and clause["up"] and symbol in paid:
+                        return None, "payout"  # it alone may be why the price stood below the line before
                     return (True, None) if crossed else (None, "direction")
                 if not holds and (clause["during"] or clause["only"] == "prove" or clause["beside"]):
                     return None, ("companion" if clause["beside"]
@@ -308,14 +316,16 @@ def weigh(clauses, shown, day, as_of, written=None):
                 return holds, None
 
             holds, priced = seen(*payers), seen()
-            answer, why = said(holds)
-            on_price = said(priced)[0]
+            answer, why = said(holds, payers[0])
+            on_price, unpaid = said(priced)
             need = {symbol} | ({other} if other else SECTOR_ETFS if clause["kind"] == "rank" else set())
-            gone = sorted(need - set.intersection(*(set(values[clause["kind"] == "average"]) for values in shown)))
+            held = [set(values[clause["kind"] == "average"]) for values in shown]
+            gone = {name: places for name in sorted(need)
+                    if (places := [at for at, names in enumerate(held) if name not in names])}
             if gone and holds is None:
                 why = "missing"
             elif why in ("close", "differ") and isinstance(priced, bool):
-                why = "payout"
+                why = "direction" if unpaid == "direction" else "payout"
             parts.append(dict(symbol=symbol, other=other, test=clause["kind"], up=clause["up"], beside=clause["beside"],
                               holds=holds if isinstance(holds, bool) else None, answer=answer, on_price=on_price,
                               why=why, **(dict(missing=gone) if why == "missing" else {}),
@@ -398,8 +408,11 @@ def findings(packet, narrative, context, enabled=None):
     prior = (context or {}).get("prior_state") or {}
     watches = {watch["id"]: watch for watch in prior.get("watches", [])}
     prior_rows = {row["ref"]: row for row in prior.get("snapshots", [])}
-    settled = _settled(packet)
     found = []
+    try:
+        settled = _settled(packet)
+    except Exception:  # any at all, as below
+        return found
     for index, update in enumerate(narrative.get("watch_updates") or []):
         try:
             watch = watches[update["carried_id"]]
@@ -408,13 +421,13 @@ def findings(packet, narrative, context, enabled=None):
             result = judge(watch, packet, prior_rows)
             if settled.get(update["carried_id"], result["status"]) != result["status"]:
                 continue  # this page already says how the test ended (`outcomes`), and on more prices than these
+            if result["status"] == ("not_met" if update["assessment"] == "strengthened" else "met"):
+                finding = dict(path=f"watch_updates[{index}]", carried_id=update["carried_id"],
+                               assessment=update["assessment"], **result)
+                # The words are stored too: every later page prints these, whatever this module says by then.
+                found.append(dict(finding, text=sentence(finding, watch["confirmation"])))
         except Exception:  # any at all: a second look at a verdict must never cost an accepted analysis
             continue
-        if result["status"] == ("not_met" if update["assessment"] == "strengthened" else "met"):
-            finding = dict(path=f"watch_updates[{index}]", carried_id=update["carried_id"],
-                           assessment=update["assessment"], **result)
-            # The words are stored too: every later page prints these, whatever this module says by then.
-            found.append(dict(finding, text=sentence(finding, watch["confirmation"])))
     return found
 
 

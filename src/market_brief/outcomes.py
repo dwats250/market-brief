@@ -50,9 +50,11 @@ KEPT = ("id", "origin_run_id", "first_observed_at", "hypothesis", "confirmation"
         "written")
 BEFORE_THE_HOUR = timedelta(minutes=30)  # how long before the opening hour's end a price may still stand for it
 FIGURES = 5  # at most this many prices behind one watch on the page
-# Why a side is open, in the order the first is given when a test is open for several reasons.
-OPEN = (("extent", "needs_judgement"), ("direction", "needs_judgement"), ("missing", "evidence_missing"),
-        ("payout", "payout"), ("differ", "too_close"), ("close", "too_close"), ("path", "evidence_missing"))
+# Why a side is open, in the order the first is given when a test is open for several reasons. A payout comes after what
+# would leave the test open without one; only `path` follows it, whose words say how things stood at the horizon.
+OPEN = (("extent", "needs_judgement"), ("no_gain", "needs_judgement"), ("direction", "needs_judgement"),
+        ("missing", "evidence_missing"), ("start", "evidence_missing"), ("differ", "too_close"), ("close", "too_close"),
+        ("payout", "payout"), ("path", "evidence_missing"))
 # Words that make the day's move of the instruments they name beside the point, or only a part of it.
 NOT_A_PRICE = re.compile(r"yield|curve|inflation|premarket level|session lows?|average|DMA|sectors?\b|mega-?caps?|"
                          r"peers|group|most|others?\b|instruments|defensives?|equities|index|opens?\b|first prints",
@@ -206,9 +208,9 @@ def words(watch, key):
     return PLACEHOLDER.sub(value, str(watch.get(key) or "")).strip().rstrip(".")
 
 
-def _names(symbols):
+def _names(symbols, word="and"):
     symbols = list(dict.fromkeys(symbols))
-    return symbols[0] if len(symbols) == 1 else ", ".join(symbols[:-1]) + " and " + symbols[-1]
+    return symbols[0] if len(symbols) == 1 else ", ".join(symbols[:-1]) + f" {word} " + symbols[-1]
 
 
 def _figure(row):
@@ -229,7 +231,8 @@ def _did(found):
 
 def _payout(parts, day):
     """Why a payout leaves a test open: dates are listed, or, more often, none are held. How large one could have been
-    is not known here, so nothing is said of whether it was the reason."""
+    is not known here, so nothing is said of whether it was the reason. A price that did turn higher needs a word more:
+    what a payout puts in doubt is that it had been lower."""
     said = []
     for known, words, spell in (
             ("listed", "{} may have begun trading without a payout {}", "inside the average’s 50 sessions"),
@@ -241,7 +244,27 @@ def _payout(parts, day):
                 names = "some sector funds" if len(names) > 3 and set(names) <= SECTOR_ETFS else _names(names)
                 said.append(words.format(names, spell if average else f"on {_day(day)}" if known == "listed"
                                          else _day(day)))
+    turned = [part["symbol"] for part in parts if part["holds"]]
+    if turned:
+        said[-1] += f", and a payout alone may be why {_names(turned)} stood lower before"
     return " and ".join(said)
+
+
+HOUR_PLACES = {(0,): "the last half hour of the opening hour", (1,): "after the opening hour",
+               (0, 1): "the last half hour of the opening hour or from after it"}
+
+
+def _missing_hour(parts):
+    """Which of an opening hour's two prices is not held: the line may well show the other one."""
+    places = {}
+    for part in parts:
+        for symbol, gone in part["missing"].items():
+            places.setdefault(symbol, set()).update(gone)
+    grouped = {}
+    for symbol, gone in places.items():
+        grouped.setdefault(tuple(sorted(gone)), []).append(symbol)
+    return "we hold " + " and ".join(f"no {_names(symbols, 'or')} price from {HOUR_PLACES[gone]}"
+                                     for gone, symbols in grouped.items())
 
 
 def _reason(found, item):
@@ -249,12 +272,11 @@ def _reason(found, item):
     basis = item["basis"]
     parts = [part for part in found["parts"] if part["why"] == found["why"]]
     if found["why"] == "missing":
-        gone = _names(symbol for part in parts for symbol in part["missing"])
+        if basis == "either_side":
+            return _missing_hour(parts)
+        gone = _names((symbol for part in parts for symbol in part["missing"]), "or")
         return {"closing_prints": f"no {gone} price in the last 15 minutes",
-                "completed_bars": f"no closing price of {gone} is held",
-                "either_side": f"no {gone} price is held from both the last half hour before its end and the time "
-                               "after it",
-                "edition": f"no {gone} price is held"}[basis]
+                "completed_bars": f"no closing price of {gone} is held", "edition": f"no {gone} price is held"}[basis]
     if found["why"] == "path":
         return f"{_at_horizon(found, basis)}; the time before was not checked"
     if found["why"] == "differ" and basis == "either_side":
@@ -263,7 +285,16 @@ def _reason(found, item):
         tight = [name for part in parts for name in (part["symbol"], part["other"]) if name]
         return f"{_names(tight)} too close to call"
     if found["why"] == "payout":
-        return _payout(parts, item["horizon"]["expires_session"])
+        # What would leave it open without a payout is said first: then only the time before the horizon is left.
+        beside = any(part["why"] == "path" or part["why"] == "payout" and part["on_price"] is None
+                     for part in found["parts"])
+        return ("the time before was not checked, and " if beside else "") + _payout(
+            parts, item["horizon"]["expires_session"])
+    if found["why"] == "no_gain":
+        return f"{_names(part['symbol'] for part in parts)} had no gain when this was written"
+    if found["why"] == "start":
+        names = _names((part["symbol"] for part in parts), "or")
+        return f"we hold no {names} price of that session from when this was written"
     return dict(words="not a test a rule can read", extent="some gain remains, and it does not say how much is enough",
                 direction="not a test a rule can read", differ="the prices held disagree")[found["why"]]
 
@@ -308,7 +339,9 @@ def reader_line(item):
             text += f". Changes it: {turned}, of which {_did(change)}"
             told = [confirm, change]
     if figures := list(dict.fromkeys(_figure(row) for found in told for row in found["evidence"]))[:FIGURES]:
-        text += ". " + ", ".join(figures)
+        # Prices of the close need no clock; those of an earlier moment stay on the page all day beside later ones.
+        clock = f"At {_clock(item)}: " if basis in ("either_side", "edition") else ""
+        text += f". {clock}" + ", ".join(figures)
     if earlier := item.get("earlier"):
         said = {"confirmation_met": "the confirmation was met", "contradiction_met": "“changes it” was met",
                 "both_met": "both conditions were met", "neither_met": "neither condition was fully met",
@@ -319,6 +352,12 @@ def reader_line(item):
 
 def _rows(item):
     return [row for key in ("confirmation", "contradiction") for row in item[key]["evidence"]]
+
+
+def _clock(item):
+    """The clock of the latest price behind a watch, on the page's own time."""
+    from .render import pacific_time
+    return pacific_time(max((row["observed_at"] for row in _rows(item)), key=timestamp)).split(" Vancouver")[0]
 
 
 def _day(day):
@@ -367,8 +406,12 @@ def groups(record, packet):
         if hour := next((item for item in told if item["basis"] == "either_side" and item.get("clocks")), None):
             first, last = (pacific_time(clock).split(" Vancouver")[0] for clock in hour["clocks"])
             notes.append(f"Opening hour: prices at {first} and {last} Vancouver time, either side of its end")
-        if any(item["basis"] == "edition" for item in told):
-            notes.append("Other horizons: the first prices collected after them")
+        elif hour := next((item for item in told if item["basis"] == "either_side" and _rows(item)), None):
+            notes.append(f"Opening hour: prices at {_clock(hour)} Vancouver time, after its end")
+        if later := [item for item in told if item["basis"] == "edition"]:
+            clocks = [_clock(item) for item in later if _rows(item)]
+            notes.append("Other horizons: the first prices collected after them"
+                         + (f", at {_names(clocks)} Vancouver time" if clocks else ""))
         notes += _payout_note(told)
         done = checkpoint_kind(packet["run"]["checkpoint"]) == "close"
         found.append(("How this session’s watches ended" if done else "This session’s watches that have ended",

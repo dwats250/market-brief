@@ -105,7 +105,7 @@ def test_workflow_has_exactly_one_deployment_only_retry_and_records_both_attempt
     workflow = workflow_text()
     brief = workflow.split("\n  brief:\n", 1)[1].split("\n  cloudflare-smoke:\n", 1)[0]
     steps = brief.split("\n      - name: ")[1:]
-    deploys = [step for step in steps if "uses: actions/deploy-pages@v4" in step]
+    deploys = [step for step in steps if "uses: actions/deploy-pages@" in step]
     assert len(deploys) == 2
     first, retry = deploys
     assert first.startswith("Deploy Pages (attempt 1)")

@@ -19,18 +19,19 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       GH_DISPATCH_TOKEN: ${{ secrets.GH_DISPATCH_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Require GitHub dispatch credential
         run: test -n "$GH_DISPATCH_TOKEN"
       - name: Deploy scheduler Worker
-        uses: cloudflare/wrangler-action@v3
+        uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3.15.0
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "3.90.0"
           command: deploy --config cloudflare/wrangler.toml
       - name: Configure GitHub dispatch credential
         run: |
-          printf '%s' "$GH_DISPATCH_TOKEN" | npx wrangler secret put GH_DISPATCH_TOKEN --config cloudflare/wrangler.toml
+          printf '%s' "$GH_DISPATCH_TOKEN" | npx wrangler@3.90.0 secret put GH_DISPATCH_TOKEN --config cloudflare/wrangler.toml
       - name: Verify GitHub dispatch credential binding
         run: |
-          npx wrangler secret list --config cloudflare/wrangler.toml | grep -Eq '"name"[[:space:]]*:[[:space:]]*"GH_DISPATCH_TOKEN"'
+          npx wrangler@3.90.0 secret list --config cloudflare/wrangler.toml | grep -Eq '"name"[[:space:]]*:[[:space:]]*"GH_DISPATCH_TOKEN"'

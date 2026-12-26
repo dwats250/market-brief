@@ -1098,10 +1098,35 @@ def test_the_push_outcome_reaches_the_receipt_step():
     assert "RECEIPT_ARCHIVE_PUSH_RESULT: ${{ steps.archive_push.outputs.result }}" in receipt
 
 
+# DB-25 pinned what this workflow installs. Exactly those edits are undone before the comparison below, so the baseline
+# stands and every other change to the workflow still fails it.
+DB25_EDITS = {
+    "python -m pip install -c constraints.txt -e .": "python -m pip install -e .",
+    "actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0":
+        "actions/checkout@v4",
+    "actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0":
+        "actions/setup-python@v5",
+    "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2":
+        "actions/upload-artifact@v4",
+    "actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0":
+        "actions/configure-pages@v5",
+    "actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0":
+        "actions/upload-pages-artifact@v3",
+    "actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5":
+        "actions/deploy-pages@v4",
+}
+
+
+def without_db25_pins(text):
+    for pinned, before in DB25_EDITS.items():
+        text = text.replace(pinned, before)
+    return text
+
+
 def test_with_the_archive_off_nothing_but_the_gated_step_and_two_receipt_inputs_was_added():
     """Against the workflow this change started from: removing the gated step and the two receipt inputs gives it
     back line for line, so a run with MB_ARCHIVE_PUSH unset executes exactly the steps it executed before."""
-    text = (ROOT / ".github/workflows/schedule.yml").read_text()
+    text = without_db25_pins((ROOT / ".github/workflows/schedule.yml").read_text())
     start = text.index(f"      - name: {PUSH}\n")
     end = text.index("      - name: Name this run's paid synthesis attempt\n")
     without = text[:start] + text[end:]

@@ -567,6 +567,9 @@ def repair_citations(narrative, context, rules):
     return repaired, repairs
 
 
+# Not a repair: nothing is rewritten. While listed, a verdict on an expired watch may cite, beside its horizon print,
+# the daily row of the horizon's own session for its own test (`continuity.session_rows`). Listed nowhere: off.
+HORIZON_DAILY_ROW = "horizon-daily-row.v1"
 OPTIONAL_RECORD = "optional-record.v1"
 # What may be withheld, by list: a new watch, an attention item, a new relationship. Nothing else is optional here.
 # A verdict on something carried (`watch_updates`, a relationship with a `carried_id`) and a `changes` item (What
@@ -610,6 +613,16 @@ def points_at(narrative, key):
     return any(POINTERS[key].search(text) or PLACE_POINTER.search(text) for text in texts)
 
 
+def rows_to_name(packet, context):
+    """The evidence `continuity_context` names a watch's `session_rows` from, or None. Only while the flag
+    `horizon_row_names` is on and the rule that admits those rows is listed: the analyst is never offered a row the
+    validator would refuse."""
+    if not experiments.analysis_enabled("horizon_row_names") or HORIZON_DAILY_ROW not in enabled_repairs():
+        return None
+    shown = supplied_ids(context)
+    return {ident: row for ident, row in evidence_catalog(model_packet(packet)).items() if ident in shown}
+
+
 def withhold_record(narrative, reason, check):
     """Withhold the one optional record that holds a rejected response's whole fault, or None when there is not one.
 
@@ -648,7 +661,7 @@ def admit_narrative(narrative, packet, context, schema, rules, depth=None):
     """`validate_narrative`, and with `OPTIONAL_RECORD` enabled one contained second chance (`withhold_record`).
     Returns the accepted narrative and the withheld records (none or one); a rejection raises the original error."""
     def check(value):
-        return validate_narrative(value, packet, context, schema, depth=depth)
+        return validate_narrative(value, packet, context, schema, depth=depth, rules=rules)
     try:
         return check(narrative), []
     except ValueError as exc:
@@ -840,13 +853,14 @@ def validate_depth(narrative, packet, catalog, context):
     return narrative
 
 
-def validate_narrative(narrative, packet, context=None, schema=None, depth=None):
+def validate_narrative(narrative, packet, context=None, schema=None, depth=None, rules=()):
     """Mechanical grounding: schema, mode, references that exist in admitted evidence and were
     actually supplied in the analyst context, numeric placeholders, and trade/current-language rules.
 
     `schema` is the contract actually advertised to the model; by default the edition's profile-bounded one, with the
     analytical-depth object when `depth` (default: the `depth_fields` flag) is on. The depth rules apply exactly when
-    the contract holds a `depth` object.
+    the contract holds a `depth` object. `rules` are the enabled rule names (`enabled_repairs`); only
+    `HORIZON_DAILY_ROW` is read here.
     """
     profile = (context or {}).get("edition") or edition_profile(packet["run"]["checkpoint"])
     schema = schema or narrative_schema(profile, depth=depth)
@@ -876,7 +890,8 @@ def validate_narrative(narrative, packet, context=None, schema=None, depth=None)
             # The analyst's own identifiers: naming them costs nothing and explains the rejection.
             raise ValueError("unknown, unavailable, or unsupplied evidence reference: "
                              + ", ".join(sorted(refs - catalog.keys())))
-    validate_state(narrative, context, set(catalog), {row["topic"] for row in catalog.values() if "topic" in row})
+    validate_state(narrative, context, set(catalog), {row["topic"] for row in catalog.values() if "topic" in row},
+                   dated=catalog if HORIZON_DAILY_ROW in rules else None)
     if with_depth:
         validate_depth(narrative, packet, catalog, context)
     values = {ident: row for ident, row in catalog.items()}

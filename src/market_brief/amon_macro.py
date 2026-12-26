@@ -19,7 +19,7 @@ The objects, and the test each must pass (it lets the reader see something they 
 """
 from datetime import date
 
-from . import experiments
+from . import experiments, official_rates
 
 FLAG = "macro_relationships"
 MINUS = "−"
@@ -232,7 +232,7 @@ def policy(packet, catalog, observed, short_date):
         rows.append(dict(label="2Y − SOFR", display=bp_text(diff), when=when, ids=["treasury-2y", "nyfed-sofr"],
                          detail=f"{two['value']:.2f}% − {sofr['value']:.2f}%"))
     text += "."
-    history = packet.get("rates_history") or {}
+    history, change = packet.get("rates_history") or {}, ""
     yields = {r["date"]: (r.get("values") or {}).get("2Y") for r in (history.get("treasury") or {}).get("series") or []}
     shared = [(r["date"], cents(yields[r["date"]]) - cents(r["rate"]))
               for r in (history.get("nyfed-effr") or {}).get("series") or []
@@ -242,7 +242,8 @@ def policy(packet, catalog, observed, short_date):
         text += (f" Over the last {len(shared)} entries both series share ({short_date(shared[0][0])} to "
                  f"{short_date(shared[-1][0])}) the gap to EFFR ranged {min(values)} to {max(values)} bp.")
         rows[0]["range"] = f"{min(values)} to {max(values)} bp over {len(shared)} shared entries"
-    return dict(text=text, rows=rows, ids=["treasury-2y", "nyfed-effr", "nyfed-sofr"],
+        change = official_rates.target_line(packet, shared[0][0], shared[-1][0], yields)  # "" while its flag is off
+    return dict(text=text, rows=rows, ids=["treasury-2y", "nyfed-effr", "nyfed-sofr"], target_change=change,
                 not_observed=("A market-implied policy path is not observed: no futures, swap or probability series "
                               "is in this edition's evidence. This compares two observed rates; it is not a forecast."))
 

@@ -219,12 +219,16 @@ def _signed_bp(delta):
     return f"{'+' if bp > 0 else MINUS if bp < 0 else ''}{abs(bp)} bp"
 
 
-def _anchor_words(anchor, summary):
+def _anchor_words(anchor, summary, session=None):
+    """An edition of a session other than the page's own (`session`) is dated, as the page's caption is: it stands in
+    for a close that was never recorded (`continuity._previous_state`)."""
     if anchor == "previous_close":
         return f"since the last close ({_day_label(datetime.fromisoformat(summary['session_date']).date())})"
     title = CHECKPOINT_TITLES.get(summary.get("checkpoint"), "last")
     cutoff = timestamp(summary["evidence_cutoff"]).astimezone(ET)
-    return f"since the {title} page ({cutoff:%-I:%M %p} ET)"
+    of = summary.get("session_date")
+    dated = f"{_day_label(datetime.fromisoformat(of).date())}, " if session and of not in (None, session) else ""
+    return f"since the {title} page ({dated}{cutoff:%-I:%M %p} ET)"
 
 
 def _rates_part(rows):
@@ -300,7 +304,7 @@ def continuity_line(packet):
         if part:
             parts.append(part[0])
             refs += [ident for ident in part[1] if ident not in refs]
-    label = _anchor_words(anchor, anchors[anchor])
+    label = _anchor_words(anchor, anchors[anchor], ((packet.get("run") or {}).get("session") or {}).get("date"))
     return dict(label=label[0].upper() + label[1:], parts=parts, refs=refs)
 
 

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import exchange_calendars as xcals
 
-from . import experiments, verdict_check
+from . import experiments, outcomes, verdict_check
 from .curve import SPREAD_CHANGE, SPREAD_LEVEL, stale_movement
 from .evidence import (
     ET,
@@ -301,17 +301,37 @@ def _close_reason(record, packet):
     return reason
 
 
+CARRY_PAST_CLOSE = "carry_past_close"
+
+
+def _previous_state(bundle, packet):
+    """`(anchor, record, reason)`: the stored record that hands the previous exchange session to this one.
+
+    It is that session's close handoff. With the flag `carry_past_close`, a session whose close was never recorded (the
+    run failed, was cancelled or never came) hands over its last accepted edition instead: the stored state holds it,
+    with the watches and relationships as they stood. It is admitted as `latest`, never as `previous_close`, so its
+    prints keep their own clock and only one near enough to a horizon can decide a watch (`horizon_refs`)."""
+    record = bundle.get("close")
+    reason = _close_reason(record, packet)
+    if reason and experiments.analysis_enabled(CARRY_PAST_CLOSE):
+        last, previous = bundle.get("latest"), packet["run"]["session"]["previous_session"]
+        if _origin_reason(last, packet, "edition_state") is None and last["session"]["date"] == previous:
+            return "latest", last, None
+    return "previous_close", record, reason
+
+
 CARRY_PAST_PREMARKET = "carry_past_premarket"
 FIRST_WORDING = "first_analysis_wording"
-PAST_PREMARKET = ("there is no premarket read: no analysis of this session was accepted before this one; the prior "
-                  "state is the previous session's close")
+NO_PREMARKET = "there is no premarket read: no analysis of this session was accepted before this one"
+PAST_PREMARKET = f"{NO_PREMARKET}; the prior state is the previous session's close"
 
 
 def admit_prior_state(bundle, packet, first=False):
     """Choose which persisted records this run may see, by exchange session and checkpoint.
 
-    Premarket admits only the previous exchange session's accepted close handoff. Later
-    checkpoints admit this session's premarket anchor and its latest accepted edition.
+    Premarket admits only the previous exchange session's accepted close handoff (or, with a flag, what stands in for a
+    close that was never recorded: `_previous_state`). Later checkpoints admit this session's premarket anchor and its
+    latest accepted edition.
 
     With the flag `carry_past_premarket`, a later synthesis that is proved to be the session's first accepted analysis
     (`first`, from `none_accepted_today`) admits the close handoff through the premarket's own branch, so watches no
@@ -326,20 +346,24 @@ def admit_prior_state(bundle, packet, first=False):
     carrier = None
     late = (first and checkpoint != "PREMARKET" and checkpoint_kind(checkpoint) == "synthesis"
             and experiments.analysis_enabled(CARRY_PAST_PREMARKET)
-            and _close_reason(bundle.get("close"), packet) is None)
+            and _previous_state(bundle, packet)[2] is None)
     if checkpoint == "PREMARKET" or late:
-        record = bundle.get("close")
-        reason = _close_reason(record, packet)
+        anchor, record, reason = _previous_state(bundle, packet)
         if reason:
             result["reason"] = f"close continuity unavailable: {reason}"
             return result
-        result["anchors"]["previous_close"] = _anchor_summary(record)
-        result["snapshots"]["previous_close"] = record["observed"]["snapshots"]
-        result["closing_character"] = record["assessment"]["closing_character"]
+        result["anchors"][anchor] = _anchor_summary(record)
+        result["snapshots"][anchor] = record["observed"]["snapshots"]
+        result["closing_character"] = record["assessment"].get("closing_character")
         result["next_events"] = record.get("next_events", [])
         carrier = record
         if late:
             result.update(reason=PAST_PREMARKET, past_premarket=True)
+        if anchor != "previous_close":
+            taken = timestamp(record["origin"]["target_time"]).astimezone(ET)
+            result["reason"] = "; ".join([
+                f"the close of {record['session']['date']} was not recorded; the prior state is that session's last "
+                f"accepted edition, of {taken:%-I:%M %p} New York time", *([NO_PREMARKET] if late else [])])
     else:
         reasons = []
         for slot in ("premarket", "latest"):
@@ -427,8 +451,8 @@ def first_analysis(bundle, packet, note="", page=""):
     It travels in the evidence (`continuity`) and the edition state, from which each later refresh takes it. It is not
     in the interpretation record: Amon Hen works that record out again with its own copy of this module, and one field
     more in it refuses every page that carries the analysis."""
-    record = bundle.get("close")
-    held = _close_reason(record, packet) is None and any(
+    _, record, reason = _previous_state(bundle, packet)
+    held = reason is None and any(
         record["assessment"].get(key) for key in ("watches", "relationships"))
     return dict(first=none_accepted_today(bundle, packet, note, page), unreviewed=bool(held))
 
@@ -1173,7 +1197,8 @@ def edition_state(packet, narrative, prior, comparisons, context_hash, narrative
                      evidence_cutoff=run["target_time"]),
         observed=dict(data_status=data_status(packet), anchors=prior.get("anchors", {}),
                       continuity=prior["status"], continuity_reason=prior.get("reason", ""),
-                      comparisons=comparisons, snapshots=snapshots, **_first_analysis_kept(packet)),
+                      comparisons=comparisons, snapshots=snapshots, **_first_analysis_kept(packet),
+                      **outcomes.kept(packet, new_watches)),
         assessment={"class": "INTERPRETATION", "origin": "analyst",
                     "character": dict(text=narrative["character"]["text"],
                                       label=narrative["banner"]["label"],
@@ -1394,7 +1419,7 @@ def carried_state(packet, prior, comparisons, interpretation, app_version=""):
                       # continuity and never shown to the analyst.
                       market_state=live_snapshot(market_snapshot(packet), prior.get("market_state"),
                                                  (interpretation or {}).get("market_state")),
-                      **_first_analysis_kept(packet)),
+                      **_first_analysis_kept(packet), **outcomes.kept(packet)),
         assessment={"class": "INTERPRETATION", "origin": "carried", "interpretation_run_id": interpreted_by,
                     "character": character, "relationships": relationships, "watches": watches,
                     "retired": [], "changes": []},

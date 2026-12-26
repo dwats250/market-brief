@@ -178,7 +178,8 @@ def test_a_verdict_step_on_another_branch_never_suppresses_and_is_never_read():
     (1, ["AUDIT ERROR / receipts could not be verified (ValueError)"], None),
     (0, ["NOT AUDITED / 2026-11-23 / not auditable before 22:00"], None),
     (0, ["AUDIT / nothing to audit: before the first close"], None),
-    (8, ["AUDIT / 2026-11-23 / all 9 checkpoints left a receipt"], None),        # an unknown code
+    (8, ["PAYOUT DATES END / 2026-12-31 / end Dec 31, 2026"], "verdict=8\n"),     # so the backstop does not repeat it
+    (9, ["AUDIT / 2026-11-23 / all 9 checkpoints left a receipt"], None),        # an unknown code
     ("7", ["INCOMPLETE SESSION / 2026-11-23 / below complete"], None),
     (True, ["AUDIT / 2026-11-23 / all 9 checkpoints left a receipt"], None),
     (0, [], None),

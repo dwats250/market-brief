@@ -22,7 +22,7 @@ it to `main`.
   - the audit step gets `id: audit`, and a new step, `Audit verdict reached`, runs after it only when
     `!cancelled() && steps.audit.outputs.verdict != ''`.
 - `receipt-audit` writes `verdict=<exit code>` to `$GITHUB_OUTPUT` only for a recognised verdict: exit code 0, 1 or 3
-  to 7 with a headline that is not `AUDIT ERROR /`, `NOT AUDITED /` or `AUDIT / nothing to audit`. That covers a
+  to 8 with a headline that is not `AUDIT ERROR /`, `NOT AUDITED /` or `AUDIT / nothing to audit`. That covers a
   pass, a missed wake, any other shortfall and "not a trading session". It writes nothing on an audit error (exit 2),
   when nothing was checked, or when `--once` stopped it.
 - `receipt-audit --once` (`audit.already_audited`, `audit.earlier_punctual`): before auditing, it lists this

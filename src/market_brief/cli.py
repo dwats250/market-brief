@@ -799,7 +799,7 @@ def run(args):
                 write_json(folder / "narrative.json", narrative)
                 # Package this edition's state from the same validated response; no second model call.
                 state = edition_state(packet, narrative, prior, comparisons, metadata["context_hash"],
-                                      metadata["narrative_hash"], __version__)
+                                      metadata["narrative_hash"], __version__, repairs=repairs)
                 interpretation = interpretation_record(packet, narrative, context, __version__,
                                                        metadata["context_hash"], repairs=repairs)
                 for check in interpretation.get("verdict_checks", []):  # the public log: the place, no text

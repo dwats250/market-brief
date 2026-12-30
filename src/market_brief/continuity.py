@@ -398,11 +398,35 @@ def admit_prior_state(bundle, packet, first=False):
         if carried["lifecycle"] != "retired":
             result["watches"].append(carried)
     result["relationships"] = json.loads(json.dumps(carrier["assessment"]["relationships"]))
+    keep_horizon_prints(result, bundle, packet)
     if carrier["assessment"].get("read") and depth_enabled():
         # Only a depth edition has one. With the flag off the stored read is not admitted at all: it reaches neither
         # the analyst's request nor any state written from this prior (rollback; see `depth_enabled`).
         result["read"] = json.loads(json.dumps(carrier["assessment"]["read"]))
     return result
+
+
+def keep_horizon_prints(result, bundle, packet):
+    """Give an expired watch whose verdict was withheld this morning (`VERDICT_WITHHELD`) its horizon prints again.
+
+    It stays open so that the session's next analysis can judge it, and what decides it are the prints of the previous
+    session's close, which this session's own editions do not hold. They come from the stored close, for the rows such
+    a watch names and no others, and they are never compared with today's (`compare_all`). Only with the flag
+    `carry_past_premarket`, which decides whether an opening analysis is given the previous session's prints at all:
+    they change the paid request. Without it the watch is still carried, and can only be left unresolved."""
+    if not experiments.analysis_enabled(CARRY_PAST_PREMARKET):
+        return
+    held = [w for w in result["watches"] if w.get(VERDICT_WITHHELD) and w["lifecycle"] == "expired"]
+    if not held or "previous_close" in result["snapshots"]:
+        return
+    anchor, record, reason = _previous_state(bundle, packet)
+    if reason or anchor != "previous_close":
+        return
+    rows = record["observed"]["snapshots"]
+    wanted = set().union(*({*w.get("evidence_refs", []), *named_prints(w, rows)} for w in held))
+    if kept := {ident: rows[ident] for ident in sorted(wanted) if ident in rows}:
+        result["snapshots"]["previous_close"] = kept
+        result["horizon_prints_only"] = True
 
 
 PAGE_TAG = re.compile(r"<html[^>]*>")
@@ -551,7 +575,8 @@ def compare_anchor(anchor, snapshots, packet):
 def compare_all(prior, packet):
     comparisons = []
     for anchor in ANCHORS:
-        if anchor in prior.get("snapshots", {}):
+        if anchor in prior.get("snapshots", {}) and not (anchor == "previous_close" and prior.get(
+                "horizon_prints_only")):
             comparisons.extend(compare_anchor(anchor, prior["snapshots"][anchor], packet))
     return comparisons
 
@@ -1126,8 +1151,41 @@ def _first_analysis_kept(packet):
     return dict(first_analysis=known) if known else {}
 
 
-def edition_state(packet, narrative, prior, comparisons, context_hash, narrative_hash, app_version):
-    """Package one accepted edition. Model-authored records are labeled interpretation."""
+# On a carried record whose verdict was left out of an accepted analysis (`synthesize.CARRIED_VERDICT`): which run left
+# it out and why, in fixed words. It keeps the record open, beyond `CARRY_LIMIT` and past its horizon, until the next
+# analysis has had its turn; that analysis then ends it as any other, whatever it says and whether it says anything.
+VERDICT_WITHHELD = "verdict_withheld"
+
+
+def withheld_verdicts(repairs):
+    """`{carried id: reason}` of the verdicts on carried records left out of this analysis, in our own words."""
+    return {w["carried_id"]: w["reason"] for w in withheld_records(repairs) if w.get("carried_id")}
+
+
+def hold_open(record, reason, run_id, now):
+    """Say on a carried record that this edition's verdict on it was withheld; whether it stays open because of it.
+    Once only: a verdict withheld a second time does not hold the record a second time."""
+    again = record.pop(VERDICT_WITHHELD, None)
+    if reason is None:
+        return False
+    record["assessments"].append(dict(status="unresolved", run_id=run_id, assessed_at=now.isoformat(), current_refs=[],
+                                      previous_refs=[], origin="deterministic",
+                                      reason=f"the analysis's verdict was withheld: {reason}"))
+    if again:
+        return False
+    record[VERDICT_WITHHELD] = dict(run_id=run_id, reason=reason)
+    return True
+
+
+def within_limit(records):
+    """The first `CARRY_LIMIT` of `records`, and after them any record held open for its withheld verdict."""
+    return [r for place, r in enumerate(records) if place < CARRY_LIMIT or r.get(VERDICT_WITHHELD)]
+
+
+def edition_state(packet, narrative, prior, comparisons, context_hash, narrative_hash, app_version, repairs=None):
+    """Package one accepted edition. Model-authored records are labeled interpretation. `repairs` are the response's
+    own: a carried record whose verdict was withheld is kept open (`hold_open`)."""
+    withheld = withheld_verdicts(repairs)
     run = packet["run"]
     run_id = run["run_id"]
     now = timestamp(run["target_time"])
@@ -1151,19 +1209,21 @@ def edition_state(packet, narrative, prior, comparisons, context_hash, narrative
                 reason=update["reason"], origin="analyst"))
             if update["assessment"] == "reversed":
                 record["lifecycle"] = "retired"
-        if record["lifecycle"] == "active":
+        held = hold_open(record, withheld.get(record["id"]), run_id, now)
+        if record["lifecycle"] == "active" or held:
             carried.append(record)
         else:
             retired.append(record)
     new_watches = [_watch_record(w, run_id, now, packet, catalog, i + 1) for i, w in enumerate(narrative["watches"])]
     watches = (new_watches + sorted(carried, key=lambda w: w["first_observed_at"], reverse=True))
-    for overflow in watches[CARRY_LIMIT:]:
+    kept = within_limit(watches)
+    for overflow in [w for w in watches if w not in kept]:
         overflow = dict(overflow, lifecycle="retired")
         overflow["assessments"].append(dict(status="unresolved", run_id=run_id, assessed_at=now.isoformat(),
                                             current_refs=[], previous_refs=[], origin="deterministic",
                                             reason="dropped: at most three watches are carried"))
         retired.append(overflow)
-    watches = watches[:CARRY_LIMIT]
+    watches = kept
     # Relationships: carried assessments appended, new ones assigned a code-owned ID.
     prior_relationships = {r["id"]: json.loads(json.dumps(r)) for r in prior.get("relationships", [])}
     relationships, new_ordinal = [], 0
@@ -1181,9 +1241,12 @@ def edition_state(packet, narrative, prior, comparisons, context_hash, narrative
         else:
             record = prior_relationships.pop(proposal["carried_id"])
             record["assessments"].append(assessment)
+            record.pop(VERDICT_WITHHELD, None)
             if proposal["assessment"] != "reversed":
                 relationships.append(record)
-    relationships = relationships[:CARRY_LIMIT]
+    # A carried relationship the analysis says nothing about ends here; one whose verdict was withheld does not.
+    relationships += [r for r in prior_relationships.values() if hold_open(r, withheld.get(r["id"]), run_id, now)]
+    relationships = within_limit(relationships)
     # Snapshots: anchors, every dependency of carried/new records, and the character's evidence.
     wanted = {ident for ident, row in catalog.items() if row["topic"] in ANCHOR_INSTRUMENTS}
     for watch in watches:
@@ -1293,17 +1356,25 @@ WITHHELD_REASONS = (
     "literal numeric claim in attention reason", "trade language in attention reason",
     "watch references unknown event horizon", "literal numeric claim or malformed evidence placeholder",
     "numeric placeholder not grounded in cited observation",
-    "unknown, unavailable, or unsupplied evidence reference")
+    "unknown, unavailable, or unsupplied evidence reference",
+    "a verdict on an expired watch must cite only its horizon prints",
+    "a verdict on an expired watch contradicts the daily row it cites",
+    "a watch without comparable current evidence can only be unresolved",
+    "an assessed watch must cite current evidence", "prior evidence reference not admitted for this record",
+    "relationship names an instrument outside the supplied evidence")
 
 
 def withheld_records(repairs):
     """What the page, the receipt and the audit say of each analyst record left out of an accepted analysis
-    (`synthesize.withhold_record`): its place and why, never its text or a part of it. The full reason and the record
-    stay in the run's own `repairs`."""
+    (`synthesize.withhold_records`): its place and why, never its text or a part of it. The full reason and the record
+    stay in the run's own `repairs`. A verdict on something carried also names the carried record, by the id our own
+    code gave it: the page must say which question lost its verdict."""
     def said(reason):
         return next((known for known in WITHHELD_REASONS if reason.startswith(known)),
                     "a rule of the evidence contract")
-    return [dict(path=r["path"], reason=said(r["reason"])) for r in repairs or [] if "record" in r]
+    return [dict(path=r["path"], reason=said(r["reason"]),
+                 **({"carried_id": r["record"]["carried_id"]} if r.get("rule") == "carried-verdict.v1" else {}))
+            for r in repairs or [] if "record" in r]
 
 
 def interpretation_record(packet, narrative, context=None, app_version="", context_hash=None, origin=None,
@@ -1369,7 +1440,11 @@ def interpretation_record(packet, narrative, context=None, app_version="", conte
         record["origin"].update(origin)
     withheld = withheld_records(repairs)
     if withheld:
-        record["withheld"] = withheld
+        # The record keeps the carried watches but not the relationships: the page needs the one it must name.
+        stated = {r["id"]: r["statement"] for r in prior.get("relationships", [])
+                  if not PLACEHOLDER.search(r["statement"])}
+        record["withheld"] = [dict(w, statement=stated[w["carried_id"]]) if w.get("carried_id") in stated else w
+                              for w in withheld]
     checks = verdict_check.findings(packet, narrative, context)
     if checks:  # absent otherwise (flag `verdict_check`)
         record["verdict_checks"] = checks
@@ -1393,8 +1468,8 @@ def carried_state(packet, prior, comparisons, interpretation, app_version=""):
         if not record.get("values"):
             record["values"] = criterion_values(record, catalog)  # legacy record: freeze at this carry
         watches.append(record)
-    watches = watches[:CARRY_LIMIT]
-    relationships = [json.loads(json.dumps(r)) for r in prior.get("relationships", [])][:CARRY_LIMIT]
+    watches = within_limit(watches)
+    relationships = within_limit([json.loads(json.dumps(r)) for r in prior.get("relationships", [])])
     character, interpreted_by = None, None
     if interpretation is not None:
         narrative = interpretation["narrative"]

@@ -1,3 +1,19 @@
+# Offline replay of narrative admission
+
+`admission_replay.py` judges the stored model answer of every retained run again, as production would, under the rules
+of `analyst.repairs` in a named configuration. No call is made. It writes one table: each analysis production refused,
+its error, the outcome under the candidate and exactly what was changed or left out; and whether each analysis
+production accepted is still admitted to the same narrative, byte for byte (exit 1 if not, or if a file does not match
+its recorded hash). Run it before any change to `analyst.repairs`, the validator or the continuity rules:
+
+```
+PYTHONPATH=src python tools/eval/admission_replay.py <archives dir> [...] --rebuilt --received --md out.md
+```
+
+`--rebuilt` judges the answers against the context this checkout would build; `--received` shows what every edition
+would have been given by the one before. Archives hold vendor prices: keep them, and any `--json` output, out of the
+repository. The limits are in the file's own description. An answer admitted here is valid, not proved right.
+
 # Evaluation harness: canonical versus tabular context, and the analytical-depth fields
 
 Decision D8 proposes a paid evaluation (cap $10) of the tabular context layout before the `context_projection` flag

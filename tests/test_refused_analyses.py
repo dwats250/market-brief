@@ -1,6 +1,7 @@
 """Paid analyses refused for a name written almost right, or by a rule that refused a sound answer (MI-CHRISTMAS-04).
 
-Each rule is off unless listed in `analyst.repairs`. 2026-11-09: one evidence id with its parts in another order.
+Each rule acts only when listed in `analyst.repairs`; the first two are, since MI-FOUNDATION-03.
+2026-11-09: one evidence id with its parts in another order.
 2026-11-25: an attention trigger called by the name of its one row. 2026-12-04: with no prices supplied, a carried
 relationship left unresolved. The tests pin what each rule may touch, and that everything else stays refused. A fourth
 rule was withdrawn. The values are invented."""
@@ -57,8 +58,8 @@ def with_macro(refs, text="Rates frame the tape."):
     return value
 
 
-def test_none_of_the_rules_is_listed_and_the_held_rule_is_not_either():
-    assert not enabled_repairs() & (NEW | {"optional-record.v1"})
+def test_the_two_corrections_are_listed_and_the_rule_that_accepts_an_unchecked_sentence_is_not():
+    assert enabled_repairs() & NEW == {EVIDENCE_ID_ORDER, ATTENTION_ROW_NAME}
 
 
 def test_the_rules_leave_no_trace_on_an_analysis_that_needs_none(setup):
@@ -96,6 +97,17 @@ def test_an_order_that_fits_two_rows_is_never_guessed(setup):
     rows = next(g["rows"] for g in context["catalog"] if any(r["id"] == SPREAD for r in g["rows"]))
     rows.append(dict(next(r for r in rows if r["id"] == SPREAD), id="10y-treasury-change"))
     value = with_macro([SWAPPED])
+    assert repair_citations(value, context, NEW) == (value, [])
+
+
+@pytest.mark.parametrize("wrong, near", [("treasury-5s-30y-change", "treasury-30y-change-5s"),
+                                         ("nyfed-effr-sofr", "nyfed-sofr-effr")])
+def test_an_id_with_two_measured_parts_is_never_reordered(setup, wrong, near):
+    """The curve between two maturities, or one rate less another, is not the same row in another order."""
+    context = copy.deepcopy(setup[1])
+    rows = next(g["rows"] for g in context["catalog"] if any(r["id"] == SPREAD for r in g["rows"]))
+    rows.append(dict(next(r for r in rows if r["id"] == SPREAD), id=near))
+    value = with_macro([wrong])
     assert repair_citations(value, context, NEW) == (value, [])
 
 

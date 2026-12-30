@@ -200,11 +200,12 @@ know the key ignores it and shows the verdict alone.
 in full, and no second request is made. An unlisted rule changes nothing.
 
 - `comparison-alias.v1` (enabled) rewrites a comparison id cited as evidence to the two observations it compares.
-- `evidence-id-order.v1` (**off**, not listed) corrects an evidence id in the citation list of the banner, character,
+- `evidence-id-order.v1` (enabled) corrects an evidence id in the citation list of the banner, character,
   take, summary or a section when it names nothing supplied and its hyphenated parts are exactly those of one supplied
-  id and no other. No word is touched, and nothing a watch, verdict, relationship or change cites. It corrects a name;
+  id and no other. An id with two parts that each name a maturity or a rate (`5s-30y`, `effr-sofr`) is left refused:
+  there the order is part of the meaning. No word is touched, and nothing a watch, verdict, relationship or change cites. It corrects a name;
   it does not show that the sentence, or anything else in the analysis, is true.
-- `attention-row-name.v1` (**off**, not listed) corrects an attention id that is `attention-` and the id of the one row
+- `attention-row-name.v1` (enabled) corrects an attention id that is `attention-` and the id of the one row
   a supplied trigger rests on (`attention-SLV-spread20` for `attention-SLV-spread`). Only triggers resting on one row
   count: a row that two of them rest on, a row only a two-row trigger (a cross) rests on and a trigger already chosen
   are left refused, while a two-row trigger that shares the row does not stand in the way.
@@ -214,17 +215,30 @@ in full, and no second request is made. An unlisted rule changes nothing.
   unresolved relationship, and continuity keeps the carried statement. An analysis
   accepted only because of this rule says so in the run's own `repairs`, with the reason it would otherwise have been
   refused; the public log gives the rule's name alone.
-- `optional-record.v1` (not listed: the owner's to enable) withholds the one optional record that holds a rejected
+- `optional-record.v1` (enabled) withholds the one optional record that holds a rejected
   response's whole fault: a new watch, an attention item or a new relationship. It applies only when leaving out that
-  record, and no other, makes the rest valid, and only when no remaining sentence may point at it. The core, every
-  verdict on an earlier watch or relationship, and every `changes` item are never withheld, and never more than one
-  record. The repair keeps the record and the reason; the page's coverage limitations and technical details (also on
+  record, and no other, makes the rest valid, and only when no remaining sentence may point at it. The core and every
+  `changes` item are never withheld, and a verdict on an earlier watch or relationship only by its own rule below.
+  The repair keeps the record and the reason; the page's coverage limitations and technical details (also on
   refreshes that carry the analysis), the receipt's `synthesis.withheld`, the audit's `SYNTHESIS` line and a run
   warning each say what was withheld and why, in fixed words (the validator's own message can quote the analyst and stays in the run's
   `repairs`). The record's text is on none of them and never reaches continuity. A short note in plain words also stands
   beside the watches or the flagged names, wherever a watch or an attention item is missing. It is the renderer's own
   (`render.PLAIN_REASONS`); the interpretation record is unchanged. A new relationship is listed on no page and has none.
-  Amon Hen's reader must understand the rule before it is enabled here: older readers refuse such an archive.
+  Amon Hen's reader must understand every rule listed here before the list goes live: older readers refuse such an
+  archive.
+- `carried-verdict.v1` (enabled) withholds, by the same test, a verdict on a watch or relationship the analyst was
+  handed, when that verdict fails its evidence check. It is left out, never accepted. The page says in What changed
+  which question lost its verdict and why, and on the watch itself; the interpretation record's `withheld` entry names
+  the carried record (`carried_id`). Continuity records `unresolved` in our own words and keeps the record open
+  (`verdict_withheld`), past its horizon and the limit of three, until the next analysis has had its turn; that
+  analysis ends it as any other, and a second withholding does not hold it again. An expired watch can be judged then
+  only if its horizon's prints are supplied again, which is part of the flag `carry_past_premarket` because it changes
+  the request; with the flag off it can only be left unresolved.
+- `section-paragraph.v1` (enabled) withholds one paragraph of a section (macro, equities, attention, events) the same
+  way. A section may be empty; the banner, character, summary and take are the core and may not.
+- The ceiling over these three rules is two records in one analysis (`MAX_WITHHELD`), of which at most one is not a
+  verdict on something carried. One more fault, or a fault in the core, and the analysis is refused whole.
 - `horizon-daily-row.v1` (**off**, not listed) changes no response: it widens what the validator accepts. A verdict on an
   expired watch may also cite an instrument's distance from its fifty-session average, dated the session its horizon
   closed, when the watch's own test is that this instrument, named by symbol, closes above or below that average. No
@@ -233,6 +247,9 @@ in full, and no second request is made. An unlisted rule changes nothing.
   that session's official one; the row must carry a date and no time, and that exact date. A horizon print is still
   required beside it. It does not judge whether the verdict is right, so **it is not to be listed while the flag
   `verdict_check` is off**: alone it would have published "weakened" on 2026-12-22 for a test that was met.
+- `horizon-daily-row.v2` (enabled) admits the same row under the same conditions, and refuses a verdict that cites it
+  when the closing prices say the opposite, by the judge of `verdict_check` (`synthesize.refuse_contradicted`). It
+  needs no flag. Where that judge cannot decide it is silent, so an admitted verdict is not proved right.
 
 Absent source evidence cannot be recovered through model confidence. "No major
 news" is forbidden when collection only checked Fed releases. "No matching

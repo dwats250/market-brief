@@ -195,7 +195,7 @@ def test_only_the_subject_of_the_average_test_is_admitted(test, subjects):
                 judge(watch(test, ""), [PRINT, ident], ALL.values())
 
 
-def test_the_rule_is_off_in_the_committed_configuration():
+def test_the_first_version_is_off_in_the_committed_configuration():
     assert HORIZON_DAILY_ROW not in synthesize.enabled_repairs()
 
 

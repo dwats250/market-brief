@@ -1,6 +1,6 @@
 {
   "schema": "mb-beneath-config/1",
-  "note": "Days on which a fund's price may be lowered by a payout, for `market_brief.beneath` only: on such a day the fund is not read at all, and that day is left out of its own history. status: scheduled (the issuer's schedule), possible (the issuer reserves the date) or unconfirmed (no issuer document). Inside `covered` the listed days are all we know of; outside it a fund is silent on every day of its `window`, and on every day at all when it has none. `never` marks a fund for which no payout is known or expected. Separate from config/ex_dates.json, which speaks to readers and the analyst about funds the page shows.",
+  "note": "Days on which a fund's price may be lowered by a payout, for `market_brief.beneath` only: on such a day the fund is not read at all, and that day is left out of its own history. status: scheduled (the issuer's schedule, or its own list of what it paid), possible (the issuer reserves the date) or unconfirmed (no issuer document). Inside `covered` the listed days are all we know of; outside it a fund is silent on every day of its `window`, and on every day at all when it has none. `never` marks a fund for which no payout is known or expected. Separate from config/ex_dates.json, which speaks to readers and the analyst about funds the page shows.",
   "sources": {
     "ishares-schedule": {
       "kind": "issuer_schedule",
@@ -13,13 +13,27 @@
       "kind": "issuer_schedule",
       "document": "SPDR Dividend Distribution Schedule, calendar year 2026 (the record in config/ex_dates.json)"
     },
-    "vaneck-schedule-2026": {
+    "spy-prospectus-20260126": {
       "kind": "issuer_schedule",
-      "document": "VanEck ETFs 2026 Distribution Schedule (the record in config/ex_dates.json)"
+      "document": "SPY prospectus of 2026-01-26: the ex-date is the third Friday of March, June, September and December, or the business day before (the record in config/ex_dates.json); the dates listed are from the 2026 schedule"
     },
-    "pattern": {
-      "kind": "observed",
-      "document": "Quarterly on the Monday after the third Friday in each of the last eight quarters, by a vendor's price adjustments; December 21 2026 seen the same way. No issuer document is held."
+    "vaneck-schedule-2027": {
+      "kind": "issuer_schedule",
+      "document": "VanEck ETFs 2027 Distribution Schedule (the record in config/ex_dates.json); GDX's 2026 dates are from the 2026 one"
+    },
+    "invesco-rsp-paid": {
+      "kind": "issuer_record",
+      "document": "Invesco's own list of RSP's payouts, as its product page reads it. It holds declared payouts only, so it vouches for the days up to its retrieval and for none after.",
+      "url": "https://dng-api.invesco.com/cache/v1/accounts/en_US/shareclasses/46137V357/distribution?idType=cusip&productType=ETF",
+      "retrieved_at": "2026-12-30T23:34:10Z",
+      "sha256": "628f4582e0d0c69f9b01647a2306f3325c12763d786736e156ecd97178163c76"
+    },
+    "invesco-uup-paid": {
+      "kind": "issuer_record",
+      "document": "Invesco's own list of UUP's payouts, as its product page reads it. It holds declared payouts only, so it vouches for the days up to its retrieval and for none after.",
+      "url": "https://dng-api.invesco.com/cache/v1/accounts/en_US/shareclasses/46141D203/distribution?idType=cusip&productType=ETF",
+      "retrieved_at": "2026-12-30T23:34:38Z",
+      "sha256": "e24060b839f7e7c63a103f1dad61c2be0f932b4dd98473ec12767f7a5e139ac5"
     },
     "policy": {
       "kind": "observed",
@@ -28,10 +42,10 @@
   },
   "payouts": {
     "SPY": {
-      "source": "ssga-schedule-2026",
+      "source": "spy-prospectus-20260126",
       "covered": [
         "2026-08-20",
-        "2026-12-31"
+        "2027-03-18"
       ],
       "dates": {
         "2026-09-18": "scheduled",
@@ -52,14 +66,14 @@
       }
     },
     "RSP": {
-      "source": "pattern",
+      "source": "invesco-rsp-paid",
       "covered": [
         "2026-08-20",
-        "2026-12-28"
+        "2026-12-30"
       ],
       "dates": {
-        "2026-09-21": "unconfirmed",
-        "2026-12-21": "unconfirmed"
+        "2026-09-21": "scheduled",
+        "2026-12-21": "scheduled"
       },
       "window": {
         "months": [
@@ -256,7 +270,14 @@
       }
     },
     "UUP": {
-      "source": null,
+      "source": "invesco-uup-paid",
+      "covered": [
+        "2026-08-20",
+        "2026-12-30"
+      ],
+      "dates": {
+        "2026-12-21": "scheduled"
+      },
       "window": {
         "months": [
           12
@@ -268,14 +289,16 @@
       }
     },
     "GDX": {
-      "source": "vaneck-schedule-2026",
+      "source": "vaneck-schedule-2027",
       "covered": [
         "2026-08-20",
-        "2026-12-31"
+        "2027-12-31"
       ],
       "dates": {
         "2026-12-21": "scheduled",
-        "2026-12-29": "possible"
+        "2026-12-29": "possible",
+        "2027-12-20": "scheduled",
+        "2027-12-28": "possible"
       },
       "window": {
         "months": [

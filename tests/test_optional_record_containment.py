@@ -1,4 +1,4 @@
-"""One faulty optional record no longer costs the whole paid analysis (rule `optional-record.v1`, off unless listed).
+"""One faulty optional record no longer costs the whole paid analysis (rule `optional-record.v1`).
 
 On 2026-12-21 the PREMARKET analysis was discarded because one watch of three cited only SMALL observations. With the
 rule on, that one record is withheld and the unchanged validator runs in full on the rest. These tests pin what must
@@ -260,7 +260,8 @@ def test_a_contained_day_says_so_everywhere_and_carries_nothing_of_the_withheld_
     assert "withheld" not in receipt(day, "OPEN_30M", f"{TUE}T14:05:00+00:00")["synthesis"]
 
 
-def test_the_same_day_with_the_committed_configuration_is_rejected_as_before(day):
+def test_the_same_day_without_the_rule_is_rejected_as_before(day, monkeypatch):
+    monkeypatch.setattr(synthesize, "enabled_repairs", lambda config=None: {COMPARISON_ALIAS})
     contexts = {}
     returned = answering(day, contexts)
     assert day.run(f"{TUE}T13:01:00+00:00", "PREMARKET", command="schedule", wire=True) == 0
@@ -332,3 +333,10 @@ def test_the_audit_never_reads_a_contained_analysis_as_a_clean_pass():
     assert any("PREMARKET: run" in line and f"accepted (one record withheld: watches[0], {why})" in line
                for line in contained)
     assert "withheld" not in " ".join(clean)
+    # Two records withheld (`carried-verdict.v1`) are counted, never reported as one.
+    world = World()
+    world.previous()
+    world.day({"PREMARKET": dict(synthesis=dict(accepted, withheld=[
+        dict(path="watches[0]", reason=why), dict(path="watch_updates[1]", reason="r", carried_id="w")]))})
+    said = " ".join(world.audit()[1])
+    assert "1 accepted with records withheld (" in said and "accepted (2 records withheld: " in said

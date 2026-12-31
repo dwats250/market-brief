@@ -204,7 +204,10 @@ AFTER_HOURS_REASON = "after-hours trade, after the regular-session close"
 # Rows whose print is this far behind the table's shared clock carry their own clock.
 SHARED_CLOCK_TOLERANCE = timedelta(minutes=5)
 # The header's three clocks. The interpretation is named by the synthesis edition that wrote it.
-WITHHELD_LABELS = {"watches": "watch", "attention": "attention item", "relationships": "relationship"}
+WITHHELD_LABELS = {"watches": "watch", "attention": "attention item", "relationships": "relationship",
+                   "watch_updates": "verdict on an earlier watch", "sections.macro": "macro paragraph",
+                   "sections.equities": "equities paragraph", "sections.attention": "attention paragraph",
+                   "sections.events": "events paragraph"}
 # The fixed reasons (`continuity.WITHHELD_REASONS`, in its order) in a reader's words, for the note beside the list
 # the record is missing from. Said here and not in the record: Amon Hen recomputes that record from a run's archive,
 # and another key in it would refuse every edition that carries the analysis.
@@ -212,11 +215,30 @@ PLAIN_REASONS = dict(zip(WITHHELD_REASONS, (
     "it rested only on moves rated small", "it named an item that was not in the evidence",
     "it named the same item twice", "it held a number not tied to the evidence", "it read as trade advice",
     "it named an event that was not in the evidence", "it held a number not tied to the evidence",
-    "it quoted a number from an observation it did not cite", "it cited evidence this analysis did not have"),
+    "it quoted a number from an observation it did not cite", "it cited evidence this analysis did not have",
+    "it did not rest only on the prices at the watch's own horizon", "the closing prices it cited say otherwise",
+    "the evidence to judge the watch was not available", "it cited no current evidence",
+    "it cited earlier evidence this analysis did not have", "it named an instrument that was not in the evidence"),
     strict=True))
 EDITION_WORDS = {"PREMARKET": "premarket", "OPEN_30M": "opening structure"}
 # WP-MB-RECOVERY-01: the page a rejected PREMARKET / OPEN_30M publishes when no analysis of this session was accepted.
 DATA_ONLY_HEADING = "Analysis unavailable — current market observations only"
+
+
+def withheld_place(record):
+    """The list a withheld record is missing from: `watches`, `sections.events`."""
+    return record["path"].split("[")[0]
+
+
+def withheld_label(record):
+    """What kind of record was withheld, in a reader's words."""
+    if withheld_place(record) == "relationships" and record.get("carried_id"):
+        return "verdict on an earlier relationship"
+    return WITHHELD_LABELS.get(withheld_place(record), "record")
+
+
+def withheld_because(record):
+    return PLAIN_REASONS.get(record["reason"], "it failed an evidence check")
 
 
 def unavailable_narrative():
@@ -2139,6 +2161,14 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
     # else carried, expired or set aside without a verdict, is one collapsed count: audit, not attention.
     live_carried = [c for c in carried_watches if c["lifecycle"] == "active" and c["assessment"] != "reversed"]
     live_carried = live_carried[:max(0, CARRY_LIMIT - len(watches))]
+    # A watch whose verdict was withheld is kept open by continuity whatever the limit and its horizon, and says so.
+    unjudged = {w["carried_id"]: w for w in interpretation.get("withheld") or [] if w.get("carried_id")}
+    for watch in carried_watches:
+        if watch["id"] in unjudged:
+            watch["reason"] = (f"Verdict withheld: {withheld_because(unjudged[watch['id']])}. "
+                               "The watch stays open for the next analysis.")
+            if watch not in live_carried:
+                live_carried.append(watch)
     verdicts = [c for c in carried_watches if c["assessment"] in VERDICTS]
     retired_watches = [dict(c, state="expired" if c["expired"] else "retired")
                        for c in carried_watches if c not in live_carried and c not in verdicts]
@@ -2255,6 +2285,14 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
                       # Evidence without the key (flag `first_analysis_wording` off, or older than it): its published
                       # pages are rendered again as they were.
                       else "First edition of this session; nothing is carried forward yet.")
+    # Where the verdict would have stood: which question lost it, and why, in our words.
+    questions = {c["id"]: c["hypothesis"] for c in carried_watches}
+    questions |= {ident: w["statement"] for ident, w in unjudged.items() if w.get("statement")}
+    missing = [f"The verdict on the {withheld_label(w).removeprefix('verdict on an ')}"
+               + (f" “{questions[ident].rstrip('.')}”" if questions.get(ident) else "")
+               + f" is withheld: {withheld_because(w)}. It stays open for the next analysis."
+               for ident, w in unjudged.items()]
+    since_note = " ".join([*([since_note] if since_note else []), *missing])
 
     cuttingboard = packet["cuttingboard"]
     cuttingboard_visible = (cuttingboard.get("status") == "AVAILABLE"
@@ -2277,7 +2315,7 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
     if omitted:
         limitations.append("Not in this edition: " + ", ".join(omitted))
     withheld = interpretation.get("withheld") or []
-    limitations += [f"One {WITHHELD_LABELS.get(w['path'].split('[')[0], 'record')} in this analysis was withheld "
+    limitations += [f"One {withheld_label(w)} in this analysis was withheld "
                     f"because it failed an evidence check ({w['reason']}). The rest of the analysis was accepted"
                     for w in withheld]
     if cuttingboard.get("status") == "AVAILABLE":
@@ -2399,9 +2437,11 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
               else f"prior close {short_date(max(closes))}" if closes else NO_PRINT)
     # The short form, beside the list the record is missing from. A new relationship is not listed on any page, so
     # nothing visible is missing and the drawer alone says it.
-    beside = {key: [f"One {WITHHELD_LABELS[key]} was withheld from this analysis: "
-                    f"{PLAIN_REASONS.get(w['reason'], 'it failed an evidence check')}."
-                    for w in withheld if w["path"].split("[")[0] == key]
+    # A section's paragraph has no list; its note stands with those on the watches, in What matters next. A verdict's
+    # stands in What changed (`since_note`) and on its own watch.
+    beside = {key: [f"One {withheld_label(w)} was withheld from this analysis: {withheld_because(w)}."
+                    for w in withheld if withheld_place(w) == key or key == "watches"
+                    and withheld_place(w).startswith("sections.")]
               for key in ("watches", "attention")}
     edition_word = EDITION_WORDS.get(interpreted.get("checkpoint")) or EDITION_LABELS.get(
         interpreted.get("checkpoint"), "analysis").removesuffix(" edition").lower()

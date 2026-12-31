@@ -1,6 +1,8 @@
 """The rule `horizon-daily-row.v1` and the flag `verdict_check` belong together: the rule lets a verdict on an average
 in, the check prints a line where the closing prices contradict it. Listed alone, the rule would publish a wrong verdict
-with nothing beside it. No code prevents that state, so these tests read the committed files. All values are invented.
+with nothing beside it. No code prevents that state, so these tests read the committed files. `horizon-daily-row.v2`
+asks the same judge before it accepts, so it needs no flag. Both, the two corrections of a name and the rule that
+accepts an unchecked sentence are held by the owner. All values are invented.
 """
 
 import json
@@ -8,18 +10,20 @@ import json
 import pytest
 from test_horizon_daily_row import CLOSES, watch
 
-from market_brief import experiments, synthesize, verdict_check
+from market_brief import continuity, experiments, synthesize, verdict_check
 from market_brief.evidence import ROOT
 
-ROW, HELD, FLAG = synthesize.HORIZON_DAILY_ROW, synthesize.OPTIONAL_RECORD, verdict_check.FLAG
-KNOWN = {synthesize.COMPARISON_ALIAS, ROW, HELD}
+ROW, HELD, FLAG = synthesize.HORIZON_DAILY_ROW, continuity.UNTESTABLE_RELATIONSHIP, verdict_check.FLAG
+RELEASED = {synthesize.COMPARISON_ALIAS, *synthesize.WITHHOLDING_RULES}
+KNOWN = {synthesize.EVIDENCE_ID_ORDER, synthesize.ATTENTION_ROW_NAME, ROW, synthesize.HORIZON_DAILY_ROW_CHECKED,
+         HELD, *RELEASED}
 
 
 def faults(config, flags):
     """What is wrong with the listed rules beside these flags; empty when nothing is."""
     listed = synthesize.enabled_repairs(config)
     return ([f"{ROW} is listed while {FLAG} is off"] if ROW in listed and flags.get(FLAG) is not True else []) \
-        + ([f"{HELD} is held off by the owner"] if HELD in listed else []) \
+        + ([f"{HELD} is held off: it accepts a sentence nothing has checked"] if HELD in listed else []) \
         + [f"no such rule: {name}" for name in sorted(listed - KNOWN)]
 
 
@@ -29,11 +33,16 @@ def test_the_committed_files_never_list_the_rule_without_the_check():
     assert HELD not in synthesize.enabled_repairs()
 
 
+def test_the_committed_list_holds_only_the_rules_that_leave_something_out():
+    """Beside the first repair. The held rules correct a name or admit a row: listing one is the owner's decision."""
+    assert synthesize.enabled_repairs() == RELEASED
+
+
 @pytest.mark.parametrize("rules, check, said", [
     ([], False, None), ([], True, None), ([ROW], True, None),
     ([ROW], False, "while verdict_check is off"),
     ([ROW], "true", "while verdict_check is off"),  # only exactly true is on
-    ([HELD], True, "held off"),
+    ([HELD], True, "held off"), ([synthesize.HORIZON_DAILY_ROW_CHECKED], False, None),
     (["horizon-daily-rows.v1"], True, "no such rule"),  # a misspelt name does nothing and gives no error
 ])
 def test_the_guard_sees_each_wrong_state(rules, check, said):

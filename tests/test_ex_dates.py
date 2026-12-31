@@ -80,20 +80,21 @@ def test_only_the_analyst_switch_is_on_as_committed_and_the_committed_table_is_v
               if set(r["symbols"]) <= {"AAPL", "GOOG", "META", "MSFT", "NVDA"}}
     assert shares == {("MSFT", "2026-08-20"), ("GOOG", "2026-09-04"), ("NVDA", "2026-09-10"), ("META", "2026-09-21"),
                       ("AAPL", "2026-11-12"), ("MSFT", "2026-11-19"), ("NVDA", "2026-12-02"), ("GOOG", "2026-12-07"),
-                      ("META", "2026-12-14")}
+                      ("META", "2026-12-14"), ("MSFT", "2027-02-18")}
     records = [r for r in records if (r["symbols"][0], r["ex_date"]) not in shares]  # the funds, below
     scheduled = {r["ex_date"]: r["symbols"] for r in records if r["status"] == "scheduled"}
     assert scheduled == {"2026-12-18": ["SPY"], "2026-12-21": ["GDX"],  # the last Dec 21 record; both are checked next
-                         "2026-09-18": ["SPY"], "2026-09-21": SECTORS}
+                         "2026-09-18": ["SPY"], "2026-09-21": SECTORS, "2027-12-20": ["GDX"]}
     assert [r["symbols"] for r in records if r["ex_date"] == "2026-12-21"] == [SECTORS, ["GDX"], ["QQQ"]]
     # VanEck reserves its own late-December date, two sessions before State Street's.
     assert {r["ex_date"]: r["symbols"] for r in records if r["status"] == "possible"} == {
-        "2026-12-31": ["SPY", *SECTORS], "2026-12-29": ["GDX"]}
+        "2026-12-31": ["SPY", *SECTORS], "2026-12-29": ["GDX"], "2027-12-28": ["GDX"]}
     # Dates added after their sessions say so in the time they were added.
     assert all(r["admitted_at"] >= "2026-12-22T20" for r in records if r["ex_date"] < "2026-12-18")
     text = (ROOT / "config/ex_dates.json").read_text()
     assert [(r["ex_date"], r["symbols"]) for r in records if r["status"] == "possible"] == [
-        ("2026-12-31", ["SPY", *SECTORS]), ("2026-12-29", ["GDX"])]  # a "potential" date in VanEck's schedule
+        ("2026-12-31", ["SPY", *SECTORS]), ("2026-12-29", ["GDX"]),
+        ("2027-12-28", ["GDX"])]  # a "potential" date in VanEck's schedule
     assert "amount" not in json.dumps(records) and "$" not in text
 
 

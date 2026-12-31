@@ -285,17 +285,26 @@ def receipt_health(receipt, details):
     continuity = receipt.get("continuity") or "unknown"
     withheld = withheld_text(receipt)
     if withheld:
-        synthesis = f"{synthesis} (one record withheld: {withheld})"
+        synthesis = f"{synthesis} ({records_withheld(withheld)}: {withheld})"
     return (f"collection {str(receipt.get('collection') or 'unknown').replace('_', ' ')} · synthesis "
             f"{synthesis} · page {page} · evidence {str(evidence).replace('_', ' ')} · "
             f"continuity {str(continuity).replace('_', ' ')}"), state
+
+
+LISTED = "; "
+
+
+def records_withheld(text):
+    """How many records `withheld_text` lists, in words: the reasons are fixed and hold no separator of their own."""
+    count = text.count(LISTED) + 1
+    return "one record withheld" if count == 1 else f"{count} records withheld"
 
 
 def withheld_text(receipt):
     """What an accepted analysis was published without, from its receipt ("watches[0], why"), or ""."""
     synthesis = receipt.get("synthesis") if isinstance(receipt, dict) else None
     listed = synthesis.get("withheld") if isinstance(synthesis, dict) else None
-    return "; ".join(f"{str(w.get('path'))[:40]}, {str(w.get('reason'))[:160]}"
+    return LISTED.join(f"{str(w.get('path'))[:40]}, {str(w.get('reason'))[:160]}"
                      for w in (listed if isinstance(listed, list) else []) if isinstance(w, dict))
 
 
@@ -651,6 +660,8 @@ def payout_ends(session_date, now):
             if fund not in symbols:
                 continue
             held = ends.get(fund)
+            if held is not None and end <= held:
+                continue  # adds no day; the day after a year's end may also be past the calendar's own end
             # A period joins the one before it when no session lies between them; a later one is not reached yet.
             reached = session_date if held is None or held < session_date else calendar.date_to_session(
                 (date.fromisoformat(held) + timedelta(days=1)).isoformat(), "next").date().isoformat()
@@ -916,7 +927,8 @@ def audit(now, gh_json, repository, session_date=None, branch="main", gh_bytes=N
         # Accepted, but not whole: said on the verdict's own line, so it never reads as a clean pass.
         withheld = {c: text for c in SYNTHESIS_CHECKPOINTS if (text := withheld_text(payloads.get(c)))}
         if withheld:
-            synthesis_line += (f"; {len(withheld)} accepted with one record withheld ("
+            single = not any(LISTED in text for text in withheld.values())
+            synthesis_line += (f"; {len(withheld)} accepted with {'one record' if single else 'records'} withheld ("
                                + "; ".join(f"{c}: {text}" for c, text in withheld.items()) + ")")
     headline = []
     if silent:

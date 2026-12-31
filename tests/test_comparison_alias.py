@@ -169,7 +169,7 @@ def test_a_repair_that_does_not_rescue_the_response_archives_the_original():
 
 def test_the_repair_is_enabled_in_configuration():
     from market_brief.synthesize import enabled_repairs
-    assert enabled_repairs() == {COMPARISON_ALIAS}
+    assert COMPARISON_ALIAS in enabled_repairs()
 
 
 def test_the_page_and_its_markdown_disclose_the_rewrite():

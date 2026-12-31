@@ -8,13 +8,14 @@ import shutil
 import subprocess
 import tempfile
 from datetime import datetime, timezone
+from itertools import combinations
 from time import sleep
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from jsonschema import Draft202012Validator
 
-from . import experiments, synopsis, usage
+from . import experiments, synopsis, usage, verdict_check
 from .context import CONTEXT_PROJECTIONS, analyst_context, edition_profile, project_context, supplied_ids
 from .continuity import (
     ASSESSMENTS,
@@ -23,6 +24,7 @@ from .continuity import (
     WITHHELD_REASONS,
     depth_records,
     prior_values,
+    session_rows,
     validate_state,
 )
 from .evidence import (
@@ -302,13 +304,11 @@ class NarrativeRejected(ValueError):
 REJECTION_REASONS = WITHHELD_REASONS + (
     "malformed narrative", "sample/live narrative mode mismatch", "headline must be one claim without a semicolon",
     "take text and evidence must be both present or both empty", "analyst context does not match the evidence record",
-    "prior evidence reference not admitted for this record", "watch update names an unknown or repeated carried watch",
+    "watch update names an unknown or repeated carried watch",
     "repeated carried relationship",
-    "a watch without comparable current evidence can only be unresolved",
-    "a verdict on an expired watch must cite only its horizon prints", "an assessed watch must cite current evidence",
     "a new relationship must be assessed as new",
     "relationship names an unknown carried record or restarts it as new",
-    "relationship names an instrument outside the supplied evidence", "change names an unknown or repeated comparison",
+    "change names an unknown or repeated comparison",
     "only a deterministic changed comparison can be interpreted as a change",
     "change names a comparison that is not a move", "change cites evidence outside its comparison",
     "current-language claim in sample narrative", "Cuttingboard is quoted only by the deterministic renderer",
@@ -555,9 +555,9 @@ def as_returned(narrative, repairs):
             index = int(re.fullmatch(r"attention\[(\d+)\]\.id", repair["path"])[1])
             original["attention"][index]["id"] = repair["from"]
             continue
-        if repair.get("rule") == OPTIONAL_RECORD:
-            key, index = re.fullmatch(r"(\w+)\[(\d+)\]", repair["path"]).groups()
-            original[key].insert(int(index), json.loads(json.dumps(repair["record"])))
+        if repair.get("rule") in WITHHOLDING_RULES:
+            key, index = record_place(repair["path"])
+            records_at(original, key).insert(index, json.loads(json.dumps(repair["record"])))
             continue
         key, index = re.fullmatch(r"(\w+)\[(\d+)\]\.evidence_ids", repair["path"]).groups()
         original[key][int(index)]["evidence_ids"] = list(repair["from"])
@@ -570,6 +570,8 @@ def as_returned(narrative, repairs):
 EVIDENCE_ID_ORDER = "evidence-id-order.v1"
 # 2026-11-25 PREMARKET chose the trigger attention-SLV-spread by the name of its one row: attention-SLV-spread20.
 ATTENTION_ROW_NAME = "attention-row-name.v1"
+# A part of an evidence id that names a maturity, a window written like one, or an overnight rate.
+TWO_MEASURED = re.compile(r"\d+[ys]|[a-z]*(?:effr|obfr|sofr|iorb|rrp|tgcr|bgcr)")
 
 
 def prose_records(narrative):
@@ -585,14 +587,17 @@ def reorder_evidence_ids(narrative, context):
     """Correct an evidence id written with its own hyphenated parts in another order.
 
     Only an id that names nothing supplied, whose parts are exactly those of one supplied id and no other, and only in
-    the citation list: an id misnamed inside the text itself is left for the validator to refuse."""
+    the citation list: an id misnamed inside the text itself is left for the validator to refuse. Nor an id with two
+    parts that each name a rate or a maturity (`TWO_MEASURED`): there the order is part of the meaning, and
+    "treasury-5s-30y-change" may be meant for the 5s30s curve, not for the 30-year's five sessions."""
     shown, parts = supplied_ids(context), {}
     for ident in shown:
         parts.setdefault(tuple(sorted(ident.split("-"))), []).append(ident)
     repaired, repairs = json.loads(json.dumps(narrative)), []
     for path, record in prose_records(repaired):
         refs = record["evidence_ids"]
-        meant = {ref: parts.get(tuple(sorted(ref.split("-"))), []) for ref in refs if ref not in shown}
+        meant = {ref: [] if sum(bool(TWO_MEASURED.fullmatch(part)) for part in ref.split("-")) > 1
+                 else parts.get(tuple(sorted(ref.split("-"))), []) for ref in refs if ref not in shown}
         rewritten = [meant[ref][0] if meant.get(ref) else ref for ref in refs]
         if not meant or any(len(found) != 1 for found in meant.values()) or len(set(rewritten)) != len(refs):
             continue
@@ -649,13 +654,28 @@ def repair_citations(narrative, context, rules):
 # Not a repair: nothing is rewritten. While listed, a verdict on an expired watch may cite, beside its horizon print,
 # the daily row of the horizon's own session for its own test (`continuity.session_rows`). Listed nowhere: off.
 HORIZON_DAILY_ROW = "horizon-daily-row.v1"
+# The same row, admitted only when it does not contradict the verdict that cites it. v1 leaves that to a line on the
+# page (flag `verdict_check`): on 2026-12-22 it would have let "weakened" stand on a test the cited row shows was met.
+# v2 asks the same judge before acceptance and refuses that verdict, so it needs no other switch.
+HORIZON_DAILY_ROW_CHECKED = "horizon-daily-row.v2"
+HORIZON_ROWS = frozenset({HORIZON_DAILY_ROW, HORIZON_DAILY_ROW_CHECKED})
 OPTIONAL_RECORD = "optional-record.v1"
+# A verdict on something carried, left out alone, with the carried record kept open and the reader told.
+CARRIED_VERDICT = "carried-verdict.v1"
+# A paragraph of one section. The schema lets every section be empty; the headline, summary, take and character are
+# the core read and are never withheld.
+SECTION_PARAGRAPH = "section-paragraph.v1"
+WITHHOLDING_RULES = (OPTIONAL_RECORD, CARRIED_VERDICT, SECTION_PARAGRAPH)
+# The ceiling, over all three rules together: one more fault and the analysis is refused whole, as without them. At
+# most one of the records may be something other than a verdict on a carried record.
+MAX_WITHHELD = 2
 # The rule that accepts what would be refused, in the response's own words; an analysis that needed it records it.
 ACCEPTANCE_RULES = (UNTESTABLE_RELATIONSHIP,)
-# What may be withheld, by list: a new watch, an attention item, a new relationship. Nothing else is optional here.
-# A verdict on something carried (`watch_updates`, a relationship with a `carried_id`) and a `changes` item (What
-# changed, the page's account of the earlier read) are never withheld: the reader would lose the news that an earlier
-# call failed. Both retained verdict rejections (2026-11-30, 2026-12-15) were a call that had weakened.
+# What `OPTIONAL_RECORD` may withhold, by list: a new watch, an attention item, a new relationship. A verdict on
+# something carried (`watch_updates`, a relationship with a `carried_id`) needs its own rule, because the reader would
+# otherwise lose the news that an earlier call failed: `CARRIED_VERDICT` withholds one only with a sentence on the page
+# that names the question and says that its verdict is missing, and with the record kept open for the next analysis.
+# A `changes` item (What changed, the page's account of the earlier read) is never withheld.
 WITHHOLDABLE = {
     "watches": lambda record: True,
     "attention": lambda record: True,
@@ -669,7 +689,9 @@ POINTERS = {
     "watches": re.compile(r"\b(?:watch(?:es|list)?|conditions?)\b", re.I),
     "attention": re.compile(r"\b(?:attention|flag(?:s|ged)?|triggers?)\b", re.I),
     "relationships": re.compile(r"\brelationships?\b", re.I),
+    "watch_updates": re.compile(r"\b(?:watch(?:es|list)?|verdicts?)\b", re.I),
 }
+NOTHING = re.compile(r"(?!)")  # a section paragraph has no word of its own: the screen by place alone
 _LISTED = r"(?:conditions?|tests?|points?|items?|signals?|checks?|questions?|entr(?:y|ies)|calls?|setups?)"
 PLACE_POINTER = re.compile(
     r"\b(?:see|named|listed|noted|described|flagged|set out|shown|tested)\s+(?:above|below)\b"
@@ -678,8 +700,10 @@ PLACE_POINTER = re.compile(
     r"|\b(?:first|second|third|fourth|former|latter|both|either|two|three)\s+(?:[a-z-]+\s+)?"
     rf"{_LISTED}\b"
     r"|\b(?:the\s+(?:former|latter)|(?:first|second|third)\s+(?:one|above|below))\b", re.I)
-# In a verdict's own reason these name the carried record it judges ("this watch has expired"), not a new one.
-CARRIED_POINTER = re.compile(r"\b(?:this|the|that|carried|earlier|prior)\s+(?:watch|relationship)\b", re.I)
+# In a verdict's own reason these name the carried record it judges ("this watch has expired"), not a new one, and
+# "no verdict" is what it says of itself (2026-12-15).
+CARRIED_POINTER = re.compile(r"\b(?:this|the|that|carried|earlier|prior)\s+(?:watch|relationship)\b|\bno verdict\b",
+                             re.I)
 
 
 def points_at(narrative, key):
@@ -691,56 +715,112 @@ def points_at(narrative, key):
     texts += [value for record in depth_records(narrative) for value in record.values() if isinstance(value, str)] \
         if narrative.get("depth") else []
     texts += [CARRIED_POINTER.sub("", text) for text in verdicts]
-    return any(POINTERS[key].search(text) or PLACE_POINTER.search(text) for text in texts)
+    named = POINTERS.get(key, NOTHING)
+    return any(named.search(text) or PLACE_POINTER.search(text) for text in texts)
 
 
 def rows_to_name(packet, context):
     """The evidence `continuity_context` names a watch's `session_rows` from, or None. Only while the flag
     `horizon_row_names` is on and the rule that admits those rows is listed: the analyst is never offered a row the
     validator would refuse."""
-    if not experiments.analysis_enabled("horizon_row_names") or HORIZON_DAILY_ROW not in enabled_repairs():
+    if not experiments.analysis_enabled("horizon_row_names") or not HORIZON_ROWS & enabled_repairs():
         return None
     shown = supplied_ids(context)
     return {ident: row for ident, row in evidence_catalog(model_packet(packet)).items() if ident in shown}
 
 
-def withhold_record(narrative, reason, check):
-    """Withhold the one optional record that holds a rejected response's whole fault, or None when there is not one.
+def record_place(path):
+    """`(list name, index)` of a withheld record: `watches[0]`, `sections.events[0]`."""
+    key, index = re.fullmatch(r"((?:sections\.)?\w+)\[(\d+)\]", path).groups()
+    return key, int(index)
 
-    `check` is the unchanged validator, run in full on each copy with exactly one candidate record left out. The fault
+
+def records_at(narrative, key):
+    """The list named `key` in `narrative`; None when there is none."""
+    section = key.removeprefix("sections.")
+    holder = narrative if section == key else narrative.get("sections")
+    return holder.get(section) if isinstance(holder, dict) else None
+
+
+def withholdable(narrative, context, rules):
+    """`(rule, list name, index)` of every record of a response that an enabled rule may leave out. A verdict qualifies
+    only on a record the analyst was in fact handed: the page must be able to say which question it was about."""
+    prior = (context or {}).get("prior_state") or {}
+    handed = {key: {record["id"] for record in prior.get(key, [])} for key in ("watches", "relationships")}
+
+    def carries(key):
+        return lambda record: isinstance(record.get("carried_id"), str) and record["carried_id"] in handed[key]
+    kinds = [(OPTIONAL_RECORD, key, optional) for key, optional in WITHHOLDABLE.items()]
+    kinds += [(CARRIED_VERDICT, "watch_updates", carries("watches")),
+              (CARRIED_VERDICT, "relationships", carries("relationships"))]
+    kinds += [(SECTION_PARAGRAPH, f"sections.{name}", lambda record: True)
+              for name in ("macro", "equities", "attention", "events")]
+    found = []
+    for rule, key, optional in kinds:
+        records = records_at(narrative, key) if rule in rules else None
+        found += [(rule, key, index) for index, record in enumerate(records if isinstance(records, list) else [])
+                  if isinstance(record, dict) and optional(record)]
+    return found
+
+
+def withhold_records(narrative, reason, check, context, rules):
+    """Withhold the few records that hold a rejected response's whole fault, or None when it is not confined to them.
+
+    `check` is the unchanged validator, run in full on each copy with exactly the candidate records left out. The fault
     is confined to a record only when leaving that record out, and no other, makes the rest valid: a fault in the core
-    or in a verdict fails every copy, so do two separate faults, and a fault two records share (a repeated trigger,
-    too many watches) passes two. Never more than one record; the list minimums are the validator's own. Returns the
-    remainder, otherwise exactly as the analyst wrote it, and the repair record, which keeps the withheld record."""
+    fails every copy, and a fault two records share (a repeated trigger, too many watches) passes two. Where no single
+    record is enough, two are tried the same way, one of them a verdict on a carried record (`CARRIED_VERDICT`); never
+    more (`MAX_WITHHELD`), and the list minimums are the validator's own. Returns the remainder, otherwise exactly as
+    the analyst wrote it, and one repair per record, which keeps the record and the validator's reason for it."""
     if not isinstance(narrative, dict):
         return None
-    found = []
-    for key, optional in WITHHOLDABLE.items():
-        records = narrative.get(key)
-        for index, record in enumerate(records if isinstance(records, list) else []):
-            if not isinstance(record, dict) or not optional(record):
+    candidates = withholdable(narrative, context, rules)
+
+    def fault(left_out):
+        """`(the rest, why the validator refuses it or None)`."""
+        rest = json.loads(json.dumps(narrative))
+        for _, key, index in sorted(left_out, key=lambda place: -place[2]):
+            del records_at(rest, key)[index]
+        try:
+            check(rest)
+        except (ValueError, TypeError, AttributeError, KeyError) as exc:
+            return rest, str(exc)
+        return rest, None
+
+    for size in range(1, MAX_WITHHELD + 1):
+        found = []
+        for left_out in combinations(candidates, size):
+            if sum(rule != CARRIED_VERDICT for rule, _, _ in left_out) > 1 or (
+                    size > 1 and not any(rule == CARRIED_VERDICT for rule, _, _ in left_out)):
                 continue
-            rest = json.loads(json.dumps(narrative))
-            del rest[key][index]
-            try:
-                check(rest)
-            except (ValueError, TypeError, AttributeError, KeyError):
-                continue
-            found.append((key, rest, dict(rule=OPTIONAL_RECORD, path=f"{key}[{index}]", reason=reason, record=record)))
+            rest, refused = fault(left_out)
+            if refused is None:
+                found.append((left_out, rest))
+        if found:
+            break
     if len(found) != 1:
         return None
-    (key, rest, repair), = found
-    if points_at(rest, key):
+    (left_out, rest), = found
+    if any(points_at(rest, key) for _, key, _ in left_out):
         return None
-    # The run log is public and `reason` can quote the analyst, line breaks included: the place only. The run's warning
-    # gives the reason in fixed words (`continuity.withheld_records`), and `repairs` keeps it whole.
-    print(f"Record withheld ({OPTIONAL_RECORD}): {repair['path']}", flush=True)
-    return rest, repair
+    repairs = []
+    # Last place first, so that `as_returned`, which reads the repairs backwards, puts each record back where it was.
+    for place in sorted(left_out, key=lambda place: (place[1], place[2]), reverse=True):
+        rule, key, index = place
+        others = [other for other in left_out if other != place]
+        record = records_at(narrative, key)[index]
+        repairs.append(dict(rule=rule, path=f"{key}[{index}]", record=record,
+                            reason=fault(others)[1] if others else reason))
+    for repair in repairs:
+        # The run log is public and `reason` can quote the analyst, line breaks included: the place only. The run's
+        # warning gives the reason in fixed words (`continuity.withheld_records`), and `repairs` keeps it whole.
+        print(f"Record withheld ({repair['rule']}): {repair['path']}", flush=True)
+    return rest, repairs
 
 
 def admit_narrative(narrative, packet, context, schema, rules, depth=None):
-    """`validate_narrative`, and with `OPTIONAL_RECORD` enabled one contained second chance (`withhold_record`).
-    Returns the accepted narrative and what its acceptance rests on: the withheld record (none or one) and each of
+    """`validate_narrative`, and with a withholding rule enabled one contained second chance (`withhold_records`).
+    Returns the accepted narrative and what its acceptance rests on: the withheld records (few or none) and each of
     `ACCEPTANCE_RULES` without which it would have been refused, with that reason. A rejection raises the original
     error."""
     def check(value, rules=rules):
@@ -760,10 +840,11 @@ def admit_narrative(narrative, packet, context, schema, rules, depth=None):
     try:
         return check(narrative), rests_on(narrative)
     except ValueError as exc:
-        contained = withhold_record(narrative, str(exc), check) if OPTIONAL_RECORD in rules and context else None
+        contained = (withhold_records(narrative, str(exc), check, context, rules)
+                     if context and set(WITHHOLDING_RULES) & set(rules) else None)
         if contained is None:
             raise
-        return contained[0], [contained[1], *rests_on(contained[0])]
+        return contained[0], [*contained[1], *rests_on(contained[0])]
 
 
 # Depth fields speak in the Director's labels (docs/analytical-depth-schema.md). A claim that rests on one observation
@@ -948,6 +1029,22 @@ def validate_depth(narrative, packet, catalog, context):
     return narrative
 
 
+def refuse_contradicted(narrative, packet, context, catalog):
+    """Refuse a verdict that rests on a daily row admitted by `HORIZON_DAILY_ROW_CHECKED` when the closing prices say
+    the opposite of it, by the judge of `verdict_check`. Only such a verdict: every other one is accepted or refused as
+    without the rule. Where the judge cannot decide (its words, or a close within the SMALL magnitude) it is silent."""
+    watches = {watch["id"]: watch for watch in ((context or {}).get("prior_state") or {}).get("watches", [])}
+    resting = {f"watch_updates[{index}]" for index, update in enumerate(narrative["watch_updates"])
+               if update["assessment"] != "unresolved" and watches[update["carried_id"]].get("horizon_refs")
+               and set(update["evidence_ids"]) & set(session_rows(watches[update["carried_id"]], catalog))}
+    if not resting:
+        return
+    for finding in verdict_check.findings(packet, narrative, context, enabled=True):
+        if finding["path"] in resting:
+            raise ValueError(f"a verdict on an expired watch contradicts the daily row it cites at {finding['path']}: "
+                             f"{finding['status']}")
+
+
 def validate_narrative(narrative, packet, context=None, schema=None, depth=None, rules=()):
     """Mechanical grounding: schema, mode, references that exist in admitted evidence and were
     actually supplied in the analyst context, numeric placeholders, and trade/current-language rules.
@@ -955,7 +1052,7 @@ def validate_narrative(narrative, packet, context=None, schema=None, depth=None,
     `schema` is the contract actually advertised to the model; by default the edition's profile-bounded one, with the
     analytical-depth object when `depth` (default: the `depth_fields` flag) is on. The depth rules apply exactly when
     the contract holds a `depth` object. `rules` are the enabled rule names (`enabled_repairs`); only
-    `HORIZON_DAILY_ROW` and `ACCEPTANCE_RULES` are read here.
+    `HORIZON_ROWS` and `ACCEPTANCE_RULES` are read here.
     """
     profile = (context or {}).get("edition") or edition_profile(packet["run"]["checkpoint"])
     schema = schema or narrative_schema(profile, depth=depth)
@@ -986,7 +1083,9 @@ def validate_narrative(narrative, packet, context=None, schema=None, depth=None,
             raise ValueError("unknown, unavailable, or unsupplied evidence reference: "
                              + ", ".join(sorted(refs - catalog.keys())))
     validate_state(narrative, context, set(catalog), {row["topic"] for row in catalog.values() if "topic" in row},
-                   rules, dated=catalog if HORIZON_DAILY_ROW in rules else None)
+                   rules, dated=catalog if HORIZON_ROWS & set(rules) else None)
+    if HORIZON_DAILY_ROW_CHECKED in rules and HORIZON_DAILY_ROW not in rules:
+        refuse_contradicted(narrative, packet, context, catalog)
     if with_depth:
         validate_depth(narrative, packet, catalog, context)
     values = {ident: row for ident, row in catalog.items()}

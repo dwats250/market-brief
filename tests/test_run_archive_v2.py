@@ -266,10 +266,12 @@ def test_public_output_receipts_and_attempts_are_byte_identical_with_and_without
 def test_the_run_artifact_upload_captures_the_new_members():
     """The archive step uploads `runs/` less the continuity bundle: the new files sit inside it."""
     workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/schedule.yml").read_text()
-    block = re.search(r"name: market-brief-run-.*?path: \|\n(?P<paths>(?:\s+\S+\n)+)", workflow, re.S)
+    block = re.search(r"name: market-brief-run-.*?path: \|\n(?P<paths>(?: {12}[^\n]+\n)+)", workflow, re.S)
     assert block, "the run archive upload step moved"
     paths = [line.strip() for line in block["paths"].splitlines()]
-    assert paths == ["runs/", "!runs/continuity/"]  # nothing excludes a run folder's files
+    # Nothing excludes a run folder's files. With MB_RUN_CUSTODY on it is their public copy (test_run_custody.py).
+    assert paths == ["${{ vars.MB_RUN_CUSTODY == 'on' && format('{0}/public-run/', runner.temp) || 'runs/' }}",
+                     "!runs/continuity/"]
 
 
 # --- backward compatibility ----------------------------------------------------------------------------------

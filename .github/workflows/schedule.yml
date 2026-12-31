@@ -326,6 +326,17 @@ jobs:
         run: |
           echo "::error title=Market Brief price credential refused::Alpaca refused APCA_API_KEY_ID / APCA_API_SECRET_KEY. See the Alpaca credential check step for the fix."
           exit 1
+      - name: Make the copy of this run that may be public
+        # Anyone can download this repository's artifacts. With the repository variable MB_RUN_CUSTODY at 'on' the run
+        # artifact below is this copy: every file of the run, without the price vendor's daily bars, and WITHHELD.json,
+        # which names every file of the full run by sha256. The full run goes to the private archive only (the push
+        # below). Unset: this step is skipped and the artifact is runs/ as before. A failure here uploads no artifact
+        # and ends the run red; it never uploads the full files instead (docs/run-archive-v2.md).
+        id: public_copy
+        if: always() && vars.MB_RUN_CUSTODY == 'on' && steps.checkpoint.outputs.run == 'true'
+        env:
+          ARCHIVE_IS_ON: ${{ vars.MB_ARCHIVE_PUSH }}
+        run: python scripts/archive_store/archive_store.py public-copy --runs runs --out "$RUNNER_TEMP/public-run"
       - name: Archive this run's evidence, context, narrative, and metadata
         # Outside the Pages payload and Git history; thirty-day retention, not a historical store. Diagnostic only,
         # so it comes after the continuity upload and publication, where its own failure can gate neither, and runs
@@ -336,7 +347,7 @@ jobs:
         with:
           name: market-brief-run-${{ steps.checkpoint.outputs.checkpoint }}-${{ github.run_id }}
           path: |
-            runs/
+            ${{ vars.MB_RUN_CUSTODY == 'on' && format('{0}/public-run/', runner.temp) || 'runs/' }}
             !runs/continuity/
           if-no-files-found: ignore
           retention-days: 30
@@ -361,6 +372,8 @@ jobs:
           # Read-only: lists and downloads earlier runs' accounting artifacts for the sweep (actions: read).
           GH_TOKEN: ${{ github.token }}
           CHECKPOINT: ${{ steps.checkpoint.outputs.checkpoint }}
+          # "on": every run's files are pushed, a rejected one's too, because no public artifact holds them whole.
+          MB_RUN_CUSTODY: ${{ vars.MB_RUN_CUSTODY }}
         run: |
           python scripts/archive_store/archive_store.py archive-run --runs runs --bundle runs/continuity/bundle.json \
             --scratch "$RUNNER_TEMP/mb-archive" --source-repository "$GITHUB_REPOSITORY"

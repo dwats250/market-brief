@@ -23,6 +23,7 @@ path recorded twice must name the same bytes, or `verify` fails.
     archive_store.py push --store S --remote URL --workdir DIR [--message M] [--token-env NAME] [--git-timeout N]
     archive_store.py archive-run --runs runs --scratch DIR [--bundle F] [--source-repository OWNER/NAME]
                                  [--remote URL]            (the workflow step; reads MB_ARCHIVE_REPO/_TOKEN)
+    archive_store.py public-copy --runs runs --out DIR     (what the public artifact may hold: no vendor's bars)
 
 `push` makes a shallow, blob-less, sparse clone of the remote (only the manifests are checked out, so its cost does not
 grow with the archive; an empty remote is initialised, except by `archive-run`, which refuses it), adds the store's
@@ -42,11 +43,13 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+from datetime import date
 from pathlib import Path
 
 FORMAT = "mb-archive-store/1"
@@ -93,6 +96,11 @@ MAX_LISTING_PAGES = 50
 SWEEP_RESULT_SCHEMA = "mb-archive-push-result/1"
 SWEEP_RESULT_FILE = "archive-push-result.json"
 PAGE_OUTCOMES = {"published", "published_degraded", "published_data_only"}
+# MB_RUN_CUSTODY "on": the public artifact of a run is a copy without the vendor's daily bars. The notice in it names
+# every file of the run by sha256, so the copy and the archive can always be matched.
+NOTICE, PUBLIC_SCHEMA = "WITHHELD.json", "mb-public-run/1"
+BARS = ("opens", "highs", "lows", "closes")
+DONORS = 4
 # Seconds one git command may take. The workflow step's own 3-minute timeout is the outer bound; a laptop seed of the
 # whole store raises it with `push --git-timeout`.
 TIMEOUTS = dict(git=90)
@@ -244,9 +252,12 @@ def ingest_artifacts(store, batch, origin, sources, manifests=()):
     for source in sources:
         source = Path(source)
         files += sorted(source.glob("*.zip")) if source.is_dir() else [source]
-    new, mismatches = [], []
+    new, mismatches, copies = [], [], []
     for path in files:
         data = path.read_bytes()  # follows symlinks: the bytes, never the link, are preserved
+        if zipfile.is_zipfile(io.BytesIO(data)) and is_public_copy(data):
+            copies.append(path.name)  # not the run: stored as one, it would hide that the bars are missing
+            continue
         digest = put(store, data)
         row = classify(path.name, data)
         hint = known.get(path.name, {})
@@ -259,7 +270,7 @@ def ingest_artifacts(store, batch, origin, sources, manifests=()):
         new.append(row)
     added = add_rows(store, batch, new)
     return dict(files=len(files), rows_added=added, digest_checked=sum(1 for r in new if r["github_digest"]),
-                digest_mismatches=mismatches)
+                digest_mismatches=mismatches, **({"public_copies_left_out": copies} if copies else {}))
 
 
 def eligible(metadata):
@@ -279,11 +290,13 @@ def eligible(metadata):
 
 
 def ingest_run(store, batch, runs, bundle=None, github_run_id=None, github_run_attempt=None,
-               require_eligible=False):
+               require_eligible=False, keep_all=False, **marks):
     """One CI run's `runs/` folder (what the 30-day artifact uploads, without runs/continuity) plus its bundle.
 
     With `require_eligible`, a folder with no eligible run (see `eligible`) contributes only its paid-attempt records
-    (`runs/attempts/*.json`): money was spent whatever the validator then decided, so those are always kept. A re-run
+    (`runs/attempts/*.json`): money was spent whatever the validator then decided, so those are always kept. With
+    `keep_all` its files are kept too (never its bundle): its public artifact is not the whole run any more. `marks`
+    go into every row. A re-run
     of the same workflow run (attempt 2+) gets its own prefix, so a path is never recorded with two contents."""
     store = init(store)
     runs = Path(runs)
@@ -308,12 +321,12 @@ def ingest_run(store, batch, runs, bundle=None, github_run_id=None, github_run_a
         if relative.parts[0] == "continuity" or path.is_symlink():
             continue
         attempt = relative.parts[0] == "attempts"
-        if require_eligible and not is_eligible and not attempt:
+        if require_eligible and not is_eligible and not attempt and not keep_all:
             continue
         data = path.read_bytes()
         new.append(dict(path=f"{prefix}/runs/{relative.as_posix()}", kind="attempt-record" if attempt else "run-file",
                         session=session, checkpoint=checkpoint, run_id=github_run_id, brief_run=brief_run,
-                        size=len(data), sha256=put(store, data), origin="workflow"))
+                        size=len(data), sha256=put(store, data), **{"origin": "workflow", **marks}))
     if bundle and Path(bundle).is_file() and not Path(bundle).is_symlink() and (is_eligible or not require_eligible):
         data = Path(bundle).read_bytes()
         new.append(dict(path=f"{prefix}/continuity/bundle.json", kind="continuity-bundle", session=session,
@@ -322,7 +335,156 @@ def ingest_run(store, batch, runs, bundle=None, github_run_id=None, github_run_a
     return dict(files=len(new), rows_added=add_rows(store, batch, new), prefix=prefix, eligible=is_eligible)
 
 
+# --- the public copy of a run (MB_RUN_CUSTODY) ---------------------------------------------------------
+
+def dump_run_file(value):
+    """A run's JSON file as the pipeline writes it."""
+    return (json.dumps(value, indent=2, ensure_ascii=False) + "\n").encode()
+
+
+def withhold(value):
+    """Replace every list of daily prices in parsed JSON, wherever it stands, by its length. Returns how many prices."""
+    count = 0
+    for key, item in value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, list) else ():
+        if key in BARS and isinstance(item, list) and item:
+            value[key] = {"withheld": len(item)}
+            count += len(item)
+        else:
+            count += withhold(item)
+    return count
+
+
+def public_copy(runs, out, attempt=None):
+    """Write to `out` what the public artifact may hold of `runs/`: every file but the continuity folder, and in place
+    of a file with a vendor's daily prices its `<name>.public.json` without them. `WITHHELD.json` then names every
+    file of the run with its sha256. The full files go to the private archive only. A run without such prices is
+    copied whole and gets no notice. A JSON file that cannot be read is withheld whole: nobody can say what it holds."""
+    runs, out = Path(runs), Path(out)
+    partial = out.with_name(out.name + ".part")
+    for folder in (out, partial):
+        if folder.exists():
+            shutil.rmtree(folder)
+    partial.mkdir(parents=True)
+    files, withheld = {}, []
+    for path in sorted(p for p in runs.rglob("*") if p.is_file() and not p.is_symlink()):
+        name = path.relative_to(runs).as_posix()
+        if name.startswith("continuity/"):
+            continue
+        data = path.read_bytes()
+        files[name], public, count = sha256_bytes(data), data, 0
+        if name.endswith(".json"):
+            try:
+                value = json.loads(data)
+                count = withhold(value)
+                public = dump_run_file(value) if count else data
+            except (ValueError, RecursionError):
+                public = None
+        target = name
+        if public is not data:
+            target = name.removesuffix(".json") + ".public.json" if public else None
+            withheld.append(dict(file=name, sha256=files[name], size=len(data), prices=count or None, public=target))
+        if target:
+            (partial / target).parent.mkdir(parents=True, exist_ok=True)
+            (partial / target).write_bytes(public)
+    if withheld:
+        notice = dict(schema=PUBLIC_SCHEMA, attempt=str(attempt or 1), withheld=withheld, files=files,
+                      why="Daily opening, high, low and closing prices belong to the data vendor and are not passed "
+                          "on. The files named under `withheld` are kept privately; the sha256 is the full file's.")
+        (partial / NOTICE).write_bytes(dump_run_file(notice))
+    partial.rename(out)  # whole or not there at all: a copy cut short never looks like one
+    return dict(files=len(files), withheld=[row["file"] for row in withheld],
+                prices=sum(row["prices"] or 0 for row in withheld))
+
+
+def public_members(data):
+    """`(notice, members)` of a run artifact; the notice is None for one that holds the whole run."""
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        members = {name: archive.read(name) for name in archive.namelist() if not name.endswith("/")}
+    notice = json.loads(members.pop(NOTICE)) if NOTICE in members else None
+    if notice is not None and notice.get("schema") != PUBLIC_SCHEMA:
+        raise ValueError("a notice of another kind")
+    for row in (notice or {}).get("withheld", ()):
+        if row["public"]:
+            row["copy"] = members.pop(row["public"])
+    return notice, members
+
+
+def daily_prices(packet):
+    """`{(symbol, field): {day: price}}` of an evidence packet."""
+    return {(row.get("symbol"), field): dict(zip(row["dates"], row[field]))
+            for row in packet.get("history") or [] for field in BARS if isinstance(row.get(field), list)}
+
+
+def refill(copy, donors, expected):
+    """The full evidence file again, from its public copy and the bars of other runs, or None. Every run of a session
+    carries the same bars, so a sibling has them all; across sessions the first or last days differ, so what several
+    runs hold is also put together. What decides is the sha256 of the full file, never a likeness."""
+    together = {}
+    for donor in donors:
+        alone = daily_prices(donor)
+        for key, days in alone.items():
+            together[key] = {**days, **together.get(key, {})}
+        for held in (alone, together):
+            packet = json.loads(copy)
+            for row in packet.get("history") or []:
+                for field in BARS:
+                    if isinstance(row.get(field), dict):
+                        days = held.get((row.get("symbol"), field), {})
+                        row[field] = [days.get(day) for day in row["dates"]]
+            data = dump_run_file(packet)
+            if sha256_bytes(data) == expected:
+                return data
+    return None
+
+
+def is_public_copy(data):
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        return NOTICE in archive.namelist()
+
+
+def whole_run(data, donors):
+    """`(attempt, {name: bytes})` of the whole run behind a public copy, or None while its bars cannot be put back.
+    `donors(session)` yields evidence packets of other runs, the likeliest first. Every file is checked against the
+    notice."""
+    notice, members = public_members(data)
+    for row in notice["withheld"]:
+        full = refill(row["copy"], donors(row["file"].split("/")[0]), row["sha256"]) if row.get("copy") else None
+        if full is None:
+            return None
+        members[row["file"]] = full
+    if {name: sha256_bytes(body) for name, body in members.items()} != notice["files"]:
+        return None
+    return notice["attempt"], members
+
+
 # --- sweep of earlier runs' accounting artifacts -----------------------------------------------------
+
+def take_whole(store, batch, entry, data, donors):
+    """Archive the whole run behind a swept public copy, as its own push would have: the same files under the same
+    path. False while its bars cannot be put back."""
+    try:
+        found = whole_run(data, donors)
+    except (ValueError, KeyError, TypeError, AttributeError, zipfile.BadZipFile, SystemExit):
+        return False
+    if found is None:
+        return False
+    attempt, members = found
+    with tempfile.TemporaryDirectory() as folder:
+        for name, body in members.items():
+            target = (Path(folder) / name).resolve()
+            if Path(folder).resolve() not in target.parents:
+                return False
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(body)
+        ingest_run(store, batch, folder, None, str(entry["workflow_run"]["id"]), attempt, keep_all=True,
+                   origin="workflow-sweep", rebuilt_from=str(entry["id"]))
+    return True
+
+
+def held_ids(rows_):
+    """The artifacts the archive has: as the zip, or as the run's files put together from its public copy."""
+    return {str(row[key]) for row in rows_ for key in ("artifact_id", "rebuilt_from") if row.get(key)}
+
 
 def child_env(*extra):
     return {key: os.environ[key] for key in (*PASS_ENV, *extra) if key in os.environ}
@@ -471,7 +633,7 @@ def _filename(entry):
 
 def sweep_artifacts(store, batch, repository, known_ids=(), gh_json=None, gh_bytes=None, kinds=SWEEP_KINDS,
                     branch="main", max_pages=3, limit=50, budget=75.0, max_bytes=5_000_000, clock=time.monotonic,
-                    history=None, threshold=QUARANTINE_AFTER, max_listing_pages=None):
+                    history=None, threshold=QUARANTINE_AFTER, max_listing_pages=None, donors=lambda session: ()):
     """Add the receipt, paid-attempt, run and continuity artifacts the archive does not hold yet.
 
     The receipt is written after the push step and the attempt record is uploaded after it (both pinned last in the
@@ -504,6 +666,10 @@ def sweep_artifacts(store, batch, repository, known_ids=(), gh_json=None, gh_byt
     the reason `expired_before_archive` when it was pending or is not older than the baseline; older ones predate the
     archive and are not the sweep's to report.
 
+    A run artifact that is a public copy (`public_copy`) is not the run. Its bars are put back from the runs `donors`
+    yields, and the whole run is archived as files (`take_whole`). While that fails it is `unrestored`: named,
+    unresolved, and tried again on every push.
+
     An artifact over `max_bytes` is never downloaded. It is named under `oversize` by every push whose listing shows
     it, and is not a failure of the push: it has to be taken by hand."""
     gh_json = gh_json or gh_api
@@ -513,7 +679,7 @@ def sweep_artifacts(store, batch, repository, known_ids=(), gh_json=None, gh_byt
     store = init(store)
     started = clock()
     max_listing_pages = MAX_LISTING_PAGES if max_listing_pages is None else max_listing_pages
-    known = {str(i) for i in known_ids} | {str(r.get("artifact_id")) for _, _, r in rows(store)}
+    known = {str(i) for i in known_ids} | held_ids(r for _, _, r in rows(store))
     history = history if history is not None else [row for _, _, row in rows(store)]
     prior, given_up = sweep_history(history)
     watermark, floor = sweep_watermark(history, repository)
@@ -611,7 +777,7 @@ def sweep_artifacts(store, batch, repository, known_ids=(), gh_json=None, gh_byt
         else:
             fetch_failed.append(outstanding[identity])
     candidates.sort(key=lambda entry: int(entry["id"]))
-    new, failed, mismatches, errors, taken, unverified = [], [], [], 0, 0, []
+    new, failed, mismatches, errors, taken, unverified, rebuilt = [], [], [], 0, 0, [], []
     for entry in candidates[:limit]:
         if clock() - started > budget:
             break
@@ -633,6 +799,12 @@ def sweep_artifacts(store, batch, repository, known_ids=(), gh_json=None, gh_byt
             errors += 1
             failed.append((entry, filename, "not_a_zip", expected, digest))
             continue
+        if artifact_kind(entry["name"]) == "run" and is_public_copy(data):
+            if take_whole(store, batch, entry, data, donors):
+                rebuilt.append(filename)
+            else:
+                failed.append((entry, filename, "bars_missing", expected, digest))
+            continue
         row = classify(filename, data)
         if not row.get("run_id") and entry["workflow_run"].get("id") is not None:
             row["run_id"] = str(entry["workflow_run"]["id"])
@@ -643,7 +815,7 @@ def sweep_artifacts(store, batch, repository, known_ids=(), gh_json=None, gh_byt
         new.append(row)
     notes, newly = [], []
     for entry, filename, reason, expected, observed in failed:
-        if reason == "download_failed":
+        if reason in ("download_failed", "bars_missing"):
             continue  # not evidence about the artifact: no attempt, no count, retried next push, reported unresolved
         attempts = prior.get(str(entry["id"]), 0) + 1
         notes += sweep_note(store, batch, entry, filename, reason, expected, observed, attempts, threshold)
@@ -665,6 +837,7 @@ def sweep_artifacts(store, batch, repository, known_ids=(), gh_json=None, gh_byt
     ingested = add_rows(store, batch, new)
     add_rows(store, batch, notes)
     quarantined = sorted(set(skipped) | set(newly))
+    unrestored = [f[1] for f in failed if f[2] == "bars_missing"]
     unresolved = len([f for f in failed if f[1] not in newly]) + len(fetch_failed) + (1 if gap or out_of_time else 0)
     return dict(listed=listed, candidates=len(candidates), ingested=ingested,
                 deferred=len(candidates) - taken + unfetched, digest_mismatches=mismatches, download_errors=errors,
@@ -672,7 +845,8 @@ def sweep_artifacts(store, batch, repository, known_ids=(), gh_json=None, gh_byt
                 unverified=unverified, pages=page, watermark=watermark,
                 covered_through=covered if covered is not None else watermark, coverage_gap=gap or out_of_time,
                 listing_whole=whole, pending=len(left) + unfetched + len(fetch_failed), expired=sorted(lost_names),
-                pending_unreachable=sorted(fetch_failed), oversize=sorted(oversize))
+                pending_unreachable=sorted(fetch_failed), oversize=sorted(oversize),
+                **({"rebuilt": rebuilt} if rebuilt else {}), **({"unrestored": unrestored} if unrestored else {}))
 
 
 # --- verify / restore -----------------------------------------------------------------------------
@@ -1138,15 +1312,37 @@ def archive_run(runs, scratch, bundle=None, remote=None, source_repository=None,
         if scratch.exists():
             shutil.rmtree(scratch)
         store, batch = scratch / "store", f"run-{run_id or 'local'}-{attempt or 1}"
-        result["run"] = ingest_run(store, batch, runs, bundle, run_id, attempt, require_eligible=True)
+        result["run"] = ingest_run(store, batch, runs, bundle, run_id, attempt, require_eligible=True,
+                                   keep_all=environment.get("MB_RUN_CUSTODY") == "on")
+
+        seen = []  # what the archive already lists, read from the push's own clone
+
+        def donors(session):
+            """Evidence of other runs: those of the same session, then one of each of the nearest others."""
+            mine, others = [], {}
+            for row in [*(row for _, _, row in rows(store)), *seen]:
+                if row.get("kind") == "run-file" and row["path"].endswith("/evidence.json") and row.get("session"):
+                    if row["session"] == session:
+                        mine.append(row)
+                    else:
+                        others.setdefault(row["session"], row)
+            near = sorted(others, key=lambda day: abs((date.fromisoformat(day) - date.fromisoformat(session)).days))
+            for row in [*mine, *(others[day] for day in near[:DONORS])]:
+                kept = object_path(store, row["sha256"])
+                data = kept.read_bytes() if kept.is_file() else git(
+                    "cat-file", "blob", f"HEAD:{object_path('.', row['sha256']).as_posix()}", cwd=scratch / "clone",
+                    env=git_env(remote, token)).stdout.encode()
+                if sha256_bytes(data) == row["sha256"]:
+                    yield json.loads(data)
 
         def swept(clone_rows):
+            seen.extend(clone_rows)
             if not sweep or not source_repository:
                 return
-            known = {str(row.get("artifact_id")) for row in clone_rows if row.get("artifact_id")}
+            known = held_ids(clone_rows)
             try:
                 result["sweep"] = sweep_artifacts(store, batch, source_repository, known, gh_json, gh_bytes,
-                                                  history=clone_rows)
+                                                  history=clone_rows, donors=donors)
             except SystemExit as exc:  # the run's own files are still pushed
                 result["sweep"] = dict(error=str(exc))
 
@@ -1161,7 +1357,9 @@ def archive_run(runs, scratch, bundle=None, remote=None, source_repository=None,
             result.update(state="sweep_incomplete", error="this run's own files are pushed, but the sweep of earlier "
                           "receipts and attempt records is incomplete"
                           + ("; the artifact listing did not reach the archive's coverage watermark within its page "
-                             "cap and time budget" if swept_result.get("coverage_gap") else ""))
+                             "cap and time budget" if swept_result.get("coverage_gap") else "")
+                          + (f"; {len(swept_result['unrestored'])} earlier run(s) are only in their public copy, "
+                             "without the vendor's bars" if swept_result.get("unrestored") else ""))
     except SystemExit as exc:
         result["error"] = scrub(exc, token)
     except (OSError, ValueError, KeyError, TypeError) as exc:
@@ -1268,11 +1466,14 @@ def main(argv=None):
     w.add_argument("--source-repository")
     w.add_argument("--remote", help="a local remote for a drill; without it MB_ARCHIVE_REPO/_TOKEN are used")
     w.add_argument("--no-sweep", action="store_true")
+    o = sub.add_parser("public-copy", help="what the public artifact of a run may hold")
+    o.add_argument("--runs", required=True)
+    o.add_argument("--out", required=True)
     args = parser.parse_args(argv)
     token = None
     if args.command == "ingest-artifacts":
         result = ingest_artifacts(args.store, args.batch, args.origin, args.sources, args.source_manifest)
-        ok = not result["digest_mismatches"]
+        ok = not result["digest_mismatches"] and not result.get("public_copies_left_out")
     elif args.command == "ingest-run":
         result = ingest_run(args.store, args.batch, args.runs, args.bundle, args.github_run_id,
                             args.github_run_attempt, args.require_eligible)
@@ -1299,6 +1500,12 @@ def main(argv=None):
         TIMEOUTS["git"] = args.git_timeout
         result = push(args.store, args.remote, args.workdir, args.message, token=token)
         ok = True
+    elif args.command == "public-copy":
+        result = public_copy(args.runs, args.out, os.environ.get("GITHUB_RUN_ATTEMPT"))
+        ok = True
+        if result["withheld"] and os.environ.get("ARCHIVE_IS_ON") != "true":
+            announce_failure("the public copy leaves out prices and the private archive is switched off: the full "
+                             "evidence of this run is kept nowhere")
     else:
         token = os.environ.get("MB_ARCHIVE_TOKEN")
         result = archive_run(args.runs, args.scratch, args.bundle, args.remote, args.source_repository,

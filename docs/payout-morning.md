@@ -57,4 +57,7 @@ packet shows that, because it has no `payouts` key; such a run is never given on
   as usual.
 - **A new year.** Add the issuer's new schedule to `config/ex_dates.json`, with a new entry in `covered` for its funds, and move `calendar.through` to its last day,
   before the first session. The daily receipt audit warns of the end of `covered` from ten sessions before it, and fails once on
-  the last covered session (`audit.payout_dates_verdict`).
+  the last covered session (`audit.payout_dates_verdict`). `python tools/payout_tables.py` prints how long each table
+  still holds, `config/payouts.json` and `config/beneath.json` among them, and exits 1 within 30 days of an end.
+  State Street replaces its schedule at the same address: when the file's hash is no longer the one under `sources`, the
+  new year is out.

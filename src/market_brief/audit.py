@@ -660,6 +660,8 @@ def payout_ends(session_date, now):
             if fund not in symbols:
                 continue
             held = ends.get(fund)
+            if held is not None and end <= held:
+                continue  # adds no day; the day after a year's end may also be past the calendar's own end
             # A period joins the one before it when no session lies between them; a later one is not reached yet.
             reached = session_date if held is None or held < session_date else calendar.date_to_session(
                 (date.fromisoformat(held) + timedelta(days=1)).isoformat(), "next").date().isoformat()

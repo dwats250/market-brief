@@ -287,17 +287,32 @@ def on_day(day, target="2027-12-31T14:00:00+00:00"):
 
 @pytest.mark.parametrize("text", ["XLU closes ahead of SPY", "XLU closes higher", "NVDA closes higher",
                                   "XLI closes below its 50DMA while XLU closes lower"])
-@pytest.mark.parametrize("day", ["2026-08-19", "2027-03-19", "2027-06-22"])
+@pytest.mark.parametrize("day", ["2026-08-19", "2028-01-03"])
 def test_nothing_is_said_outside_every_period_of_the_payout_table(monkeypatch, tmp_path, text, day):
     """A payout the table does not list must never decide a line. A test of an average is read by price alone."""
     use_table(monkeypatch, tmp_path)
     assert min(span["from"] for span in TABLE["covered"]) == "2026-08-20"
-    assert max(span["through"] for span in TABLE["covered"]) == "2027-03-18"
+    ends = {symbol: max(span["through"] for span in TABLE["covered"] if symbol in span["symbols"])
+            for symbol in ("SPY", "GDX", "MSFT", "NVDA", *SECTOR_ETFS)}
+    assert ends == dict(SPY="2027-03-18", GDX="2027-12-31", MSFT="2027-02-18", NVDA="2026-12-31",
+                        **{symbol: "2026-12-31" for symbol in SECTOR_ETFS})
     assert status(text, **on_day(day)) == "uncovered"
     context = dict(prior_state=dict(watches=[watch(text, horizon=on_day(day)["horizon"])], snapshots=[]))
     for verdict in ("strengthened", "weakened"):
         narrative = dict(watch_updates=[dict(carried_id="w", assessment=verdict)])
         assert findings(on_day(day)["run"], narrative, context, enabled=True) == []
+
+
+@pytest.mark.parametrize("day", ["2027-03-19", "2027-06-22"])
+def test_the_year_kept_for_one_fund_settles_nothing_for_the_others(monkeypatch, tmp_path, day):
+    """GDX's period runs to December 2027. After SPY's own end a fall of SPY, a sector fund or a share stays open."""
+    use_table(monkeypatch, tmp_path)
+    for symbol in ("SPY", "XLU", "NVDA", "QQQ"):
+        run = packet(RETURNS | {symbol: -1.0}, day=day, target="2027-12-31T14:00:00+00:00")
+        on = dict(run=run, horizon=dict(declared="SESSION", expires_session=day))
+        assert (status(f"{symbol} closes lower", **on), status(f"{symbol} closes higher", **on)) == ("payout", "payout")
+    run = packet(RETURNS | dict(GDX=-1.0), day=day, target="2027-12-31T14:00:00+00:00")
+    assert status("GDX closes lower", run, horizon=dict(declared="SESSION", expires_session=day)) == "met"
 
 
 def test_an_average_reaching_outside_the_period_may_hold_a_payout(monkeypatch, tmp_path):
@@ -371,13 +386,14 @@ def test_one_instruments_period_says_nothing_of_another(monkeypatch, tmp_path):
     ("SPY closes higher", "2027-03-18", "not_met"),  # its next date is the third Friday of March
     ("XLI closes below its 50DMA.", "2027-03-05", "met by price"),  # December's dates are inside its average to the end
     ("NVDA closes higher", "2027-01-05", "payout"),
-    ("GDX closes higher", "2027-01-05", "payout"),
+    ("GDX closes higher", "2027-01-05", "not_met"),  # VanEck's 2027 schedule: December 20, and perhaps December 28
+    ("GDX closes higher", "2027-12-20", "payout"),
     ("XLU closes higher", "2027-01-05", "payout"),  # no payout before mid-March for years is history, not a schedule
     ("QQQ closes higher", "2027-01-05", "payout"),
     ("SLV closes higher", "2027-01-05", "not_met"),
 ])
 def test_january_does_not_fall_silent(monkeypatch, tmp_path, text, day, answer):
-    """The 2027 schedules are not out. What the issuers' own documents already settle goes on being said."""
+    """State Street's 2027 schedule is not out, VanEck's is. What the issuers' own documents settle goes on being said."""
     use_table(monkeypatch, tmp_path)
     returns = {**{s: -1.0 for s in RETURNS}, "XLU": -3.0}
     run = packet(returns, day=day, target="2027-12-31T14:00:00+00:00")

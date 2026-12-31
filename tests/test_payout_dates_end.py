@@ -128,6 +128,16 @@ def test_a_fund_that_ran_out_does_not_hide_the_next_end(table):
         "2026-12-31", "2027-03-18"]
 
 
+def test_a_period_to_the_end_of_next_year_does_not_stop_the_warning(table):
+    """The calendar ends a year from today. A fund held to a later day must not cost the other funds their line."""
+    last = xcals.get_calendar("XNYS").last_session.date().isoformat()
+    table(period(FUNDS, "2026-08-20", "2026-12-31"), period(["GDX"], "2026-08-20", "2099-12-31"),
+          period(FUNDS, "2026-12-18", "2026-12-31"))
+    assert last < "2099-12-31"
+    line, ends = audit.payout_dates_verdict("2026-12-31", LATE)
+    assert ends and "for SPY and the eleven sector funds: from Jan 4" in line and "GDX" not in line
+
+
 def test_a_company_that_has_announced_one_quarter_is_no_reason_to_fail(table):
     table(period(FUNDS, "2026-08-20", "2027-12-31"), period(["NVDA", "AAPL"], "2026-08-20", "2026-12-31"))
     assert audited("2026-12-31")[0] == 0 and payout_lines(audited("2026-12-31")[1]) == []

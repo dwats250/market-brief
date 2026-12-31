@@ -21,7 +21,7 @@ Display only. Twelve more funds and companies on the run's own two price request
 - **A defect cannot cost an edition.** `resolve`, `write`, `read` and `desk` catch everything and record a quiet state.
 
 ## When a measure is silent
-No print within the page's own freshness limit; fewer than 20 completed moves; prints of SPY and RSP more than five minutes apart; weights more than 190 days old; or a payout day. **Payouts:** the provider's prices are not reduced on a fund's ex-date, so the payout looks like a fall. `config/beneath.json` lists each fund's dates; the fund is silent on them and those days leave its history. Where dates are not known (RSP after Dec 28 2026, UUP in late December) it is silent on every possible day. A single company's payout is at most 0.3% and is not guarded.
+No print within the page's own freshness limit; fewer than 20 completed moves; prints of SPY and RSP more than five minutes apart; weights more than 190 days old; or a payout day. **Payouts:** the provider's prices are not reduced on a fund's ex-date, so the payout looks like a fall. `config/beneath.json` lists each fund's dates; the fund is silent on them and those days leave its history. Where dates are not known (RSP and UUP after Dec 30 2026, for which Invesco publishes no schedule) it is silent on every possible day. A single company's payout is at most 0.3% and is not guarded.
 
 ## What it can cost in time
 - **The two wider requests:** up to ten seconds each before the plain one is made.
@@ -49,4 +49,4 @@ Shares behind one SPY unit, from the trust's own SEC filing (Form N-PORT). Weigh
 
 ## Upkeep
 - Weights stop on Apr 8 2027 unless rebuilt. A share split since the filing takes that company out of the estimate, however much it has risen, and stays out until a rebuild; new shares or a changed index enter only with a rebuild.
-- The iShares dates run to June 2028. RSP's and SPY's 2027 dates must be added; until then both are silent on every possible day.
+- The iShares dates run to June 2028. GDX's run to Dec 31 2027, SPY's to Mar 18 2027 by its prospectus. RSP's and UUP's come from Invesco's own list of what it has paid, which gives no date ahead: outside the days it covers both are silent on every possible day (March, June, September and December from the 18th for RSP, December from the 10th for UUP). `python tools/payout_tables.py` prints how long each fund's dates still hold.

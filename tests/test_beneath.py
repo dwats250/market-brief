@@ -304,7 +304,10 @@ def test_the_payout_guard():
     table = beneath.load()
     for symbol, day, quiet in (("TLT", "2026-12-01", True), ("TLT", "2026-12-30", True), ("TLT", "2027-01-04", False),
                                ("TLT", "2028-07-03", True), ("RSP", "2026-12-21", True), ("RSP", "2026-12-22", False),
-                               ("RSP", "2027-03-22", True), ("RSP", "2027-02-10", False), ("UUP", "2026-12-23", True),
+                               ("RSP", "2027-03-22", True), ("RSP", "2027-02-10", False), ("UUP", "2026-12-21", True),
+                               ("UUP", "2026-12-23", False), ("UUP", "2026-12-31", True), ("RSP", "2026-12-30", False),
+                               ("RSP", "2026-12-31", True), ("GDX", "2027-12-20", True), ("GDX", "2027-12-21", False),
+                               ("GDX", "2027-12-28", True), ("SPY", "2027-03-18", False),
                                ("USO", "2026-12-23", False), ("SPY", "2026-12-18", True), ("SPY", "2027-03-19", True),
                                ("NVDA", "2026-12-02", False)):
         assert bool(beneath.payout(symbol, day, table)) is quiet, (symbol, day)

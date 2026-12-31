@@ -2,11 +2,12 @@
 
     python tools/payout_tables.py [--on YYYY-MM-DD] [--days 30] [--lab PATH/ex_dates.json]
 
-One line for each fund or group and table: the last day the table vouches for, and where its next dates come from. `--lab`
-adds Market Lab's own table, which is not in this repository. Exit 1 when a table that rests on an issuer's schedule ends
-within `--days` days or has ended, 2 when a table cannot be read, else 0. Companies announce one quarter at a time and
-Invesco publishes no schedule, so their lines say so and never change the exit code. The daily receipt audit says the end
-of `config/ex_dates.json` by itself, from ten sessions before (`audit.payout_dates_verdict`); it does not read the others.
+One line for each fund or group and table: the last day the table vouches for, and where its next dates come from.
+`--lab` adds Market Lab's own table, which is not in this repository. Exit 1 when a table that rests on an issuer's
+schedule ends within `--days` days or has ended, 2 when a table cannot be read, else 0. Companies announce one quarter
+at a time and Invesco publishes no schedule, so their lines say so and never change the exit code. The daily receipt
+audit says the end of `config/ex_dates.json` by itself, from ten sessions before (`audit.payout_dates_verdict`); it does
+not read the others.
 """
 
 import argparse
@@ -66,7 +67,8 @@ def under_the_surface():
 
 def amounts():
     table = json.loads(payouts.CONFIG.read_text())
-    return {symbol: (table["calendar"]["through"], "extend with config/ex_dates.json", True) for symbol in table["funds"]}
+    return {symbol: (table["calendar"]["through"], "extend with config/ex_dates.json", True)
+            for symbol in table["funds"]}
 
 
 def lab(path):
@@ -98,7 +100,7 @@ def report(day, notice, lab_path=None):
                 near = left <= notice
                 word = "ENDED" if left < 0 else "ENDS SOON" if near else "holds"
                 if near and not scheduled:
-                    word = "ended, and no yearly schedule exists" if left < 0 else "ends soon, and no yearly schedule exists"
+                    word = f"{'ended' if left < 0 else 'ends soon'}, and no yearly schedule exists"
                 elif near:
                     code = max(code, 1)
                 lines.append(f"{name} / {named(symbols)} / {word}: {end} ({left} days) / next: {source}")

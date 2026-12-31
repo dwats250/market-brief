@@ -393,7 +393,7 @@ def test_one_instruments_period_says_nothing_of_another(monkeypatch, tmp_path):
     ("SLV closes higher", "2027-01-05", "not_met"),
 ])
 def test_january_does_not_fall_silent(monkeypatch, tmp_path, text, day, answer):
-    """State Street's 2027 schedule is not out, VanEck's is. What the issuers' own documents settle goes on being said."""
+    """State Street's 2027 schedule is not out, VanEck's is. What the issuers' documents settle goes on being said."""
     use_table(monkeypatch, tmp_path)
     returns = {**{s: -1.0 for s in RETURNS}, "XLU": -3.0}
     run = packet(returns, day=day, target="2027-12-31T14:00:00+00:00")

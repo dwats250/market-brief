@@ -93,7 +93,8 @@ def test_only_the_analyst_switch_is_on_as_committed_and_the_committed_table_is_v
     assert all(r["admitted_at"] >= "2026-12-22T20" for r in records if r["ex_date"] < "2026-12-18")
     text = (ROOT / "config/ex_dates.json").read_text()
     assert [(r["ex_date"], r["symbols"]) for r in records if r["status"] == "possible"] == [
-        ("2026-12-31", ["SPY", *SECTORS]), ("2026-12-29", ["GDX"]), ("2027-12-28", ["GDX"])]  # a "potential" date in VanEck's schedule
+        ("2026-12-31", ["SPY", *SECTORS]), ("2026-12-29", ["GDX"]),
+        ("2027-12-28", ["GDX"])]  # a "potential" date in VanEck's schedule
     assert "amount" not in json.dumps(records) and "$" not in text
 
 

@@ -41,8 +41,8 @@ def test_it_warns_from_thirty_days_before_and_not_sooner(held):
     assert tool.report(date(2027, 11, 30), 30)[0] == 0
     code, lines = tool.report(date(2027, 12, 1), 30)
     assert code == 1
-    assert any(line.startswith("config/ex_dates.json / GDX, SPY, the eleven sector funds / ENDS SOON: 2027-12-31 (30 days)")
-               for line in lines)
+    said = "config/ex_dates.json / GDX, SPY, the eleven sector funds / ENDS SOON: 2027-12-31 (30 days)"
+    assert any(line.startswith(said) for line in lines)
     code, lines = tool.report(date(2028, 1, 3), 30)
     assert code == 1 and any(line.startswith("config/payouts.json") and " / ENDED: 2027-12-31 (-3 days)" in line
                              for line in lines)
@@ -67,9 +67,11 @@ def test_a_table_that_cannot_be_read_is_worse_than_one_that_ended_and_hides_no_o
 def test_the_labs_table_is_read_in_both_its_forms(held, tmp_path):
     held("2027-12-31")
     path = tmp_path / "lab.json"
-    path.write_text(json.dumps(dict(covers={"from": "2026-12-14", "through": "2026-12-31"}, records=[dict(symbols=["SPY"])])))
+    path.write_text(json.dumps(dict(covers={"from": "2026-12-14", "through": "2026-12-31"},
+                                    records=[dict(symbols=["SPY"])])))
     assert tool.report(date(2027, 1, 4), 30, path)[1][-1].startswith("Lab ex_dates.json / SPY / ENDED: 2026-12-31")
-    path.write_text(json.dumps(dict(covered=[dict(symbols=["TLT"], through="2028-06-30", sources=["ishares-2026-2028"])])))
+    path.write_text(json.dumps(dict(covered=[dict(symbols=["TLT"], through="2028-06-30",
+                                                  sources=["ishares-2026-2028"])])))
     code, lines = tool.report(date(2027, 1, 4), 30, path)
     assert code == 0 and lines[-1].startswith("Lab ex_dates.json / TLT / holds: 2028-06-30")
 

@@ -1079,7 +1079,8 @@ def test_the_workflow_push_is_off_by_default_never_gates_the_run_and_keeps_the_p
                                  "Raise this checkpoint's operational alarm"]
     # Nothing else in the workflow mentions the archive switch or its secret.
     text = (ROOT / ".github/workflows/schedule.yml").read_text()
-    assert text.count("MB_ARCHIVE_PUSH") == 2 and text.count("secrets.MB_ARCHIVE_TOKEN") == 1  # comment + condition
+    # comment + condition, and the public copy's warning when the archive is off
+    assert text.count("MB_ARCHIVE_PUSH") == 3 and text.count("secrets.MB_ARCHIVE_TOKEN") == 1
 
 
 def test_the_workflow_never_puts_the_token_in_a_url_or_an_argument():
@@ -1123,10 +1124,20 @@ def without_db25_pins(text):
     return text
 
 
+def without_run_custody(text):
+    """MB_RUN_CUSTODY unset: its step is skipped and the upload's path reads `runs/`. Taken out the same way here, so
+    the baseline stands for that switch too."""
+    start = text.index("      - name: Make the copy of this run that may be public\n")
+    end = text.index("      - name: Archive this run's evidence, context, narrative, and metadata\n")
+    path = "${{ vars.MB_RUN_CUSTODY == 'on' && format('{0}/public-run/', runner.temp) || 'runs/' }}"
+    assert text.count(path) == 1
+    return (text[:start] + text[end:]).replace(path, "runs/")
+
+
 def test_with_the_archive_off_nothing_but_the_gated_step_and_two_receipt_inputs_was_added():
     """Against the workflow this change started from: removing the gated step and the two receipt inputs gives it
     back line for line, so a run with MB_ARCHIVE_PUSH unset executes exactly the steps it executed before."""
-    text = without_db25_pins((ROOT / ".github/workflows/schedule.yml").read_text())
+    text = without_run_custody(without_db25_pins((ROOT / ".github/workflows/schedule.yml").read_text()))
     start = text.index(f"      - name: {PUSH}\n")
     end = text.index("      - name: Name this run's paid synthesis attempt\n")
     without = text[:start] + text[end:]

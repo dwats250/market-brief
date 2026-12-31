@@ -80,6 +80,7 @@ path recorded twice must name the same bytes.
 | `restore --store S --out DIR [--prefix P]` | Writes every logical path into an empty directory, re-checking each sha256. Exit 1 if anything is missing or altered. |
 | `status --store S [--recent N]` | The operator's check: last archived run against last published run (below). Exit 1 if a published or accepted run is missing. |
 | `push --store S --remote URL --workdir DIR [--message M] [--token-env NAME] [--git-timeout SECONDS]` | Adds what the remote lacks and pushes (mechanics below). `--token-env` names the environment variable that holds the token; the token itself is never an argument. |
+| `public-copy --runs runs --out DIR` | What the public artifact may hold of a run (`MB_RUN_CUSTODY`, below). |
 | `archive-run --runs runs --scratch DIR [--bundle F] [--source-repository OWNER/NAME] [--remote URL]` | The workflow step: `ingest-run --require-eligible`, the sweep, and one push. Reads `MB_ARCHIVE_REPO` and `MB_ARCHIVE_TOKEN`; `--remote` (a local path) is for drills. |
 
 Removing a manifest row is not a plain `verify` failure. `verify --history` on a full clone finds the commit that did
@@ -242,6 +243,31 @@ advanced continuity must have its run folder (or run artifact) in the archive. A
 answer wanted. The newest run's own receipt is not archived yet, so compare `last_archived_run.run_id` with the
 `databaseId` GitHub prints: they are equal when the last published run is archived.
 
+### What the public artifact holds (`MB_RUN_CUSTODY`, off)
+
+Anyone with a GitHub account can download the artifacts of a public repository. A run's `evidence.json` carries 65 days of
+opening, high, low and closing prices of 22 symbols (`history[]`: `opens`, `highs`, `lows`, `closes`), which belong to the
+price vendor. With the repository variable `MB_RUN_CUSTODY` set to `on`:
+
+- **The artifact `market-brief-run-*` is a public copy** (`archive_store.py public-copy`). Every file of the run is in it,
+  except that `evidence.json` becomes `evidence.public.json`, with `{"withheld": 65}` where a list of prices stood. The same is
+  done to such a list in any other JSON file. A JSON file that cannot be read is left out whole.
+- **`WITHHELD.json` names every file of the full run by its sha256** and says which were changed. The public copy and the
+  archive can so be matched at any time: the archive keeps a file under its sha256 (`objects/<ab>/<sha256>`).
+- **The full run goes to the private archive only.** Every run is pushed as files, also one that was rejected. An experiment
+  or a commissioning run still pushes nothing itself; the next push takes it as below.
+- **A failed push loses nothing.** The next push finds the public copy, puts the bars back from another run of that session
+  (all of them carry the same) or from the sessions on both sides, and archives the run if the sha256 of the full file comes
+  out. Until then it is `unrestored`: the push reports `sweep_incomplete`, the audit fails with code 6, and it is tried on every
+  push. It is never given up while GitHub holds the copy (30 days).
+- **What reads the archive reads whole runs.** The Amon Hen publisher takes the withheld file from the archive by its sha256.
+  The version of it that can do so must be running before this is switched on: an older one refuses such a run for good.
+
+`public-copy` changes nothing in `runs/`, so continuity, the attempt record, the receipt and the page are what they were. If the
+copy cannot be made, no run artifact is uploaded and the run ends red; the full files are never uploaded in its place. With the
+variable unset the workflow does what it did before (pinned by test). To go back, delete the variable: the next run's artifact is
+whole again. Keep `MB_ARCHIVE_PUSH` on: with it off the full evidence is kept nowhere, and each run says so in its log.
+
 ### Push mechanics and credential handling
 
 - **Cost does not grow with the archive.** The clone is `--depth=1 --filter=blob:none --sparse` with only
@@ -280,6 +306,7 @@ whose order and position are unchanged.
 | `MB_ARCHIVE_PUSH` | repository variable | `true` to switch on; anything else, or unset, is off |
 | `MB_ARCHIVE_REPO` | repository variable | `OWNER/NAME` of the private archive repository |
 | `MB_ARCHIVE_TOKEN` | repository secret | fine-grained personal access token, below |
+| `MB_RUN_CUSTODY` | repository variable | `on`: the public run artifact leaves out the vendor's daily prices |
 
 **Token, minimum scope (the owner creates it; nothing in this repository can):** a fine-grained personal access token
 whose repository access is *Only select repositories* → the one archive repository, with repository permission

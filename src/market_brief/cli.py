@@ -14,9 +14,11 @@ from pathlib import Path
 from . import (
     __version__,
     beneath,
+    causes,
     editorial,
     experiments,
     glance,
+    measurable,
     official_background,
     outcomes,
     payouts,
@@ -83,11 +85,13 @@ from .synthesize import (
     construct_prompt,
     editorial_notes,
     failure_kind,
+    known_rows,
     log_reason,
     narrative_schema,
     projection_record,
     recorded_depth,
     recorded_projection,
+    recorded_wording,
     rows_to_name,
     style_notes,
     synthesize,
@@ -434,14 +438,17 @@ def data_only_fallback(exc, packet, context, metadata, folder, scheduled):
     try:
         # The request is rebuilt in the layout the attempt recorded, never in whatever the flag says today (B-15).
         projection, depth = recorded_projection(attempt), recorded_depth(attempt)
+        parts = recorded_wording(attempt)
     except ValueError as reason:
         return None, str(reason)
     try:
         evidence_hash = digest(packet)
         context_hash = digest(context)
         rebuilt = {}
-        system, user = construct_prompt(packet, context=context, projection=projection, report=rebuilt, depth=depth)
-        if rebuilt.get("context_projection") != projection or bool(rebuilt.get("depth_fields")) != depth:
+        system, user = construct_prompt(packet, context=context, projection=projection, report=rebuilt, depth=depth,
+                                        wording_parts=parts)
+        if rebuilt.get("context_projection") != projection or bool(rebuilt.get("depth_fields")) != depth \
+                or recorded_wording(rebuilt) != parts:
             return None, "the recorded layout cannot be rebuilt from the saved context"
         on_disk = (digest(read_json(folder / "evidence.json")), digest(read_json(folder / "analyst_context.json")))
     except (OSError, ValueError, TypeError, KeyError):
@@ -794,6 +801,8 @@ def run(args):
                           f"{note['limit']}", flush=True)
                 # Voice telemetry, observation only: it never changes acceptance, publication or the call count.
                 metadata["style"] = style_notes(narrative)
+                if experiments.enabled("cause_notes"):  # kept with the run, never on a page or in the public log
+                    metadata["causes"] = causes.notes(narrative, known_rows(packet, None if full else context))
                 metadata.update(model_route=model["route"], model=model, narrative_hash=digest(narrative))
                 # The accepted response is on disk before anything else can fail; it is paid for.
                 write_json(folder / "narrative.json", narrative)
@@ -806,6 +815,9 @@ def run(args):
                     print(f"Verdict check: {check['path']} {check['assessment']}, "
                           f"{check['status'] if 'change' in check['status'] else 'confirmation ' + check['status']}",
                           flush=True)
+                if review := measurable.noted(narrative, interpretation["horizons"],
+                                                 timestamp(packet["run"]["target_time"])):
+                    metadata["watch_measurability"] = review  # absent while `analysis.measurable_watches` is off
             except ValueError as exc:
                 # A rejected opening analysis still publishes the checkpoint: the deterministic refresh of this same
                 # collection under the session's last accepted interpretation (owner ruling OD-1). No second model
@@ -1010,8 +1022,8 @@ def _gh_bytes(args, runner=subprocess.run):
 def audit_receipts(args, runner=subprocess.run):
     """Fail (exit 1) when a checkpoint the calendar expected left no receipt, and (exit 3) when a required data source
     stayed down across the session's latest checkpoints, and (exit 6) when a private-archive push failed, and (exit 7)
-    when the session is otherwise below complete, and (exit 8) once when the kept payout dates end;
-    read-only. See audit.py for every code and its precedence."""
+    when the session is otherwise below complete, and (exit 9) when a token is about to end; read-only. See audit.py
+    for every code and its precedence."""
     repository = args.repository or os.environ.get("GITHUB_REPOSITORY")
     if not repository:
         raise ValueError("repository not configured")
@@ -1033,17 +1045,26 @@ def audit_receipts(args, runner=subprocess.run):
                     return 0
         code, lines = receipt_audit.audit(receipt_audit.utc_now(), lambda request: _gh_json(request, runner),
                                           repository, session, args.branch,
-                                          gh_bytes=lambda request: _gh_bytes(request, runner))
+                                          gh_bytes=lambda request: _gh_bytes(request, runner),
+                                          **({"credentials": {"GH_DISPATCH_TOKEN": told}} if (
+                                              told := os.environ.get("AUDIT_DISPATCH_TOKEN_ENDS")) else {}),
+                                          **({"archive_watch": True} if os.environ.get("MB_ARCHIVE_WATCH") == "on"
+                                             else {}))
     except (ValueError, OSError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired) as exc:
         # Not a missed wake: the audit itself could not verify. Exit 2 still fails the job, so it still emails.
         print(f"AUDIT ERROR / receipts could not be verified ({type(exc).__name__})")
         return 2
     print("\n".join(lines))
-    record_verdict(code, lines)
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        # What runs out, as an annotation too: a watch outside this repository may read those, and may not read a log.
+        for line in lines:
+            if line.startswith("CREDENTIAL EXPIRY /"):
+                print(f"::error title=Market Brief upkeep::{line}")
+    record_verdict(code, lines, session or receipt_audit.audit_target(receipt_audit.utc_now())[0])
     return code
 
 
-def record_verdict(code, lines):
+def record_verdict(code, lines, session=None):
     """In GitHub Actions, write `verdict=<exit code>` to the step's outputs when the audit reached a verdict, so the
     workflow's verdict step runs and a later `--once` run can read that this run audited. Only a recognised verdict
     code and headline (`audit.reached_verdict`) is written: an error (exit 2, `AUDIT ERROR`), a run that checked
@@ -1054,6 +1075,13 @@ def record_verdict(code, lines):
     try:
         with open(output, "a", encoding="utf-8") as handle:
             handle.write(f"verdict={code}\n")
+            # Not about this session, so not in the code: the workflow's `upkeep` job sends it (`audit.upkeep_due`).
+            if session and (due := receipt_audit.upkeep_due(session, receipt_audit.utc_now())):
+                due = " ".join(due.split())
+                handle.write(f"upkeep={due}\n")
+                if os.environ.get("GITHUB_ACTIONS") == "true":  # for the outside watch, as in `audit_receipts`
+                    print("::warning title=Market Brief upkeep::"
+                          + due.replace("PAYOUT DATES / ", "PAYOUT DATES END / ", 1))
     except OSError:
         print("AUDIT VERDICT / could not be recorded; a later run may audit this session again")
 

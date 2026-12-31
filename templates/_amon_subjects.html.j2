@@ -1,0 +1,64 @@
+{#- One additional subject on the Brief (MI-CHRISTMAS-04, page base). Drawing only: every word and number comes from
+    amon_subjects.compose. Nothing imports this file until the wiring step does.
+      jump(c)       an exceptional session only: a line directly above the take, naming the developments below
+      blocks(c)     after the lead figure: one block; or, on an exceptional session, each independent development
+      followed(c)   on a later page of the session: one line for what became of each opening subject
+      figure(f)     one figure of any type; hz(...) the small picture of a span and its name in words -#}
+{%- macro hz(kind, words) -%}
+<span class="hz"><svg viewBox="0 0 30 12" aria-hidden="true" focusable="false">
+{%- if kind == 'day' -%}<path class="f" d="M1 6H29"/><path d="M15 2.5V9.5" stroke-width="1.6"/><path d="M15 6H26"/><circle class="s" cx="26.5" cy="6" r="3"/>
+{%- elif kind == 'read' -%}<path class="f" d="M1 6H29"/><path d="M14 6H26"/><circle class="o" cx="13" cy="6" r="3"/><circle class="s" cx="26.5" cy="6" r="3"/>
+{%- elif kind == 'long' -%}<path d="M2 6H26"/><path d="M2 3V9M8 4V8M14 4V8M20 4V8" stroke-width="1.4"/><circle class="s" cx="26.5" cy="6" r="3"/>
+{%- elif kind == 'avg' -%}<path d="M1 10H29" stroke-dasharray="3 3.4" stroke-width="1.6"/><path class="f" d="M26.5 3V10"/><circle class="s" cx="26.5" cy="2.5" r="3"/>
+{%- else -%}<path class="f" d="M1 6H29"/><rect class="s" x="6" y="1.5" width="9" height="9" rx="1"/><path class="f" d="M28 3V9"/>
+{%- endif -%}</svg>{{ words }}</span>
+{%- endmacro -%}
+
+{%- macro head(h) -%}{% if h %}<p class="hzline">{{ hz(h.kind, h.words) }}{% if h.rest %} <span>{{ h.rest }}</span>{% endif %}</p>{% endif %}{%- endmacro -%}
+
+{%- macro signed_row(r, zero) -%}
+<div class="signed-row"><span class="who">{{ r.label }}{% if r.note %}<small>{{ r.note }}</small>{% endif %}</span><span class="track" aria-hidden="true"><i class="zero" style="left:{{ '%.2f'|format(zero) }}%"></i><i class="bar {{ 'below' if r.below else 'above' }}{% if r.estimated %} est{% endif %}" style="left:{{ '%.2f'|format(r.start) }}%;width:{{ '%.2f'|format([r.length, 0.6]|max) }}%"></i></span><span class="value direction-{{ r.tone }}">{% if r.estimated %}≈ {% endif %}{{ r.display }}</span></div>
+{%- endmacro -%}
+
+{%- macro moments(rows, label='In order of time') -%}
+<ol class="moments" aria-label="{{ label }}">{% for m in rows %}<li{% if m.drawn %} class="drawn"{% endif %}><time datetime="{{ m.datetime }}">{{ m.when }}</time><div>{{ m.text }}</div></li>{% endfor %}</ol>
+{%- endmacro -%}
+
+{%- macro figure(f) -%}
+{%- if f.type == 'order' -%}{{ moments(f.moments, f.alt) }}
+{%- elif f.type == 'signed_rows' -%}<figure class="signed wide">{{ head(f.horizon) }}<div class="signed-rows" role="img" aria-label="{{ f.alt }}">{% for r in f.rows %}{{ signed_row(r, f.zero) }}{% endfor %}</div></figure>
+{%- elif f.type == 'split' -%}<figure class="split-figure">{{ head(f.horizon) }}<div role="img" aria-label="{{ f.alt }}"><div class="sp-bar" aria-hidden="true"><i class="up" style="width:{{ f.up }}%"></i><i class="down" style="width:{{ f.down }}%"></i></div><div class="sp-key" aria-hidden="true"><span>▲ {{ f.up }}% {{ f.words[0] }}</span><small>of {{ f.n }} {{ f.noun }}</small><span>{{ f.down }}% {{ f.words[1] }} ▼</span></div></div></figure>
+{%- else -%}<figure class="drawn-figure">{{ head(f.horizon) }}{{ f.svg }}</figure>
+{%- endif -%}
+{%- endmacro -%}
+
+{%- macro subject(s, inside=false) -%}
+<{{ 'article' if inside else 'aside' }} class="subject" id="{{ s.id }}" aria-labelledby="{{ s.id }}-title"><{{ 'h3' if inside else 'h2' }} id="{{ s.id }}-title">{{ s.title }}</{{ 'h3' if inside else 'h2' }}>
+{% if not inside or s.connected %}<p class="chosen">{% if not inside %}Chosen by a fixed rule, not the written analysis{% if s.connected %}. {% endif %}{% endif %}{% if s.connected %}One story: {{ s.connected }}.{% endif %}</p>
+{% endif %}<p class="obs">{{ s.sentence }}{% if s.tag %} <span class="basis-tag est">{{ s.tag }}</span>{% endif %}</p>
+{% for f in s.figures %}{{ figure(f) }}
+{% endfor %}{% if s.order %}{{ moments(s.order) }}
+{% endif %}{% if s.clocks %}<p class="own-clock">{{ s.clocks }}</p>
+{% endif %}{% if s.estimate %}<p class="est-note"><span class="basis-tag est">Our estimate</span> {{ s.estimate }}</p>
+{% endif %}<p class="fine">{% if s.connected %}Order is not cause: no source here shows what moved prices. {% endif %}{{ s.limit }}</p>
+{% if s.links %}<p class="look">{% for l in s.links %}<span>{{ l.lead }} <a href="{{ l.href }}">{{ l.text }}</a></span>{% endfor %}</p>
+{% endif %}</{{ 'article' if inside else 'aside' }}>
+{%- endmacro -%}
+
+{%- macro jump(c) -%}
+{%- if c and c.exceptional -%}<p class="also"><b>{{ c.heading }} this session</b><br>{% for s in c.blocks %}{% if not loop.first %} · {% endif %}<a href="#{{ s.id }}">{{ s.title }}</a>{% endfor %}</p>
+{%- endif -%}
+{%- endmacro -%}
+
+{%- macro blocks(c) -%}
+{%- if c and c.exceptional -%}<section class="subjects" aria-labelledby="subjects-title"><h2 id="subjects-title">{{ c.heading }}</h2><p class="chosen">Chosen by a fixed rule, not the written analysis. The rule found no tie between them.</p>
+{% for s in c.blocks %}{{ subject(s, true) }}
+{% endfor %}</section>
+{%- elif c and c.blocks -%}{{ subject(c.blocks[0]) }}
+{%- endif -%}
+{%- endmacro -%}
+
+{%- macro followed(c) -%}
+{%- if c and c.followed -%}<div class="followed" role="group" aria-label="What became of the opening subject">{% for f in c.followed %}<p{% if f.turned %} class="turned"{% endif %}><span class="fo-head"><b>{{ f.title }}</b> {{ hz('read', f.words) }}</span> <span class="fo-said">{{ f.sentence }}</span> <small>{% for r in f.rows %}<span>{{ r.label }} {{ r.then }} → <b class="direction-{{ r.tone }}">{{ r.now }}</b></span> {% endfor %}</small>{% if f.clocks %} <small class="own-clock">{{ f.clocks }}</small>{% endif %}</p>{% endfor %}</div>
+{%- endif -%}
+{%- endmacro -%}

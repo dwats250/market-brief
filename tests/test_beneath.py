@@ -12,7 +12,7 @@ import pytest
 from test_cadence import TUE, Day
 from test_run_archive_v2 import deterministic
 
-from market_brief import beneath, collect, experiments
+from market_brief import beneath, collect, experiments, glance
 from market_brief.evidence import digest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -722,7 +722,7 @@ def test_the_desk_hands_each_page_its_own_records(on, monkeypatch, tmp_path):
 
 def test_the_committed_files():
     table, weights = beneath.load(), beneath.load_weights()
-    assert set(table["payouts"]) == set(beneath.FUNDS)
+    assert set(table["payouts"]) == set(beneath.FUNDS) | set(glance.CODES)  # the country funds: `payout_coverage`
     assert set(table["history"]["rules"]) == {"P1", "P2", "M", "B1", "B2", "O"}
     assert table["history"]["rule"] == beneath.RULE
     for row in table["history"]["rules"].values():

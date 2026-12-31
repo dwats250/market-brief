@@ -35,12 +35,11 @@ from datetime import timedelta
 from statistics import median
 
 from . import payouts
-from .evidence import SECTOR_ETFS, finite, timestamp
+from .evidence import SECTOR_ETFS, SECTOR_FLOOR, finite, timestamp
 
 RULE = "market-state.v1"
 BENCHMARK = "SPY"
 SHOWN_ONLY = ("QQQ",)
-SECTOR_FLOOR = 9
 SNAPSHOT_SPREAD = timedelta(minutes=15)
 MIN_SEPARATION = timedelta(minutes=60)
 MEDIAN_SHIFT = 0.50
@@ -50,7 +49,8 @@ REVERSAL_FLOOR = 0.10
 PRINT_METRICS = {"premarket return", "intraday return"}
 PRINT_STATES = {"AVAILABLE"}
 PRIOR_CLOSE = re.compile(r"prior close (\d{4}-\d{2}-\d{2}) regular session")
-ROW_FIELDS = ("id", "topic", "metric", "value", "unit", "baseline", "observed_at", "status", "freshness", "source_id")
+ROW_FIELDS = ("id", "topic", "metric", "value", "unit", "baseline", "observed_at", "status", "freshness", "source_id",
+              "close_feed")
 
 
 def _prior_close(row):
@@ -152,7 +152,9 @@ def divergence(opening, current):
     # Both sides or neither: an analysis written before the amounts were known is compared on price.
     counted = "with_payout" in opening and "with_payout" in current
     before, after = _measures(opening, cohort, counted), _measures(current, cohort, counted)
-    if before["prior_close"] != after["prior_close"]:
+    # The same day's close from all US exchanges and from IEX alone (a refused request, `collect._daily_bars`) are two.
+    feeds = [{row.get("close_feed") for row in side["rows"].values()} for side in (opening, current)]
+    if before["prior_close"] != after["prior_close"] or feeds[0] != feeds[1]:
         return dict(status="insufficient", reason="the two snapshots measure against different prior closes")
     if after["first"] - before["last"] < MIN_SEPARATION:
         return dict(status="insufficient", reason="too little time since the analysis's prints")

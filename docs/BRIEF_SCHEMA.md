@@ -68,6 +68,8 @@ are caller-owned provenance in `metadata.json`. Fields:
   the evidence renderer, not freeform model-authored numbers.
 - `attention`: up to three items, each an admitted attention trigger `id` with a short `why`;
   the selected IDs are derived from these items, and no invented triggers.
+  A `why` that holds a placeholder or a brace is accepted but not printed, because the item cites no rows to fill it
+  from: the page, the Markdown and the Amon page give the trigger's own computed reason instead.
 - `watches`: condition, observable confirmation, contradiction, horizon,
   evidence IDs. Class is always WATCH. The criteria must be observable by the horizon (from
   premarket, NEXT_BRIEF is the opening-structure update thirty minutes after the open).
@@ -137,20 +139,46 @@ session's closing watches up to the 10:02 edition; `groups` is the text of the p
 keeps the watch as written and, for `confirmation` and `contradiction`, `words`, `state`, `why`, `parts` and
 `evidence` (value, row reference, clock, status). `basis` says which prices: `closing_prints` (the last fifteen
 minutes), `completed_bars` (the next morning), `either_side` (one from the last half hour before the end of the
-opening hour and one after it) or `edition` (the first after the horizon). `settled` is the run that did it and,
-when a completed bar changed the answer of the close, `earlier` keeps the first one.
+opening hour and one after it: none is held at its end) or `edition` (the first after the horizon). `settled` is the run
+that did it and, when a completed bar changed the answer of the close, `earlier` keeps the first one.
 
 States: `met`, `partly_met` (a companion, "alongside NVDA", that did its part is not a part that came true),
-`not_met` (the page says "not met" when every part is known to have failed, else "not fully met"), `too_close`
+`not_met` (every part is known to have failed), `not_fully_met` (a part failed and another is open), `too_close`
 (within SMALL of `config/magnitude.json`, or two prices held disagree), `payout` (a possible payout could change the
-answer), `evidence_missing` (no price, or the words ask about the time before the horizon, which is not checked) and
-`needs_judgement` (words no rule reads). For `payout` the page says which it is: a date listed for the instrument,
-or no confirmed dates held for it. "Holds its gain" and "gives back its gain" are settled only when the price is known
+answer), `evidence_missing` (no price, or the words ask for more than the prices show: `why` is `path` for the time
+before the horizon, which is not checked, and `end` for the end of the opening hour) and `needs_judgement` (words no
+rule reads). Of `path` and `end` the page tells how the test stood ("True at the close", "Partly true at the prices
+before and after the hour ended"), and neither is ever `met`. For `payout` it says which it is: a date listed for the
+instrument, or no confirmed dates held for it. "Holds its gain" and "gives back its gain" are settled only when the price is known
 to have been up when the watch was written, in the same session; the first is met only by a gain at least as large as
 then. "Turns higher" is left open where a payout was possible: it alone may be why the price stood lower before. When
 a test is open for several reasons, one that would leave it open without a payout is given before the payout. A price
 of an earlier moment than the close carries its clock, in the line and in the note. They are about the words of the
 test, never about the idea or the analyst.
+
+Two kinds of price are kept with a watch that needs them. `opened` holds the session's first prints, for a test about
+the opening ("opens lower", "on first prints"): it is settled when they and the next edition's give the same answer.
+`seen` holds each later edition's prices before the horizon, for a test about the whole way ("stays ... into the
+close") or about one moment of it ("trades lower in the session"). For both the side has `along` (`editions`, `true`,
+`open`, `first`, `against`, `apart`). An edition counts as true only when every part of the test was, as `open`, with the
+reason, when that could not be said (too close, a possible payout), and as not true otherwise; the page tells the three
+apart. For the first it says "True at every price held", or when it was not true. Such a side is never `met`: nothing is
+held between two editions. The second is met by the first edition after its writing that saw it all true, and `at` is
+that moment; that no edition saw it proves nothing. The opening half hour is not read: our second price is from after it.
+A payout whose amount is on file (`config/payouts.json`, known when the run began) is counted, at the horizon and at the
+editions before it: the answer stands when the price and the price with the payout both give it.
+
+Words that say something changed ("overtakes", "gives up its lead", "reclaims its prior close", "closes back above")
+are met only when the prices of the same session, when the watch was written, stood the other way, and "keeps its lead"
+only when there was one. Otherwise the side is `needs_judgement` with `why` `stood`, and the page says how it stood.
+
+A test without such words may have been true already when the watch was written. Where the prices it was written on say so
+for the whole test, each part clear of its line by SMALL, the side has them as `already`. The state is the same, but the
+page says "True when written, and at the close", with the prices of both moments, and not that something was met. It does
+not say "still": the test may have been untrue in between. Nothing is said of it without a price of that moment, or for
+a time that had not begun ("after the release"). For words of staying without a time ("stays lower") the line adds that
+the time between was not checked. A test that failed, or half failed, is told with its moment ("Partly met at the
+close"): its words may allow an earlier hour at which it was true.
 
 The edition state keeps the record without `groups` (`observed.watch_outcomes`), so a later page never works it out
 again. A page without an analysis stores no state, and the next edition settles the same bars again. The record is
@@ -169,8 +197,11 @@ and `text`, the sentence printed under the verdict on this page and on every ref
 other statuses: `change_not_met` (`reversed`, but what the watch said would change it did not happen, and its
 confirmation is not known to have failed), `change_met` (`strengthened` or `unresolved`, but it did happen), `row_held`
 (the reason says an instrument's closing row is missing, and this run holds it) and `true_so_far` (`weakened` or
-`reversed` on a watch still running whose confirmation is true at this edition's prices, none of which has moved
-against it; never for words that ask how the price stood before, such as "hold their gains" or "turns lower"). The verdict, its reason and the analyst's request are never changed, and no analysis is refused. A test is read only when
+`reversed` on a watch still running whose confirmation one moment is enough for, as "trades lower in the
+session", and this edition's prices make true, none of which has moved against it). Never before its time for a test of
+a close, a whole session, an opening hour's end or an event: 8:01 can neither meet nor fail those. Nor for words that
+ask how the price stood before, such as "hold their gains" or "turns lower". The verdict, its reason and the analyst's
+request are never changed, and no analysis is refused. A test is read only when
 every word of it is in the grammar of `market_brief.verdict_check`. Anything else is left without a word, and so is a
 result nearer to the line than the SMALL magnitude of `config/magnitude.json` (0.25 points), a session outside every
 period in `covered` of `config/ex_dates.json`, and a result that a payout could have made. A payout can only lower a
@@ -197,7 +228,8 @@ know the key ignores it and shows the verdict alone.
 ### Repairs of a returned response
 
 `analyst.repairs` in `config/editions.json` lists the enabled rules; each is applied to a copy, the validator then runs
-in full, and no second request is made. An unlisted rule changes nothing.
+in full, and no second request is made. An unlisted rule changes nothing. Four are
+listed: `comparison-alias.v1`, and since the first release of MI-FOUNDATION-03 the three that leave a failing record out.
 
 - `comparison-alias.v1` (enabled) rewrites a comparison id cited as evidence to the two observations it compares.
 - `evidence-id-order.v1` (**off**, not listed: held by the owner) corrects an evidence id in the citation list of the banner, character,
@@ -250,6 +282,19 @@ in full, and no second request is made. An unlisted rule changes nothing.
 - `horizon-daily-row.v2` (**off**, not listed: the owner's hold on v1 covers it) admits the same row under the same conditions, and refuses a verdict that cites it
   when the closing prices say the opposite, by the judge of `verdict_check` (`synthesize.refuse_contradicted`). It
   needs no flag. Where that judge cannot decide it is silent, so an admitted verdict is not proved right.
+- `stray-text.v1` (**off**, not listed) removes what is not the analysis: invisible characters, a doubled full stop, a
+  missing space between sentences, and bare interjections at the end ("squeeze.Hmm.Wait."). It writes no word, and it
+  never cuts a sentence that breaks off, because that may take back the one before it. What it cannot mend it empties
+  where the field may be empty; elsewhere the answer is refused. The repair keeps the text
+  as returned. The run log names the place only.
+- `release-level.v1` (**off**, not listed) finds a revision quoted as the month's figure, or the reverse, from the
+  release rows themselves. It drops the number where the sentence states the direction and stands without it ("cut close
+  to flat at -57k"); otherwise the answer is refused.
+
+`level-watch.v1` was withdrawn before it was ever listed (independent review, 2026-12-23). It let a new watch rest on a
+small distance from a fifty-session average. It read the prior close's distance and never the day's price, so it
+accepted "defends its 50DMA" of a fund below it and "loses its 50DMA" of a fund already below, in 19 of 19 tried cases,
+and it saved no lost analysis. A watch on an average cites the instrument's `sma50` row instead.
 
 Absent source evidence cannot be recovered through model confidence. "No major
 news" is forbidden when collection only checked Fed releases. "No matching

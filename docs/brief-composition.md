@@ -154,3 +154,24 @@ alternative and is printed in the disclosure) and, in -02, the date range in its
 - A dated, deterministically generated Rates & funding page (persistent charts, historical relationships,
   educational context) would let the Brief keep consequential rates developments and link to the full reference
   surface. Recorded as a future concept; not built.
+
+## Reading-path switches (2026-12-30, off and undated)
+
+Three dated switches in `config/experiments.json`. Each changes presentation only; with one off, or for a session
+before its date, the page is byte-identical. Each falls back to the former block if it cannot be composed.
+
+| Switch | Module | What it does |
+|---|---|---|
+| `policy_funding_scale` | `amon_funding` | Policy and funding as one yield scale: EFFR and SOFR in the target range, the 2-year, the gap. Closed, two sentences by fixed rule (MI-FOUNDATION-03): the size of the gap and what it is consistent with (within 10 bp: neither way), then that the gap also contains a term premium and is not a clean reading of what is expected. Open, what a 2-year yield is made of, that this page observes only the sum, and what would separate the parts. Every sentence about the target range names the day it is for, and the closed block speaks of the range only when a rate was outside it. Overnight rates are a day late: when the calendar (`config/event_calendar.json`), the Fed's own statement item or a decision this run read lies between the rates' date and the edition, the block gives the gap and the range as they were, and nothing as current. When the picture cannot be drawn the former block stands with its range dated, and says so when the 2-year and EFFR are not held for one date. The daily changes, windows and SOFR − EFFR detail move to the Funding group of the exact values |
+| `opening_measures` | `amon_measures` | The first figure's caption states the span of its rows' clocks; a supporting row of another measure names it |
+| `figures_drawer` | `amon_drawer` | The exact-value drawers become one, "Figures on this page", in Sources & coverage before the ledger. Every figure keeps its evidence link and every `#values-…` address |
+
+Published pages take their styles from the accepted head, so what these templates write in `<head>` shows in native
+renders only. To publish, list each stylesheet before its switch's first session (see `amon-supporting-pages.md`):
+
+```bash
+for s in measures figures funding; do "$PY" -B experiments/amon-hen/supporting.py style \
+  templates/_amon_brief_$s.css --from-session DATE --note "What the reader sees."; done
+```
+
+The publisher reads its switches from `experiments/amon-hen/treatment-05.json`, so the dates go there as well.

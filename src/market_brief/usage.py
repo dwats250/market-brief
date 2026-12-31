@@ -4,7 +4,7 @@ One small record per model call, in the format `mi-inference-usage/1` (docs/anal
 that pays for inference can be summed the same way:
 
 - `usage_record` turns one synthesis attempt (the `model` record a run already keeps in `metadata.json`) into the
-  record. With the `usage_record` experiment flag on, the synthesis call stores it beside the attempt it describes.
+  record. No run stores it (docs/inference-usage.md).
 - `receipt_record` reads the same record from a published receipt (`synthesis` block), which is the only place the
   calls from 2026-10-19 to 2026-11-02 are recorded.
 - `aggregate` sums records; `python -m market_brief.usage <archives dir> [--from D] [--through D]` reproduces the

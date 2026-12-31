@@ -7,7 +7,9 @@ validator could never accept. The repair removes the duplicated authority: the a
 triggers only by writing `attention` items, and deterministic code derives the selected IDs.
 """
 
+import copy
 import json
+import re
 
 import pytest
 from jsonschema import Draft202012Validator
@@ -17,6 +19,7 @@ from test_schema_factoring import expand_local_refs
 from market_brief.context import analyst_context, edition_profile
 from market_brief.continuity import interpretation_record
 from market_brief.evidence import evidence_catalog, model_packet
+from market_brief.render import render
 from market_brief.synthesize import (
     NARRATIVE_SCHEMA,
     acceptance_schema,
@@ -146,3 +149,21 @@ def test_continuity_freezes_exactly_the_selected_deterministic_trigger_records()
                               date=source["date"], evidence_ids=list(source["evidence_ids"]))
         assert set(frozen["evidence_ids"]) <= set(record["evidence"])
     assert "attention_ids" not in record["narrative"]
+
+
+@pytest.mark.parametrize("why, shown", [
+    ("Industrials at {{XLI-daily}} test the rally.", False), ("Industrials {lead} the day.", False),
+    ("The gap tests the industrial story.", True)])
+@pytest.mark.parametrize("target", ["legacy", "amon_hen"])
+def test_a_reason_with_a_placeholder_never_prints_its_braces(why, shown, target):
+    """An attention item cites no rows, so nothing can fill a figure in its reason. The rule's own reason stands."""
+    packet, value = fixture_packet(), narrative()
+    trigger, = [a for a in packet["attention"] if a["symbol"] == "XLI"]
+    value["attention"] = [dict(id=trigger["id"], why=why)]
+    assert validate_narrative(copy.deepcopy(value), packet)["attention"]  # it was accepted, and still is
+    md, page = render(packet, value, target=target)
+    flags = re.search(r'<ul class="flags">.*?</ul>', page, re.S).group()
+    for text in (md, flags):
+        assert "{" not in text and "}" not in text
+        assert ("test" in text and why in text) == shown
+    assert (trigger["reason"] in flags) == (not shown)

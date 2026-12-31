@@ -18,8 +18,9 @@ from zoneinfo import ZoneInfo
 
 import exchange_calendars as xcals
 
-from . import beneath, distribution_gate, experiments
+from . import bea_values, beneath, distribution_gate, experiments
 from .actuals import (
+    DEFAULT_ENABLED_FAMILIES,
     FAMILIES,
     MONTHS,
     RELEASE_PAGES,
@@ -86,7 +87,8 @@ class SourceError(ValueError):
 
 def allowed(url):
     """An allowlisted host over HTTPS; on BLS, only the calendar file, the monthly List View pages and the two
-    current-edition release pages; on BEA, only its schedule file; on NVIDIA's newsroom, only the press-release feed
+    current-edition release pages; on BEA, only its schedule file (with `bea_values` on, also its list of
+    current releases and a release page); on NVIDIA's newsroom, only the press-release feed
     itself; on OFR, only the one repo request and the stress index file."""
     parts = urlsplit(url)
     if parts.scheme != "https" or parts.hostname not in HOSTS:
@@ -94,7 +96,8 @@ def allowed(url):
     if parts.hostname == urlsplit(NVIDIA_IR).hostname:
         return url == NVIDIA_IR
     if parts.hostname == urlsplit(BEA).hostname:
-        return url == BEA
+        return url == BEA or (optional_source_on("bea_values")
+                              and (url == bea_values.LISTING or bool(bea_values.PAGE.fullmatch(url))))
     if parts.hostname == urlsplit(NYFED).hostname:
         return url in FUNDING.values()
     if parts.hostname == urlsplit(OFR_REPO).hostname:
@@ -500,6 +503,7 @@ BLS_SECONDS = 30  # the calendar file and its fallback share one source's time: 
 BEA_SECONDS = 30  # BEA's file has no fallback: its own two fifteen-second attempts, and no more of the shared deadline
 FED_SECONDS = 10  # the FOMC statement page, last of all sources
 RELEASE_SECONDS = 20  # one release page: a fifteen-second attempt and a short retry
+BEA_VALUE_SECONDS = 30  # BEA's list and every release page of the day together
 
 
 def schedule_url(year, month):
@@ -716,6 +720,48 @@ def bea_collection(now, deadline, fetcher):
     return record, events
 
 
+def bea_actuals(events, now, deadline, fetcher):
+    """The official values of each BEA release on today's schedule whose time has passed, from the release's own page,
+    found through BEA's list of current releases. Off unless `bea_values` is on. Returns `(records, rows)` with one
+    source record per release; whatever a page holds costs the run that release, never the run."""
+    today = now.astimezone(EASTERN).date()
+    due = [event for event in events if bea_values.identity(event.get("title")) and event.get("scheduled_at")
+           and timestamp(event["scheduled_at"]) <= now
+           and timestamp(event["scheduled_at"]).astimezone(EASTERN).date() == today]
+    if not due or not optional_source_on("bea_values"):
+        return [], []
+    deadline = min(deadline, time.monotonic() + BEA_VALUE_SECONDS)
+    listing, unlisted = None, ""
+    try:
+        listing = bounded_fetch(fetcher, bea_values.LISTING, deadline, RELEASE_SECONDS)
+    except Exception as exc:
+        unlisted = f"BEA's list of current releases was not read: {failure(exc)}"
+    records, rows = [], []
+    for event in due:
+        family = bea_values.identity(event["title"])[0]
+        spec = bea_values.SPECS[family]
+        record = source(spec["source"], spec["name"], "release", bea_values.LISTING, now)
+        record["coverage_date"] = today.isoformat()
+        try:
+            if [bea_values.identity(other["title"])[0] for other in due].count(family) > 1:
+                raise ReleaseError("the calendar lists this release more than once today")
+            if unlisted:
+                raise SourceError(unlisted)
+            url = bea_values.address(listing, event["title"])
+            record["url"] = url
+            release = bea_values.read_release(event, bounded_fetch(fetcher, url, deadline, RELEASE_SECONDS))
+            retrieved = datetime.now(timezone.utc)
+            rows += bea_values.release_rows(release, retrieved)
+            event.update(status="RELEASED", published_at=release["released_at"].astimezone(timezone.utc).isoformat())
+            record.update(retrieved_at=retrieved.isoformat(),
+                          **(dict(status="DEGRADED", reason=release["note"]) if release["note"] else {}))
+        except Exception as exc:
+            record.update(status="UNAVAILABLE", reason=failure(exc))
+        if record["id"] not in {other["id"] for other in records}:
+            records.append(record)
+    return records, rows
+
+
 def bounded_fetch(fetcher, url, deadline, seconds):
     """`fetcher(url, deadline)`, abandoned after `seconds` whatever the host does. A socket timeout restarts with every
     byte, so a host that drips could hold a run far longer than its deadline; the added readers may not."""
@@ -742,7 +788,7 @@ def release_page(family, deadline, fetcher):
     switch `release_page_encoding`, and the note says so; off, they fail as they always have."""
     url = FAMILIES[family]["url"]
     try:
-        if family == "ppi":
+        if family not in DEFAULT_ENABLED_FAMILIES:  # the two live families keep the request they were accepted with
             return bounded_fetch(fetcher, url, deadline, RELEASE_SECONDS), ""
         return fetcher(url, min(deadline, time.monotonic() + RELEASE_SECONDS)), ""
     except UnicodeDecodeError as exc:
@@ -1039,7 +1085,8 @@ def _bar_date(value):
     return timestamp(value).date().isoformat()
 
 
-def _alpaca_history(payload, now, retrieved_at, source_id):
+def _alpaca_history(payload, now, retrieved_at, source_id, feed=None):
+    """`feed` is `sip` for bars of all US exchanges, and each history then says so; IEX bars carry no such mark."""
     histories = []
     for symbol, bars in payload.get("bars", {}).items():
         rows = [(bar.get("t"), bar.get("c"), bar) for bar in bars
@@ -1060,7 +1107,8 @@ def _alpaca_history(payload, now, retrieved_at, source_id):
                                   lows=[bar.get("l") for _, _, bar in rows]))
         histories.append(dict(id=f"history-{symbol}", symbol=symbol, dates=dates, closes=closes,
                               adjustment="split", session="regular_close", source_id=source_id,
-                              retrieved_at=retrieved_at.isoformat(), **(ranges or {})))
+                              retrieved_at=retrieved_at.isoformat(), **(ranges or {}),
+                              **(dict(feed=feed) if feed else {})))
     return histories
 
 
@@ -1069,6 +1117,9 @@ def finite_number(value):
 
 
 PRIOR_CLOSE_TOLERANCE = 0.001  # relative; a split-adjusted bar against a raw one differs by far more
+# The same check when the history holds the close of all US exchanges and the snapshot IEX's own last trade: the two are
+# different prices of one share. Chosen looking back: they were at most 0.41% apart from August to December 2026.
+OFFICIAL_CLOSE_TOLERANCE = 0.01
 
 
 def _snapshot_prior_close(snapshot, trade_date):
@@ -1099,7 +1150,8 @@ def _alpaca_intraday(payload, histories, now, retrieved_at, source_id, missing=N
     The prior close is the last completed regular session's daily bar, with an explicit session date. Where the
     history carries that bar (the main collection), it is the authority: the snapshot's own bar for the same date
     must agree with it, and the date must be the exchange's prior session (`prior_session`) when one is supplied.
-    Where no history is carried (the Glance proxies), the snapshot's latest bar dated before the trade stands.
+    Where no history is carried (the Glance proxies), the snapshot's latest bar dated before the trade stands, if it is
+    the prior session's: measured from an older close, a change of several sessions would be shown as the day's.
     `adjustments` (the gate's verified structures, `distribution_gate.verify`) hold what each symbol pays to holders
     before this session: the prior close is compared less that amount. The row carries the structure as
     `distribution` and the label `adjustment` (`split_dividend`, from `distribution_gate.adjustment_label`), and its
@@ -1158,7 +1210,8 @@ def _alpaca_intraday(payload, histories, now, retrieved_at, source_id, missing=N
                 missing[symbol] = (f"snapshot bar dated {bar_date} after the prior session {close_date}; "
                                    "no prior close admitted")
                 continue
-            if bar_date == close_date and abs(bar_close - close) > PRIOR_CLOSE_TOLERANCE * abs(close):
+            tolerance = OFFICIAL_CLOSE_TOLERANCE if history.get("feed") == "sip" else PRIOR_CLOSE_TOLERANCE
+            if bar_date == close_date and abs(bar_close - close) > tolerance * abs(close):
                 missing[symbol] = (f"prior close basis mismatch for {close_date}: snapshot {bar_close} vs "
                                    f"daily bar {close} (adjustment or corporate action)")
                 continue
@@ -1167,30 +1220,36 @@ def _alpaca_intraday(payload, histories, now, retrieved_at, source_id, missing=N
         if not finite_number(close) or not close or not close_date:
             missing[symbol] = "no trade or prior close in the snapshot"
             continue
+        if prior_session and close_date != prior_session:
+            missing[symbol] = f"the last close held is of {close_date}, not of the prior session, {prior_session}"
+            continue
         value = 100 * (price / close - 1)
         if not finite_number(value):
             missing[symbol] = "no trade or prior close in the snapshot"
             continue
         paid_note, basis, structure = "", PRICE_ONLY, {}
+        if history.get("feed") == "sip":
+            # The mark, not the words, keeps a print less a payout apart from one measured from IEX's close.
+            paid_note, basis, structure = ", all US exchanges", PRICE_OFFICIAL, dict(close_feed="sip")
         adjusted = (adjustments or {}).get(symbol)
         if distribution_gate.adjustment_label(adjusted):
             paid = adjusted["removed"]
             if not paid < close:
                 missing[symbol] = "went ex-distribution this session; no usable amount"
                 continue
-            paid_note = f"; price alone {value:+.2f}%"
+            paid_note += f"; price alone {value:+.2f}%"
             # The baseline is part of a measurement's identity: an adjusted change is never compared with a price-only
             # one, the analyst is told which rows differ, and the evidence ledger prints it. The structure is the
             # authority; the prose is generated from it.
-            basis = distribution_gate.baseline_text(PRICE_ONLY, adjusted)
-            structure = dict(adjustment=distribution_gate.adjustment_label(adjusted), distribution=adjusted)
+            basis = distribution_gate.baseline_text(basis, adjusted)
+            structure.update(adjustment=distribution_gate.adjustment_label(adjusted), distribution=adjusted)
             value = 100 * (price / (close - paid) - 1)
             stamped = max(stamped, adjusted_at) if adjusted_at else stamped
         elif symbol in (withheld or {}):
             # Gated out (`distribution_gate`): the price change stands, a price-only measurement, and says why.
-            paid_note = f"; {distribution_gate.WITHHELD_NOTE}: {withheld[symbol]}"
+            paid_note += f"; {distribution_gate.WITHHELD_NOTE}: {withheld[symbol]}"
             if adjusted:
-                structure = dict(distribution=adjusted)
+                structure.update(distribution=adjusted)
         observations.append(dict(id=f"{symbol}-intraday", topic=symbol, metric="premarket return",
             value=value, unit="%", baseline=basis,
             frequency="intraday", observed_at=observed_at, retrieved_at=stamped.isoformat(),
@@ -1201,6 +1260,8 @@ def _alpaca_intraday(payload, histories, now, retrieved_at, source_id, missing=N
 
 
 PRICE_ONLY = "Alpaca IEX latest trade versus previous regular close"
+# With `official_prior_close` on. Another basis, so never compared with a row of the old one; the ending is the same.
+PRICE_OFFICIAL = "Alpaca IEX latest trade, prior close from all US exchanges, versus previous regular close"
 RECOVERED_TRADE = "last regular-session trade at or before the close, from IEX historical trades"
 
 
@@ -1306,6 +1367,41 @@ def _priced(path, params, symbols, extra, field, deadline, key_id, secret_key):
     return _alpaca_request(path, dict(params, symbols=",".join(symbols)), deadline, key_id, secret_key), None
 
 
+SIP_DELAY = timedelta(minutes=16)  # without a subscription the provider answers only for times 15 minutes old or more
+
+
+def _daily_bars(now, symbols, extra, deadline, key_id, secret_key):
+    """The daily bars every close comes from: `(answer, the wider answer's rows, feed, why not all exchanges)`.
+
+    A daily bar of the `iex` feed ends with the last trade on that one exchange before 4:00 PM. The closing auction,
+    whose price is the close everyone else means, is held on the listing exchange and is never in it. With
+    `official_prior_close` on, the bars of all US exchanges (`feed=sip`) are asked for instead, as history: the request
+    ends sixteen minutes ago. An answer that is refused, incomplete or not yet through the prior session is not used
+    for any symbol, so one page never mixes the two closes: IEX's bars are then asked for as before, and the source
+    says so."""
+    params = {"symbols": "", "timeframe": "1Day",
+              "start": (now - timedelta(days=120)).date().isoformat(), "end": now.date().isoformat(),
+              "limit": 10000, "adjustment": "split", "feed": "iex", "sort": "asc"}
+    refused = ""
+    if experiments.analysis_enabled("official_prior_close"):
+        end = (now - SIP_DELAY).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        try:
+            answer, more = _priced("/v2/stocks/bars", dict(params, feed="sip", end=end), symbols, extra, "bars",
+                                   min(deadline, time.monotonic() + 30), key_id, secret_key)
+            held, last = answer.get("bars") if isinstance(answer, dict) else None, prior_session_date(now)
+            if not isinstance(held, dict) or answer.get("next_page_token"):
+                raise SourceError("not one whole answer")
+            short = [s for s in symbols if not any(isinstance(bar, dict) and str(bar.get("t"))[:10] == last
+                                                   and finite_number(bar.get("c")) for bar in held.get(s) or ())]
+            if short:
+                raise SourceError(f"no close of {last} for {', '.join(short)}")
+            return answer, more, "sip", ""
+        except (SourceError, TypeError) as exc:  # TypeError: a bar list that is no list
+            refused = str(exc)
+    answer, more = _priced("/v2/stocks/bars", params, symbols, extra, "bars", deadline, key_id, secret_key)
+    return answer, more, None, refused
+
+
 def alpaca_collect(now, symbols=ALPACA_UNIVERSE, key_id=None, secret_key=None):
     key_id = key_id or os.environ.get("APCA_API_KEY_ID")
     secret_key = secret_key or os.environ.get("APCA_API_SECRET_KEY")
@@ -1329,14 +1425,15 @@ def alpaca_collect(now, symbols=ALPACA_UNIVERSE, key_id=None, secret_key=None):
                       now, expected_freshness="LIVE", provider="Alpaca Trading API", feed="IEX",
                       plan="Basic", data_delay="IEX real-time when timestamped current")
     try:
-        bars, more_bars = _priced("/v2/stocks/bars", {
-            "symbols": "", "timeframe": "1Day",
-            "start": (now - timedelta(days=120)).date().isoformat(), "end": now.date().isoformat(),
-            "limit": 10000, "adjustment": "split", "feed": "iex", "sort": "asc",
-        }, symbols, extra, "bars", deadline, key_id, secret_key)
+        bars, more_bars, feed, refused = _daily_bars(now, symbols, extra, deadline, key_id, secret_key)
         retrieved = datetime.now(timezone.utc)
         daily["retrieved_at"] = retrieved.isoformat()
-        histories = _alpaca_history(bars, now, retrieved, "alpaca-daily")
+        histories = _alpaca_history(bars, now, retrieved, "alpaca-daily", feed)
+        if feed:
+            daily.update(name="Alpaca historical daily bars · all US exchanges", feed="SIP")
+        elif refused:
+            daily.update(status="DEGRADED", reason=f"closes of all US exchanges not returned ({refused}); IEX's own "
+                                                   "last trades before the close stand for them")
         daily["coverage_date"] = max((h["dates"][-1] for h in histories), default=None)
         daily["coverage_symbols"] = len(histories)
     except SourceError as exc:
@@ -1351,7 +1448,7 @@ def alpaca_collect(now, symbols=ALPACA_UNIVERSE, key_id=None, secret_key=None):
         snapped = datetime.now(timezone.utc)
         if more:
             beneath.HELD.update(now=now, extra=extra, bars=more_bars, retrieved=retrieved, snapshots=more,
-                                snapped=snapped)
+                                snapped=snapped, feed=feed)
         snapshots, recovered, lookups = _regular_session_trades(snapshots, snapped, deadline, key_id, secret_key)
         last_input = max([snapped, *recovered.values()])
         missing, distributions, unchecked, withheld, adjustments, adjusted_at = {}, {}, [], None, None, None
@@ -1505,6 +1602,9 @@ def collect_live(now, include_cuttingboard=False, fetcher=fetch):
     bea_record, bea_events = bea_collection(now, deadline, fetcher)
     raw["sources"].append(bea_record)
     raw["events"].extend(bea_events)
+    bea_records, bea_rows = bea_actuals(bea_events, now, deadline, fetcher)
+    raw["sources"].extend(bea_records)
+    raw["observations"].extend(bea_rows)
     for ident, name, url in (
         ("fed-calendar", "Fed calendar", "https://www.federalreserve.gov/newsevents/calendar.htm"),
     ):

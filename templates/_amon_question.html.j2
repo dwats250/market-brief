@@ -1,0 +1,49 @@
+{#- The page of one question (MI-CHRISTMAS-04): questions/<slug>/index.html (`developments.question`). It says what is
+    asked, the test fixed beforehand and the day of the answer. Once published it is a frame that never moves: what is
+    learned, and the answer, are lines put into it. So it holds the style of whatever may still come, and no word that the
+    answer could make untrue: whether it is open stands in the free part "state". -#}
+{%- from "_amon_publication.html.j2" import footer -%}
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>{{ asked.title }} · Amon Hen</title>
+<style>{{ base_style }}</style><style>{% include "amon-foundation.css" %}</style><style>{% include "_amon_brief.css" %}</style><style>{% include "_amon_publication.css" %}</style><style>
+[data-end],[data-seal]{display:none}main [data-now],main [data-part]{margin:0;padding:0;border:0}[data-near]:empty{display:none}
+.sdq-eyebrow{font:var(--label);letter-spacing:var(--label-track);text-transform:uppercase;color:var(--teal);margin:18px 0 6px}
+.sdq h1{font:500 min(27px,6.6vw)/1.2 var(--serif);letter-spacing:-.015em;margin:0 0 8px;max-width:var(--measure);text-wrap:balance}
+.sdq p{max-width:var(--measure)}.sdq [data-now=count] h2,.sdq-more{margin-top:28px}
+.sdq-clocks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 24px;margin:16px 0 0;padding:12px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--rule);max-width:var(--measure)}
+.sdq-clocks dt{font:var(--label);letter-spacing:var(--label-track);text-transform:uppercase;color:var(--muted)}.sdq-clocks dd{margin:0;font:400 12.5px/17.5px var(--sans);color:var(--faint)}.sdq-clocks b{display:block;font:600 15px/20px var(--sans);color:var(--ink)}
+.sdq-state{margin:12px 0 0;font:400 13.5px/1.5 var(--sans);color:var(--muted)}.sdq-pill{display:inline-block;padding:1px 10px;border:1px solid var(--teal);border-radius:999px;font:600 12.5px/18px var(--sans);color:var(--ink)}
+.sdq-line{max-width:var(--measure);margin:14px 0 0;padding:0 0 0 12px;border-left:3px solid var(--amber)}.sdq-line p{margin:2px 0 0;font:400 16px/1.5 var(--sans)}.sdq-line .sdq-when{margin:0;font:600 13px/1.45 var(--sans);color:var(--amber)}
+.sdq-fixed{border-left:3px solid var(--teal);margin:12px 0;padding-left:16px;max-width:var(--measure)}.sdq-fixed p{margin:8px 0;font-size:15px}
+.sdq-draw{display:block;width:100%;max-width:440px;height:auto;margin:10px 0 0;font:400 13.4px/1 var(--sans)}.sdq-draw text{fill:var(--faint);font-variant-numeric:tabular-nums}.sdq-draw .sdq-last{fill:var(--ink);font-weight:600}
+.sdq-zero{stroke:var(--rule-strong)}.sdq-limit{stroke:var(--teal);stroke-dasharray:5 4;stroke-width:1.5}.sdq-path{fill:none;stroke:var(--muted);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.sdq-now{fill:var(--ink)}.sdq-out{fill:var(--paper);stroke:var(--muted);stroke-width:1.5}
+.sdq-key{margin:2px 0 0;font:400 12.5px/1.45 var(--sans);color:var(--faint)}
+.sdq-more{display:none}main:has([data-part=added] article) .sdq-more{display:block}
+.sdq .look{margin:18px 0 0}.sdq .look a{display:inline-flex;align-items:center;min-height:44px}
+</style></head><body><main>
+<a class="skip" href="#question">Skip to the question</a>{% set current = "research" %}{% include "_amon_masthead.html.j2" %}
+<div class="sdq"><p class="sdq-eyebrow">Research · question · {{ on }}</p>
+<h1 id="question" tabindex="-1">{{ asked.title }}</h1>
+<div class="dek">{{ asked.dek }}</div>
+<dl class="sdq-clocks"><div><dt>Asked</dt><dd><b>{{ short }}</b>{{ asked.counts or '' }}</dd></div><div><dt>Answer due</dt><dd><b>{{ due }}</b>{{ asked.window or ('at the latest' if rule else '') }}</dd></div></dl>
+<section data-now="state"></section>
+<div data-part="answer"><i data-end="answer"></i></div>
+<section data-now="count"></section>
+<div data-part="later"><i data-end="later"></i></div>
+{% for s in asked.sections %}<section><h2>{{ s.heading }}</h2>{% for t in s.text %}<p>{{ t }}</p>{% endfor %}</section>
+{% endfor %}<section><h2>The test, fixed on {{ on }}</h2><div class="sdq-fixed">{% for t in asked.test %}<p><b>{{ t.name }}:</b> {{ t.text }}</p>{% endfor %}</div>
+<p><b>Answer due on this page {{ 'by' if rule else 'on' }} {{ due_long }}, whatever it is.</b></p></section>
+<section data-now="links"></section>
+<div data-part="added"><h2 class="sdq-more">Added later</h2><i data-end="added"></i></div>
+<nav data-near aria-label="Other days"></nav></div></main>{{ footer(site_root) }}
+<script>
+(() => {
+  // the theme chosen on the Brief holds here too
+  let saved = '';
+  try { saved = localStorage.getItem('market-brief-theme') || ''; } catch (error) {}
+  if (saved === 'light' || saved === 'dark') document.documentElement.dataset.theme = saved;
+})();
+</script>
+</body></html>

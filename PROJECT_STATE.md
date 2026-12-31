@@ -2,6 +2,53 @@
 
 ## Now
 
+*Written December 31, 2026. This section says what is true today and is replaced, not extended. The record below it says
+how it came to be; its "after merge" notes were written at the time and most were never ticked off.*
+
+**What runs.** Every trading day Cloudflare wakes `schedule.yml` for up to nine checkpoints (six on a 13:00 ET close,
+none on a holiday; the scheduler takes that from the exchange calendar). Each run collects, writes the evidence, renders
+one page, commits `publish/index.html` to `main` and deploys it to GitHub Pages. Two of the nine are paid analyses,
+PREMARKET and OPEN_30M (Claude Opus 5.5 through OpenRouter, one request each); the others refresh the numbers under the
+last accepted analysis. A second request is sent in three cases only, each a refusal before anything was written, and
+never a third (`src/market_brief/synthesize.py`):
+
+- Anthropic's limit on grammar compilations per minute (a 400): the same request again after 60 seconds.
+- Anthropic's "Service temporarily unavailable" (a 503): the same request again after 10 seconds.
+- OpenRouter finds no endpoint for the model (a 404): once to the fallback model, Claude Fable 5.
+
+No other failure and no rejected answer is asked again. When one record of an analysis is at fault, or two and at least one
+is a verdict on an earlier watch, those are left out, the rest is checked again as it stands, and the page says what is
+missing and why. An analysis that fails otherwise is not published: its page carries the data and says so.
+
+**What watches it.** A receipt per run; the audit at 23:30 UTC, with a backstop at 02:30 UTC, which counts the day's
+checkpoints, analyses and sources and turns red on a shortfall. Run artifacts expire after 30 days; since the evening of
+December 22 each run is also pushed to a private archive repository (`docs/run-archive-v2.md`).
+
+**Who reads it.** People read the page. Amon Hen, a separate private repository, reads every run archive with its **own
+copy** of `src/market_brief`, `templates` and `config`, works the analysis record out again, and refuses an archive that
+disagrees. So a change to the evidence, the context or the analysis record goes to Amon Hen first, then here. What shows
+whether Amon Hen can read a change is the gate there, `tools/brief_compat.py <this checkout> <commit> --gate`, run before
+every release. The tests here do not show it: `tests/test_reader_contract.py` fails when the analysis record changes, and
+stays green when a field of the evidence or the context does.
+
+**What is switched on.** New behaviour ships off. On today:
+
+- `distribution_context` and `raised_input_limit` (`config/experiments.json`): payout dates for the analyst near an
+  ex-date, and a higher size limit for its request;
+- four repair rules (`analyst.repairs` in `config/editions.json`): `comparison-alias.v1`, `optional-record.v1`,
+  `carried-verdict.v1` and `section-paragraph.v1`. The first replaces the name of a comparison, cited as evidence, by
+  the two observations it compares. The other three leave a failing record out. The rules that are held are named in
+  `docs/BRIEF_SCHEMA.md`.
+
+Every other switch, with what it needs first: `docs/activation-dependencies.md`. The page switches in
+`docs/page-switches.md` are dated in Amon Hen's own settings, not here.
+
+**Known limits.** Prices are IEX trades and price-only returns; no live Treasury yields, volatility, credit or
+currencies; the payout dates of the eleven sector funds end on December 31, 2026, and until the issuer's next schedule is
+entered a job of its own beside the audit fails on the first session of each week, which is no fault of the session.
+
+## Record: September to December 2026
+
 Scheduled and commissioning briefs collect deterministically, save the exact analyst context, synthesize
 once through OpenRouter under an edition budget profile, validate fail-closed (references must exist in
 admitted evidence *and* in the supplied context), render, and deploy to Pages. Market Brief v0.1
@@ -256,7 +303,7 @@ Known fixture artefact, not a defect: the test harness reuses one narrative at e
 `carried_setup` shows three distinct watch records (Friday close, Tuesday premarket, Tuesday opening) with identical
 wording; production's analyst writes new watches only for questions not already carried.
 
-## Next
+## Checks planned at the time
 
 Readability pass: after merge, on the first live page check the before → after lines under each verdict against
 their `§` rows, open a `§` on a watch that cites a print and confirm the chart's dots match the rows' values and

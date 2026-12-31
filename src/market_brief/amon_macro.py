@@ -212,6 +212,15 @@ def contribution(packet, curve_date, cited, short_date):
 
 # -- the 2-year against the overnight rates -----------------------------------------------------------------------
 
+def shared_gap(packet, observed):
+    """`[(date, 2-year minus EFFR in bp)]` for every entry both retained series share, up to `observed`."""
+    history = packet.get("rates_history") or {}
+    yields = {r["date"]: (r.get("values") or {}).get("2Y") for r in (history.get("treasury") or {}).get("series") or []}
+    return [(r["date"], cents(yields[r["date"]]) - cents(r["rate"]))
+            for r in (history.get("nyfed-effr") or {}).get("series") or []
+            if r.get("date") and r["date"] <= observed and numeric(yields.get(r["date"])) and numeric(r.get("rate"))]
+
+
 def policy(packet, catalog, observed, short_date):
     two, effr, sofr = (catalog.get(i) or {} for i in ("treasury-2y", "nyfed-effr", "nyfed-sofr"))
     if (not (numeric(two.get("value")) and numeric(effr.get("value")))
@@ -234,9 +243,7 @@ def policy(packet, catalog, observed, short_date):
     text += "."
     history, change = packet.get("rates_history") or {}, ""
     yields = {r["date"]: (r.get("values") or {}).get("2Y") for r in (history.get("treasury") or {}).get("series") or []}
-    shared = [(r["date"], cents(yields[r["date"]]) - cents(r["rate"]))
-              for r in (history.get("nyfed-effr") or {}).get("series") or []
-              if r.get("date") and r["date"] <= observed and numeric(yields.get(r["date"])) and numeric(r.get("rate"))]
+    shared = shared_gap(packet, observed)
     if len(shared) >= 10 and shared[-1] == (two["observed_at"], gap):
         values = [v for _, v in shared]
         text += (f" Over the last {len(shared)} entries both series share ({short_date(shared[0][0])} to "

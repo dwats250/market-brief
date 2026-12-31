@@ -1,0 +1,36 @@
+{#- One session on one page (MI-CHRISTMAS-04): sessions/<day>/index.html. This is the frame, which never moves once it is
+    published: every line, and every part that changes until the close, is put into it (`amon_day.draft`). So it holds
+    the styles of whatever may still come, and no word that an hour could make untrue. `base_style` is the Brief's own
+    first stylesheet, read from its template, as on the page behind a subject. -#}
+{%- from "_amon_publication.html.j2" import footer -%}
+<!doctype html>
+<html lang="en" data-session-date="{{ session }}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>{{ title }} · Amon Hen</title>
+<style>{{ base_style }}</style><style>{% include "amon-foundation.css" %}</style><style>{% include "_amon_publication.css" %}</style><style>{% include "_amon_brief_day.css" %}</style></head><body><main>
+<a class="skip" href="#day">Skip to the day</a>{% set current = "brief" %}{% include "_amon_masthead.html.j2" %}
+<div class="sdp-status"><h1 id="day" tabindex="-1">{{ heading }}</h1><section data-now="pill"></section><a class="sdp-jump" href="#added">Added ↓</a></div>
+<section data-now="state"></section>
+<div data-part="releases"><i data-end="releases"></i></div>
+<div data-part="found"><i data-end="found"></i></div>
+<section data-now="quiet"></section>
+<section data-now="open"></section>
+<div data-part="said"><i data-end="said"></i></div>
+<section data-now="since"></section>
+<div data-part="ended"><i data-end="ended"></i></div>
+<section data-now="figures"></section>
+<section data-now="hours"></section>
+<div data-part="foot"><i data-end="foot"></i></div>
+<div data-part="added" id="added"><h2 class="sdp-more">Added later</h2><i data-end="added"></i></div>
+<nav data-near aria-label="Other days"></nav>
+<p class="sdp-sources" id="sources-coverage">Interpretation is model-assisted; observed rows are deterministic. Each edition lists its own sources.</p>
+</main>{{ footer(site_root) }}
+<script>
+(() => {
+  // the theme chosen on the Brief holds here too
+  let saved = '';
+  try { saved = localStorage.getItem('market-brief-theme') || ''; } catch (error) {}
+  if (saved === 'light' || saved === 'dark') document.documentElement.dataset.theme = saved;
+})();
+</script>
+</body></html>

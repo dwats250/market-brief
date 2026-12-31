@@ -10,6 +10,8 @@ enabled = true
 
 [vars]
 GITHUB_REPOSITORY = "dwats250/market-brief"
+# "on": the audit tick also tells the audit when the dispatch token is about to end (docs/credentials.md).
+CREDENTIAL_WATCH = "off"
 
 # Cloudflare Cron is UTC. These are wake candidates for both New York seasons; the Python scheduler
 # anchors every checkpoint to the exchange session and resolves holidays, early closes, checkpoint

@@ -1,0 +1,46 @@
+{#- One week on one page (MI-CHRISTMAS-04): weeks/<its last session>/index.html (`amon_week.draft`). It is closed from the
+    start: what is said of the week stands in the frame, and only what comes later is put in, below. `body` is the
+    module's own HTML, escaped there. -#}
+{%- from "_amon_publication.html.j2" import footer -%}
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>{{ title }} · Amon Hen</title>
+<style>{{ base_style }}</style><style>{% include "amon-foundation.css" %}</style><style>{% include "_amon_brief.css" %}</style><style>{% include "_amon_publication.css" %}</style><style>
+[data-end],[data-seal]{display:none}main [data-now],main [data-part]{margin:0;padding:0;border:0}[data-near]:empty{display:none}
+.sdw-eyebrow{font:var(--label);letter-spacing:var(--label-track);text-transform:uppercase;color:var(--teal);margin:18px 0 6px}
+.sdw h1{font:500 min(27px,6.6vw)/1.2 var(--serif);letter-spacing:-.015em;margin:0 0 8px;max-width:var(--measure);text-wrap:balance}
+.sdw p,.sdw figcaption{max-width:var(--measure)}.sdw figure{margin:14px 0 0}.sdw figcaption,.sdw .sdw-fine{margin:8px 0 0;font:400 13.5px/1.5 var(--sans);color:var(--muted)}
+.sdw-path{display:block;width:100%;max-width:520px;height:auto;font:400 13.4px/1 var(--sans)}.sdw-path text{fill:var(--muted);font-variant-numeric:tabular-nums}
+.sdw-path .sdw-day,.sdw-path .sdw-total{fill:var(--ink);font-weight:600}.sdw-path .sdw-total{font-size:16px}.sdw-path .sdw-up{fill:var(--positive);font-weight:600}.sdw-path .sdw-down{fill:var(--negative);font-weight:600}
+.sdw-grid{stroke:var(--rule)}.sdw-zero{stroke:var(--muted)}.sdw-line{fill:none;stroke:var(--muted);stroke-width:2;stroke-linejoin:round}.sdw-close{fill:var(--ink)}.sdw-read{fill:var(--paper);stroke:var(--teal);stroke-width:2}
+.sdw ul{list-style:none;margin:6px 0 0;padding:0;max-width:var(--measure)}
+.sdw-days li>*{display:grid;grid-template-columns:3.6rem minmax(0,1fr);gap:0 10px;align-items:center;min-height:44px;padding:8px 0;border-top:1px solid var(--rule);font:400 14.5px/1.4 var(--sans);color:var(--muted);text-decoration:none}.sdw-days li:first-child>*{border-top:0}
+.sdw-d{font:600 14px/1.4 var(--sans);color:var(--ink)}.sdw-days a .sdw-d{text-decoration:underline;text-decoration-color:var(--faint);text-underline-offset:4px;text-decoration-thickness:1px}
+.sdw h3{font:var(--label);letter-spacing:var(--label-track);text-transform:uppercase;color:var(--muted);margin:10px 0 4px}
+.sdw-count{margin:0;max-width:var(--measure)}.sdw-count>div{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:6px 0;border-top:1px solid var(--rule);font:400 15px/1.4 var(--sans)}.sdw-count dd{display:flex;align-items:center;gap:10px;margin:0}.sdw-count b{min-width:1.6rem;text-align:right;font-variant-numeric:tabular-nums}
+.sdw-sq{display:flex;flex-wrap:wrap;gap:3px;justify-content:flex-end;max-width:160px}.sdw-sq i{width:13px;height:13px;border:1.5px solid var(--sq,var(--muted));border-radius:2px;background:var(--sq,none)}.sdw-met{--sq:var(--positive)}.sdw-not{--sq:var(--negative)}.sdw-part{--sq:var(--amber)}.sdw-then{--sq:var(--positive)}.sdw-then i{background:none}.sdw-none i{background:none}
+.sdw-why li{display:grid;grid-template-columns:1.6rem minmax(0,1fr);gap:8px;padding:3px 0;font:400 14px/1.45 var(--sans);color:var(--muted)}.sdw-why b{text-align:right;color:var(--ink)}
+.sdw-items li{padding:10px 0;border-top:1px solid var(--rule);font:400 15.5px/1.5 var(--sans)}.sdw-items li:first-child{border-top:0}.sdw-items b{font-weight:600}.sdw-items a{display:inline-flex;align-items:center;min-height:44px}.sdw-items p{margin:4px 0 0}
+.sdw-when{display:block;font:400 13px/1.45 var(--sans);color:var(--faint)}.sdw-when a{margin-block:-12px}
+.sdw-shut{margin:22px 0 0;padding:10px 0 0;border-top:3px double var(--rule-strong);font:400 13.5px/1.5 var(--sans);color:var(--muted)}.sdw-shut b{color:var(--ink)}
+.sdw-more{display:none}main:has([data-part=added] article) .sdw-more{display:block;margin-top:24px}
+.sdw-later{max-width:var(--measure);margin:12px 0 0;padding:0 0 0 12px;border-left:3px solid var(--amber)}.sdw-later p{margin:2px 0 0;font:400 15.5px/1.5 var(--sans)}.sdw-later .sdw-w{margin:0;font:600 13px/1.45 var(--sans);color:var(--amber)}
+</style></head><body><main>
+<a class="skip" href="#week">Skip to the week</a>{% set current = "research" %}{% include "_amon_masthead.html.j2" %}
+<div class="sdw"><p class="sdw-eyebrow">The week’s record</p>
+<h1 id="week" tabindex="-1">{{ title }}</h1>
+<div class="dek">{{ dek|safe }}</div>
+{{ body|safe }}
+<section data-now="foot"></section>
+<div data-part="added"><h2 class="sdw-more">Added later</h2><i data-end="added"></i></div>
+<nav data-near aria-label="Other days"></nav></div></main>{{ footer(site_root) }}
+<script>
+(() => {
+  // the theme chosen on the Brief holds here too
+  let saved = '';
+  try { saved = localStorage.getItem('market-brief-theme') || ''; } catch (error) {}
+  if (saved === 'light' || saved === 'dark') document.documentElement.dataset.theme = saved;
+})();
+</script>
+</body></html>

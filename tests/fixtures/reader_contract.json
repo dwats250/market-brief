@@ -1,0 +1,3689 @@
+{
+ "inputs": {
+  "context": {
+   "attention": [
+    {
+     "date": "2026-11-13",
+     "evidence_ids": [
+      "NVDA-spread20"
+     ],
+     "horizon": "daily",
+     "id": "attention-NVDA-spread",
+     "reason": "Material twenty-session return spread versus QQQ",
+     "symbol": "NVDA"
+    },
+    {
+     "date": "2026-11-13",
+     "evidence_ids": [
+      "GDX-spread20"
+     ],
+     "horizon": "daily",
+     "id": "attention-GDX-spread",
+     "reason": "Material twenty-session return spread versus GLD",
+     "symbol": "GDX"
+    },
+    {
+     "date": "2026-11-13",
+     "evidence_ids": [
+      "XLI-sma50",
+      "XLI-close"
+     ],
+     "horizon": "daily",
+     "id": "attention-XLI-cross",
+     "reason": "Daily close crossed up through its moving average",
+     "symbol": "XLI"
+    }
+   ],
+   "baselines": {
+    "daily return": "prior regular close / price return",
+    "distance from 50DMA": "last completed close versus fifty-session average",
+    "fifty-session average": "fifty completed regular closes",
+    "premarket return": "Alpaca IEX latest trade versus previous regular close",
+    "regular close": "last completed session",
+    "relative to GLD": "twenty-session price return minus GLD",
+    "relative to QQQ": "twenty-session price return minus QQQ",
+    "relative to SPY": "twenty-session price return minus SPY",
+    "twenty-session return": "twenty completed sessions / price return"
+   },
+   "catalog": [
+    {
+     "rows": [
+      {
+       "id": "XLB-intraday",
+       "metric": "premarket return",
+       "observed_at": "2026-11-16T15:01:00+00:00",
+       "status": "AVAILABLE",
+       "unit": "%",
+       "value": -0.9
+      }
+     ],
+     "topic": "XLB"
+    },
+    {
+     "rows": [
+      {
+       "id": "XLC-intraday",
+       "metric": "premarket return",
+       "observed_at": "2026-11-16T15:01:00+00:00",
+       "status": "AVAILABLE",
+       "unit": "%",
+       "value": -0.7
+      }
+     ],
+     "topic": "XLC"
+    },
+    {
+     "rows": [
+      {
+       "id": "XLE-intraday",
+       "metric": "premarket return",
+       "observed_at": "2026-11-16T15:01:00+00:00",
+       "status": "AVAILABLE",
+       "unit": "%",
+       "value": -0.5
+      }
+     ],
+     "topic": "XLE"
+    },
+    {
+     "rows": [
+      {
+       "id": "XLF-intraday",
+       "metric": "premarket return",
+       "observed_at": "2026-11-16T15:01:00+00:00",
+       "status": "AVAILABLE",
+       "unit": "%",
+       "value": -0.4
+      }
+     ],
+     "topic": "XLF"
+    },
+    {
+     "rows": [
+      {
+       "id": "XLI-intraday",
+       "metric": "premarket return",
+       "observed_at": "2026-11-16T15:01:00+00:00",
+       "status": "AVAILABLE",
+       "unit": "%",
+       "value": -0.3
+      },
+      {
+       "id": "XLI-daily",
+       "magnitude": "LARGE",
+       "metric": "daily return",
+       "observed_at": "2026-11-13",
+       "status": "BACKGROUND",
+       "unit": "%",
+       "value": 2.020202
+      },
+      {
+       "id": "XLI-r20",
+       "magnitude": "LARGE",
+       "metric": "twenty-session return",
+       "observed_at": "2026-11-13",
+       "status": "BACKGROUND",
+       "unit": "%",
+       "value": 1.0
+      },
+      {
+       "id": "XLI-sma50",
+       "magnitude": "NEUTRAL",
+       "metric": "fifty-session average",
+       "observed_at": "2026-11-13",
+       "status": "BACKGROUND",
+       "unit": "USD",
+       "value": 100.0
+      },
+      {
+       "id": "XLI-dma50",
+       "magnitude": "LARGE",
+       "metric": "distance from 50DMA",
+       "observed_at": "2026-11-13",
+       "status": "BACKGROUND",
+       "unit": "%",
+       "value": 1.0
+      },
+      {
+       "id": "XLI-close",
+       "magnitude": "NEUTRAL",
+       "metric": "regular close",
+       "observed_at": "2026-11-13",
+       "status": "BACKGROUND",
+       "unit": "USD",
+       "value": 101
+      },
+      {
+       "id": "XLI-spread20",
+       "magnitude": "SMALL",
+       "metric": "relative to SPY",
+       "observed_at": "2026-11-13",
+       "status": "BACKGROUND",
+       "unit": "pp",
+       "value": -0.178782
+      }
+     ],
+     "topic": "XLI"
+    },
+    {
+     "rows": [
+      {
+       "id": "XLK-intraday",
+       "metric": "premarket return",
+       "observed_at": "2026-11-16T15:01:00+00:00",
+       "status": "AVAILABLE",
+       "unit": "%",
+       "value": -0.256
+      }
+     ],
+     "topic": "XLK"
+    },
+    {
+     "rows": [
+      {
+       "id": "XLP-intraday",
+       "metric": "premarket return",
+       "observed_at": "2026-11-16T15:01:00+00:00",
+       "status": "AVAILABLE",
+       "unit": "%",
+       "value": 0.1
+      }
+     ],
+     "topic": "XLP"
+    },
+    {
+     "rows": [
+      {
+       "id": "XLRE-intraday",
+       "metric": "premarket return",
+       "observed_at": "2026-11-16T15:01:00+00:00",
+       "status": "AVAILABLE",
+       "unit": "%",
+       "value": 0.2
+      }
+     ],
+     "topic": "XLRE"
+    },
+    {
+     "rows": [
+      {
+       "id": "XLU-intraday",
+       "metric": "premarket return",
+       "observed_at": "2026-11-16T15:01:00+00:00",
+       "status": "AVAILABLE",
+       "unit": "%",
+       "value": 0.3
+      }
+     ],
+     "topic": "XLU"
+    },
+    {
+     "rows": [
+      {
+       "id": "XLV-intraday",
+       "metric": "premarket return",
+       "observed_at": "2026-11-16T15:01:00+00:00",
+       "status": "AVAILABLE",
+       "unit": "%",
+       "value": 0.4
+      }
+     ],
+     "topic": "XLV"
+    },
+    {
+     "rows": [
+      {
+       "id": "XLY-intraday",
+       "metric": "premarket return",
+       "observed_at": "2026-11-16T15:01:00+00:00",
+       "status": "AVAILABLE",
+       "unit": "%",
+       "value": 0.5
+      }
+     ],
+     "topic": "XLY"
+    },
+    {
+     "rows": [
+      {
+       "id": "SPY-intraday",
+       "metric": "premarket return",
+       "observed_at": "2026-11-16T15:01:00+00:00",
+       "status": "AVAILABLE",
+       "unit": "%",
+       "value": -1.1262545242
+      },
+      {
+       "id": "SPY-daily",
+       "magnitude": "SMALL",
+       "metric": "daily return",
+       "observed_at": "2026-11-13",
+       "status": "BACKGROUND",
+       "unit": "%",
+       "value": 0.058286
+      },
+      {
+       "id": "SPY-r20",
+       "magnitude": "LARGE",
+       "metric": "twenty-session return",
+       "observed_at": "2026-11-13",
+       "status": "BACKGROUND",
+       "unit": "%",
+       "value": 1.178782
+      },
+      {
+       "id": "SPY-sma50",
+       "magnitude": "NEUTRAL",
+       "metric": "fifty-session average",
+       "observed_at": "2026-11-13",
+       "status": "BACKGROUND",
+       "unit": "USD",
+       "value": 101.53
+      },
+      {
+       "id": "SPY-dma50",
+       "magnitude": "LARGE",
+       "metric": "distance from 50DMA",
+       "observed_at": "2026-11-13",
+       "status": "BACKGROUND",
+       "unit": "%",
+       "value": 1.447848
+      }
+     ],
+     "topic": "SPY"
+    },
+    {
+     "rows": [
+      {
+       "id": "QQQ-intraday",
+       "metric": "premarket return",
+       "observed_at": "2026-11-16T15:01:00+00:00",
+       "status": "AVAILABLE",
+       "unit": "%",
+       "value": -2.011
+      },
+      {
+       "id": "QQQ-daily",
+       "magnitude": "SMALL",
+       "metric": "daily return",
+       "observed_at": "2026-11-13",
+       "status": "BACKGROUND",
+       "unit": "%",
+       "value": 0.148368
+      },
+      {
+       "id": "QQQ-r20",
+       "magnitude": "LARGE",
+       "metric": "twenty-session return",
+       "observed_at": "2026-11-13",
+       "status": "BACKGROUND",
+       "unit": "%",
+       "value": 3.053435
+      },
+      {
+       "id": "QQQ-sma50",
+       "magnitude": "NEUTRAL",
+       "metric": "fifty-session average",
+       "observed_at": "2026-11-13",
+       "status": "BACKGROUND",
+       "unit": "USD",
+       "value": 104.08
+      },
+      {
+       "id": "QQQ-dma50",
+       "magnitude": "LARGE",
+       "metric": "distance from 50DMA",
+       "observed_at": "2026-11-13",
+       "status": "BACKGROUND",
+       "unit": "%",
+       "value": 3.766334
+      },
+      {
+       "id": "QQQ-spread20",
+       "magnitude": "LARGE",
+       "metric": "relative to SPY",
+       "observed_at": "2026-11-13",
+       "status": "BACKGROUND",
+       "unit": "pp",
+       "value": 1.874653
+      }
+     ],
+     "topic": "QQQ"
+    },
+    {
+     "rows": [
+      {
+       "id": "NVDA-daily",
+       "magnitude": "NOTABLE",
+       "metric": "daily return",
+       "observed_at": "2026-11-13",
+       "status": "BACKGROUND",
+       "unit": "%",
+       "value": 0.433241
+      },
+      {
+       "id": "NVDA-r20",
+       "magnitude": "LARGE",
+       "metric": "twenty-session return",
+       "observed_at": "2026-11-13",
+       "status": "BACKGROUND",
+       "unit": "%",
+       "value": 9.44206
+      },
+      {
+       "id": "NVDA-sma50",
+       "magnitude": "NEUTRAL",
+       "metric": "fifty-session average",
+       "observed_at": "2026-11-13",
+       "status": "BACKGROUND",
+       "unit": "USD",
+       "value": 114.025
+      },
+      {
+       "id": "NVDA-dma50",
+       "magnitude": "LARGE",
+       "metric": "distance from 50DMA",
+       "observed_at": "2026-11-13",
+       "status": "BACKGROUND",
+       "unit": "%",
+       "value": 11.817584
+      },
+      {
+       "id": "NVDA-spread20",
+       "magnitude": "LARGE",
+       "metric": "relative to QQQ",
+       "observed_at": "2026-11-13",
+       "status": "BACKGROUND",
+       "unit": "pp",
+       "value": 6.388625
+      }
+     ],
+     "topic": "NVDA"
+    },
+    {
+     "rows": [
+      {
+       "id": "GLD-daily",
+       "magnitude": "SMALL",
+       "metric": "daily return",
+       "observed_at": "2026-11-13",
+       "status": "BACKGROUND",
+       "unit": "%",
+       "value": 0.113336
+      },
+      {
+       "id": "GLD-r20",
+       "magnitude": "LARGE",
+       "metric": "twenty-session return",
+       "observed_at": "2026-11-13",
+       "status": "BACKGROUND",
+       "unit": "%",
+       "value": 2.316602
+      },
+      {
+       "id": "GLD-sma50",
+       "magnitude": "NEUTRAL",
+       "metric": "fifty-session average",
+       "observed_at": "2026-11-13",
+       "status": "BACKGROUND",
+       "unit": "USD",
+       "value": 103.06
+      },
+      {
+       "id": "GLD-dma50",
+       "magnitude": "LARGE",
+       "metric": "distance from 50DMA",
+       "observed_at": "2026-11-13",
+       "status": "BACKGROUND",
+       "unit": "%",
+       "value": 2.852707
+      }
+     ],
+     "topic": "GLD"
+    },
+    {
+     "rows": [
+      {
+       "id": "GDX-daily",
+       "magnitude": "SMALL",
+       "metric": "daily return",
+       "observed_at": "2026-11-13",
+       "status": "BACKGROUND",
+       "unit": "%",
+       "value": -0.0408
+      },
+      {
+       "id": "GDX-r20",
+       "magnitude": "NOTABLE",
+       "metric": "twenty-session return",
+       "observed_at": "2026-11-13",
+       "status": "BACKGROUND",
+       "unit": "%",
+       "value": -0.809717
+      },
+      {
+       "id": "GDX-sma50",
+       "magnitude": "NEUTRAL",
+       "metric": "fifty-session average",
+       "observed_at": "2026-11-13",
+       "status": "BACKGROUND",
+       "unit": "USD",
+       "value": 98.98
+      },
+      {
+       "id": "GDX-dma50",
+       "magnitude": "NOTABLE",
+       "metric": "distance from 50DMA",
+       "observed_at": "2026-11-13",
+       "status": "BACKGROUND",
+       "unit": "%",
+       "value": -0.990099
+      },
+      {
+       "id": "GDX-spread20",
+       "magnitude": "LARGE",
+       "metric": "relative to GLD",
+       "observed_at": "2026-11-13",
+       "status": "BACKGROUND",
+       "unit": "pp",
+       "value": -3.126319
+      }
+     ],
+     "topic": "GDX"
+    }
+   ],
+   "context_items": [],
+   "coverage": {
+    "basis": "Basis: Opening structure \u00b7 prior close \u00b7 Treasury prior-close/current as available \u00b7 current prints available \u00b7 sector ETF proxies present; constituent breadth unavailable \u00b7 credit spreads / HYG / LQD unmeasured",
+    "bootstrap": "BASELINE",
+    "current_premarket": true,
+    "horizon": "Timestamped intraday observations available; see individual clocks.",
+    "missing_domains": [],
+    "status": "PARTIAL"
+   },
+   "curve": {
+    "freshness": "stale",
+    "label": "Curve move unavailable",
+    "observed_at": "2026-09-04",
+    "pair": "2s10s",
+    "reason": "stale_observation",
+    "sentence": "The latest official curve is more than five days old."
+   },
+   "cuttingboard": {
+    "status": "QUOTED_SEPARATELY_BY_RENDERER"
+   },
+   "edition": {
+    "attention_items": 3,
+    "checkpoint": "OPEN_30M",
+    "guidance": "The one interpretive update after the open, with the full evidence record. In order: what the open did to the premarket read; the strongest and weakest sectors and whether the move is broad or concentrated; the release or report that explains it by ID, or say plainly that none in these sources does; one supported read and its strongest rival; rates only with their date (the official curve is the previous business day's). Concise: about 60 words of summary. No later edition reinterprets the session.",
+    "profile": "opening",
+    "summary_paragraphs": 2,
+    "watches": 3,
+    "words": [
+     220,
+     320
+    ]
+   },
+   "events": [],
+   "evidence_hash": "0ec0817d7e13c621cf638e48b3b82303f8d727f6988d6104e2689471b43ee842",
+   "prior_state": {
+    "anchors": {},
+    "reason": "",
+    "status": "available",
+    "watches": [
+     {
+      "confirmation": "QQQ stays near {{QQQ-daily}}.",
+      "contradiction": "QQQ falls below {{QQQ-daily}}.",
+      "evaluability": "assessable",
+      "evidence_refs": [
+       "QQQ-daily"
+      ],
+      "horizon": {
+       "expires_at": "2026-11-16T21:00:00+00:00",
+       "phrase": "Through the close"
+      },
+      "hypothesis": "QQQ holds {{QQQ-daily}}.",
+      "id": "watch-from-premarket",
+      "lifecycle": "active"
+     }
+    ]
+   },
+   "run": {
+    "checkpoint": "OPEN_30M",
+    "mode": "SAMPLE",
+    "run_id": "live-open_30m",
+    "session": {
+     "close": "2026-11-16T21:00:00+00:00",
+     "date": "2026-11-16",
+     "meaningful_premarket": false,
+     "open": "2026-11-16T14:30:00+00:00",
+     "previous_session": "2026-11-13",
+     "trading_day": true
+    },
+    "target_time": "2026-11-16T15:01:30+00:00"
+   },
+   "schema_version": "market-brief.analyst-context.v1",
+   "sector_leadership": {
+    "bottom": [
+     "XLI-spread20"
+    ],
+    "top": [
+     "XLI-spread20"
+    ]
+   },
+   "selection": null,
+   "sources": [
+    {
+     "coverage_date": "2026-09-08",
+     "id": "sample-prices",
+     "kind": "price",
+     "name": "Fictional equity closes",
+     "status": "AVAILABLE"
+    },
+    {
+     "coverage_date": "2026-09-08",
+     "id": "sample-rates",
+     "kind": "economic_series",
+     "name": "Fictional daily yields",
+     "status": "AVAILABLE"
+    },
+    {
+     "coverage_date": "2026-09-08",
+     "id": "bls",
+     "kind": "calendar",
+     "name": "Fictional bls schedule",
+     "status": "AVAILABLE"
+    },
+    {
+     "coverage_date": "2026-09-08",
+     "id": "bea",
+     "kind": "calendar",
+     "name": "Fictional bea schedule",
+     "status": "AVAILABLE"
+    },
+    {
+     "coverage_date": "2026-09-08",
+     "id": "fed-calendar",
+     "kind": "calendar",
+     "name": "Fictional fed-calendar schedule",
+     "status": "AVAILABLE"
+    }
+   ]
+  },
+  "narrative": {
+   "attention": [
+    {
+     "id": "attention-NVDA-spread",
+     "why": "NVDA's relative leadership matters because it tests whether growth participation extends beyond the broad benchmark."
+    },
+    {
+     "id": "attention-XLI-cross",
+     "why": "XLI's moving-average transition matters because cyclical participation can confirm or weaken the growth-led map."
+    }
+   ],
+   "banner": {
+    "class": "INTERPRETATION",
+    "evidence_ids": [
+     "QQQ-daily",
+     "SPY-daily",
+     "treasury-2y-change"
+    ],
+    "label": "MIXED",
+    "limitation": "A fictional prior-close map, with no current premarket prices or broad-market breadth.",
+    "title": "Growth has the lead. Confirmation is still missing."
+   },
+   "changes": [],
+   "character": {
+    "evidence_ids": [
+     "QQQ-daily",
+     "SPY-daily",
+     "treasury-2y-change",
+     "treasury-10y-change"
+    ],
+    "text": "A growth-led, mixed fictional map: the benchmark edge sits with QQQ while the curve and metals send conflicting signals."
+   },
+   "mode": "SAMPLE",
+   "relationships": [
+    {
+     "assessment": "new",
+     "carried_id": null,
+     "evidence_ids": [
+      "QQQ-daily",
+      "SPY-daily",
+      "QQQ-spread20"
+     ],
+     "instruments": [
+      "QQQ",
+      "SPY"
+     ],
+     "reason": "",
+     "statement": "Growth leads the broad benchmark on the prior session and the twenty-session window."
+    },
+    {
+     "assessment": "new",
+     "carried_id": null,
+     "evidence_ids": [
+      "GLD-daily",
+      "GDX-daily",
+      "GDX-spread20"
+     ],
+     "instruments": [
+      "GLD",
+      "GDX"
+     ],
+     "reason": "",
+     "statement": "Miners are not confirming the metal fund's strength."
+    }
+   ],
+   "schema_version": "market-brief.narrative.v2",
+   "sections": {
+    "attention": [],
+    "cuttingboard": [],
+    "equities": [
+     {
+      "alternative": "",
+      "class": "INTERPRETATION",
+      "evidence_ids": [
+       "QQQ-daily",
+       "SPY-daily"
+      ],
+      "text": "QQQ's prior-session return was {{QQQ-daily}}, compared with {{SPY-daily}} for SPY. The sample suggests a growth preference, while exchange breadth and index weights remain unavailable.",
+      "uncertainty": ""
+     }
+    ],
+    "events": [
+     {
+      "alternative": "",
+      "class": "INTERPRETATION",
+      "evidence_ids": [
+       "sample-event"
+      ],
+      "text": "The fictional survey is a scheduled observation point. Its result and survey consensus are absent, so there is no basis to characterize a surprise or to assign it a price effect.",
+      "uncertainty": ""
+     }
+    ],
+    "macro": [
+     {
+      "alternative": "Different duration exposure and company-specific effects may explain some of the contrast.",
+      "class": "INTERPRETATION",
+      "evidence_ids": [
+       "treasury-2y-change",
+       "treasury-10y-change",
+       "GLD-daily",
+       "GDX-daily"
+      ],
+      "text": "The front-end move was {{treasury-2y-change}}, against {{treasury-10y-change}} at the longer end. Calling that simply lower rates would hide the curve's divergence. The gold fund and miners also moved in opposite directions.",
+      "uncertainty": "These are dated daily observations, not evidence of a premarket reaction."
+     }
+    ]
+   },
+   "summary": [
+    {
+     "alternative": "",
+     "class": "INTERPRETATION",
+     "evidence_ids": [
+      "QQQ-daily",
+      "SPY-daily",
+      "NVDA-spread20"
+     ],
+     "text": "In this fictional sample, growth has an edge over the broad equity benchmark. QQQ finished ahead of SPY, while the selected mega-cap's longer-window advance was stronger still. That is a useful place to start an opening watch, while breadth remains unmeasured.",
+     "uncertainty": ""
+    },
+    {
+     "alternative": "",
+     "class": "INTERPRETATION",
+     "evidence_ids": [
+      "treasury-2y-change",
+      "treasury-10y-change",
+      "GLD-daily",
+      "GDX-daily"
+     ],
+     "text": "The useful tension is beneath the headline: front-end yields eased while the longer end rose, and the gold fund advanced while miners slipped. Those relationships leave confirmation as the next check rather than a single risk-on story.",
+     "uncertainty": ""
+    }
+   ],
+   "take": {
+    "class": "INTERPRETATION",
+    "evidence_ids": [
+     "treasury-2y-change",
+     "treasury-10y-change",
+     "GDX-spread20",
+     "QQQ-spread20"
+    ],
+    "text": "The tension is in the curve and metals, not in growth's 20-session lead over SPY, which stands at {{QQQ-spread20}}."
+   },
+   "watch_updates": [],
+   "watches": [
+    {
+     "class": "WATCH",
+     "condition": "If growth retains its lead after regular trading begins, check whether participation extends beyond the selected mega-cap.",
+     "confirmation": "More independently observed sectors improve on synchronized comparisons.",
+     "contradiction": "The benchmark lead persists while participation narrows.",
+     "evidence_ids": [
+      "QQQ-daily",
+      "SPY-daily",
+      "NVDA-spread20"
+     ],
+     "horizon": "OPENING_HOUR"
+    },
+    {
+     "class": "WATCH",
+     "condition": "Revisit the gold fund and miners on the same return horizon.",
+     "confirmation": "Miners join the metal fund's strength.",
+     "contradiction": "Miner weakness persists despite firmness in the gold fund.",
+     "evidence_ids": [
+      "GLD-daily",
+      "GDX-daily",
+      "GDX-spread20"
+     ],
+     "horizon": "NEXT_CLOSE"
+    }
+   ]
+  },
+  "packet": {
+   "attention": [
+    {
+     "date": "2026-11-13",
+     "evidence_ids": [
+      "NVDA-spread20"
+     ],
+     "horizon": "daily",
+     "id": "attention-NVDA-spread",
+     "reason": "Material twenty-session return spread versus QQQ",
+     "symbol": "NVDA"
+    },
+    {
+     "date": "2026-11-13",
+     "evidence_ids": [
+      "GDX-spread20"
+     ],
+     "horizon": "daily",
+     "id": "attention-GDX-spread",
+     "reason": "Material twenty-session return spread versus GLD",
+     "symbol": "GDX"
+    },
+    {
+     "date": "2026-11-13",
+     "evidence_ids": [
+      "XLI-sma50",
+      "XLI-close"
+     ],
+     "horizon": "daily",
+     "id": "attention-XLI-cross",
+     "reason": "Daily close crossed up through its moving average",
+     "symbol": "XLI"
+    }
+   ],
+   "context_items": [],
+   "coverage": {
+    "basis": "Basis: Opening structure \u00b7 prior close \u00b7 Treasury prior-close/current as available \u00b7 current prints available \u00b7 sector ETF proxies present; constituent breadth unavailable \u00b7 credit spreads / HYG / LQD unmeasured",
+    "bootstrap": "BASELINE",
+    "calendar": "checked",
+    "current_premarket": true,
+    "horizon": "Timestamped intraday observations available; see individual clocks.",
+    "limitations": [
+     "US 2Y: daily background older than seven calendar days",
+     "US 10Y: daily background older than seven calendar days"
+    ],
+    "missing_domains": [],
+    "status": "PARTIAL"
+   },
+   "curve": {
+    "age_days": 73,
+    "changes_bp": {},
+    "expected_observed_at": "2026-11-13",
+    "freshness": "stale",
+    "inputs": [],
+    "kind": "treasury_curve_move",
+    "label": "Curve move unavailable",
+    "note": "",
+    "observed_at": "2026-09-04",
+    "pair": "2s10s",
+    "prior_observed_at": null,
+    "reason": "stale_observation",
+    "release_note": "",
+    "releases": [],
+    "rule": "unavailable",
+    "rule_version": "curve-move.v2",
+    "sentence": "The latest official curve is more than five days old.",
+    "threshold_bp": 3.0
+   },
+   "cuttingboard": {
+    "generated_at": "2026-09-08T12:20:00+00:00",
+    "generation_id": "fictional-only",
+    "outcome": "HALT",
+    "schema_version": "v2",
+    "session_date": "2026-09-08",
+    "system_state": {
+     "outcome": "HALT",
+     "permission": "HALT"
+    }
+   },
+   "derived": [
+    {
+     "adjustment": "split",
+     "baseline": "prior regular close / price return",
+     "expected_freshness": "PRIOR_CLOSE",
+     "formula_version": "v0",
+     "frequency": "daily",
+     "freshness": "PRIOR_CLOSE",
+     "id": "SPY-daily",
+     "identity": {
+      "basis": "split/regular_close",
+      "benchmark": null,
+      "instrument": "SPY",
+      "key": "SPY|daily return|1s|-|split/regular_close",
+      "metric": "daily return",
+      "window": "1s"
+     },
+     "input_ids": [
+      "history-SPY"
+     ],
+     "magnitude": "SMALL",
+     "metric": "daily return",
+     "observed_at": "2026-11-13",
+     "reason": "",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "BACKGROUND",
+     "topic": "SPY",
+     "unit": "%",
+     "value": 0.058286
+    },
+    {
+     "adjustment": "split",
+     "baseline": "twenty completed sessions / price return",
+     "expected_freshness": "PRIOR_CLOSE",
+     "formula_version": "v0",
+     "frequency": "daily",
+     "freshness": "PRIOR_CLOSE",
+     "id": "SPY-r20",
+     "identity": {
+      "basis": "split/regular_close",
+      "benchmark": null,
+      "instrument": "SPY",
+      "key": "SPY|twenty-session return|20s|-|split/regular_close",
+      "metric": "twenty-session return",
+      "window": "20s"
+     },
+     "input_ids": [
+      "history-SPY"
+     ],
+     "magnitude": "LARGE",
+     "metric": "twenty-session return",
+     "observed_at": "2026-11-13",
+     "reason": "",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "BACKGROUND",
+     "topic": "SPY",
+     "unit": "%",
+     "value": 1.178782
+    },
+    {
+     "adjustment": "split",
+     "baseline": "fifty completed regular closes",
+     "expected_freshness": "PRIOR_CLOSE",
+     "formula_version": "v0",
+     "frequency": "daily",
+     "freshness": "PRIOR_CLOSE",
+     "id": "SPY-sma50",
+     "identity": {
+      "basis": "split/regular_close",
+      "benchmark": null,
+      "instrument": "SPY",
+      "key": "SPY|fifty-session average|50s|-|split/regular_close",
+      "metric": "fifty-session average",
+      "window": "50s"
+     },
+     "input_ids": [
+      "history-SPY"
+     ],
+     "magnitude": "NEUTRAL",
+     "metric": "fifty-session average",
+     "observed_at": "2026-11-13",
+     "reason": "",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "BACKGROUND",
+     "topic": "SPY",
+     "unit": "USD",
+     "value": 101.53
+    },
+    {
+     "adjustment": "split",
+     "baseline": "last completed close versus fifty-session average",
+     "expected_freshness": "PRIOR_CLOSE",
+     "formula_version": "v0",
+     "frequency": "daily",
+     "freshness": "PRIOR_CLOSE",
+     "id": "SPY-dma50",
+     "identity": {
+      "basis": "split/regular_close",
+      "benchmark": null,
+      "instrument": "SPY",
+      "key": "SPY|distance from 50DMA|50s|-|split/regular_close",
+      "metric": "distance from 50DMA",
+      "window": "50s"
+     },
+     "input_ids": [
+      "history-SPY"
+     ],
+     "magnitude": "LARGE",
+     "metric": "distance from 50DMA",
+     "observed_at": "2026-11-13",
+     "reason": "",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "BACKGROUND",
+     "topic": "SPY",
+     "unit": "%",
+     "value": 1.447848
+    },
+    {
+     "adjustment": "split",
+     "baseline": "prior regular close / price return",
+     "expected_freshness": "PRIOR_CLOSE",
+     "formula_version": "v0",
+     "frequency": "daily",
+     "freshness": "PRIOR_CLOSE",
+     "id": "QQQ-daily",
+     "identity": {
+      "basis": "split/regular_close",
+      "benchmark": null,
+      "instrument": "QQQ",
+      "key": "QQQ|daily return|1s|-|split/regular_close",
+      "metric": "daily return",
+      "window": "1s"
+     },
+     "input_ids": [
+      "history-QQQ"
+     ],
+     "magnitude": "SMALL",
+     "metric": "daily return",
+     "observed_at": "2026-11-13",
+     "reason": "",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "BACKGROUND",
+     "topic": "QQQ",
+     "unit": "%",
+     "value": 0.148368
+    },
+    {
+     "adjustment": "split",
+     "baseline": "twenty completed sessions / price return",
+     "expected_freshness": "PRIOR_CLOSE",
+     "formula_version": "v0",
+     "frequency": "daily",
+     "freshness": "PRIOR_CLOSE",
+     "id": "QQQ-r20",
+     "identity": {
+      "basis": "split/regular_close",
+      "benchmark": null,
+      "instrument": "QQQ",
+      "key": "QQQ|twenty-session return|20s|-|split/regular_close",
+      "metric": "twenty-session return",
+      "window": "20s"
+     },
+     "input_ids": [
+      "history-QQQ"
+     ],
+     "magnitude": "LARGE",
+     "metric": "twenty-session return",
+     "observed_at": "2026-11-13",
+     "reason": "",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "BACKGROUND",
+     "topic": "QQQ",
+     "unit": "%",
+     "value": 3.053435
+    },
+    {
+     "adjustment": "split",
+     "baseline": "fifty completed regular closes",
+     "expected_freshness": "PRIOR_CLOSE",
+     "formula_version": "v0",
+     "frequency": "daily",
+     "freshness": "PRIOR_CLOSE",
+     "id": "QQQ-sma50",
+     "identity": {
+      "basis": "split/regular_close",
+      "benchmark": null,
+      "instrument": "QQQ",
+      "key": "QQQ|fifty-session average|50s|-|split/regular_close",
+      "metric": "fifty-session average",
+      "window": "50s"
+     },
+     "input_ids": [
+      "history-QQQ"
+     ],
+     "magnitude": "NEUTRAL",
+     "metric": "fifty-session average",
+     "observed_at": "2026-11-13",
+     "reason": "",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "BACKGROUND",
+     "topic": "QQQ",
+     "unit": "USD",
+     "value": 104.08
+    },
+    {
+     "adjustment": "split",
+     "baseline": "last completed close versus fifty-session average",
+     "expected_freshness": "PRIOR_CLOSE",
+     "formula_version": "v0",
+     "frequency": "daily",
+     "freshness": "PRIOR_CLOSE",
+     "id": "QQQ-dma50",
+     "identity": {
+      "basis": "split/regular_close",
+      "benchmark": null,
+      "instrument": "QQQ",
+      "key": "QQQ|distance from 50DMA|50s|-|split/regular_close",
+      "metric": "distance from 50DMA",
+      "window": "50s"
+     },
+     "input_ids": [
+      "history-QQQ"
+     ],
+     "magnitude": "LARGE",
+     "metric": "distance from 50DMA",
+     "observed_at": "2026-11-13",
+     "reason": "",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "BACKGROUND",
+     "topic": "QQQ",
+     "unit": "%",
+     "value": 3.766334
+    },
+    {
+     "adjustment": "split",
+     "baseline": "twenty-session price return minus SPY",
+     "expected_freshness": "PRIOR_CLOSE",
+     "formula_version": "v0",
+     "frequency": "daily",
+     "freshness": "PRIOR_CLOSE",
+     "id": "QQQ-spread20",
+     "identity": {
+      "basis": "split/regular_close",
+      "benchmark": "SPY",
+      "instrument": "QQQ",
+      "key": "QQQ|relative to SPY|20s|SPY|split/regular_close",
+      "metric": "relative to SPY",
+      "window": "20s"
+     },
+     "input_ids": [
+      "history-QQQ",
+      "history-SPY"
+     ],
+     "magnitude": "LARGE",
+     "metric": "relative to SPY",
+     "observed_at": "2026-11-13",
+     "reason": "",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "BACKGROUND",
+     "topic": "QQQ",
+     "unit": "pp",
+     "value": 1.874653
+    },
+    {
+     "adjustment": "split",
+     "baseline": "prior regular close / price return",
+     "expected_freshness": "PRIOR_CLOSE",
+     "formula_version": "v0",
+     "frequency": "daily",
+     "freshness": "PRIOR_CLOSE",
+     "id": "NVDA-daily",
+     "identity": {
+      "basis": "split/regular_close",
+      "benchmark": null,
+      "instrument": "NVDA",
+      "key": "NVDA|daily return|1s|-|split/regular_close",
+      "metric": "daily return",
+      "window": "1s"
+     },
+     "input_ids": [
+      "history-NVDA"
+     ],
+     "magnitude": "NOTABLE",
+     "metric": "daily return",
+     "observed_at": "2026-11-13",
+     "reason": "",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "BACKGROUND",
+     "topic": "NVDA",
+     "unit": "%",
+     "value": 0.433241
+    },
+    {
+     "adjustment": "split",
+     "baseline": "twenty completed sessions / price return",
+     "expected_freshness": "PRIOR_CLOSE",
+     "formula_version": "v0",
+     "frequency": "daily",
+     "freshness": "PRIOR_CLOSE",
+     "id": "NVDA-r20",
+     "identity": {
+      "basis": "split/regular_close",
+      "benchmark": null,
+      "instrument": "NVDA",
+      "key": "NVDA|twenty-session return|20s|-|split/regular_close",
+      "metric": "twenty-session return",
+      "window": "20s"
+     },
+     "input_ids": [
+      "history-NVDA"
+     ],
+     "magnitude": "LARGE",
+     "metric": "twenty-session return",
+     "observed_at": "2026-11-13",
+     "reason": "",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "BACKGROUND",
+     "topic": "NVDA",
+     "unit": "%",
+     "value": 9.44206
+    },
+    {
+     "adjustment": "split",
+     "baseline": "fifty completed regular closes",
+     "expected_freshness": "PRIOR_CLOSE",
+     "formula_version": "v0",
+     "frequency": "daily",
+     "freshness": "PRIOR_CLOSE",
+     "id": "NVDA-sma50",
+     "identity": {
+      "basis": "split/regular_close",
+      "benchmark": null,
+      "instrument": "NVDA",
+      "key": "NVDA|fifty-session average|50s|-|split/regular_close",
+      "metric": "fifty-session average",
+      "window": "50s"
+     },
+     "input_ids": [
+      "history-NVDA"
+     ],
+     "magnitude": "NEUTRAL",
+     "metric": "fifty-session average",
+     "observed_at": "2026-11-13",
+     "reason": "",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "BACKGROUND",
+     "topic": "NVDA",
+     "unit": "USD",
+     "value": 114.025
+    },
+    {
+     "adjustment": "split",
+     "baseline": "last completed close versus fifty-session average",
+     "expected_freshness": "PRIOR_CLOSE",
+     "formula_version": "v0",
+     "frequency": "daily",
+     "freshness": "PRIOR_CLOSE",
+     "id": "NVDA-dma50",
+     "identity": {
+      "basis": "split/regular_close",
+      "benchmark": null,
+      "instrument": "NVDA",
+      "key": "NVDA|distance from 50DMA|50s|-|split/regular_close",
+      "metric": "distance from 50DMA",
+      "window": "50s"
+     },
+     "input_ids": [
+      "history-NVDA"
+     ],
+     "magnitude": "LARGE",
+     "metric": "distance from 50DMA",
+     "observed_at": "2026-11-13",
+     "reason": "",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "BACKGROUND",
+     "topic": "NVDA",
+     "unit": "%",
+     "value": 11.817584
+    },
+    {
+     "adjustment": "split",
+     "baseline": "twenty-session price return minus QQQ",
+     "expected_freshness": "PRIOR_CLOSE",
+     "formula_version": "v0",
+     "frequency": "daily",
+     "freshness": "PRIOR_CLOSE",
+     "id": "NVDA-spread20",
+     "identity": {
+      "basis": "split/regular_close",
+      "benchmark": "QQQ",
+      "instrument": "NVDA",
+      "key": "NVDA|relative to QQQ|20s|QQQ|split/regular_close",
+      "metric": "relative to QQQ",
+      "window": "20s"
+     },
+     "input_ids": [
+      "history-NVDA",
+      "history-QQQ"
+     ],
+     "magnitude": "LARGE",
+     "metric": "relative to QQQ",
+     "observed_at": "2026-11-13",
+     "reason": "",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "BACKGROUND",
+     "topic": "NVDA",
+     "unit": "pp",
+     "value": 6.388625
+    },
+    {
+     "adjustment": "split",
+     "baseline": "prior regular close / price return",
+     "expected_freshness": "PRIOR_CLOSE",
+     "formula_version": "v0",
+     "frequency": "daily",
+     "freshness": "PRIOR_CLOSE",
+     "id": "GLD-daily",
+     "identity": {
+      "basis": "split/regular_close",
+      "benchmark": null,
+      "instrument": "GLD",
+      "key": "GLD|daily return|1s|-|split/regular_close",
+      "metric": "daily return",
+      "window": "1s"
+     },
+     "input_ids": [
+      "history-GLD"
+     ],
+     "magnitude": "SMALL",
+     "metric": "daily return",
+     "observed_at": "2026-11-13",
+     "reason": "",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "BACKGROUND",
+     "topic": "GLD",
+     "unit": "%",
+     "value": 0.113336
+    },
+    {
+     "adjustment": "split",
+     "baseline": "twenty completed sessions / price return",
+     "expected_freshness": "PRIOR_CLOSE",
+     "formula_version": "v0",
+     "frequency": "daily",
+     "freshness": "PRIOR_CLOSE",
+     "id": "GLD-r20",
+     "identity": {
+      "basis": "split/regular_close",
+      "benchmark": null,
+      "instrument": "GLD",
+      "key": "GLD|twenty-session return|20s|-|split/regular_close",
+      "metric": "twenty-session return",
+      "window": "20s"
+     },
+     "input_ids": [
+      "history-GLD"
+     ],
+     "magnitude": "LARGE",
+     "metric": "twenty-session return",
+     "observed_at": "2026-11-13",
+     "reason": "",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "BACKGROUND",
+     "topic": "GLD",
+     "unit": "%",
+     "value": 2.316602
+    },
+    {
+     "adjustment": "split",
+     "baseline": "fifty completed regular closes",
+     "expected_freshness": "PRIOR_CLOSE",
+     "formula_version": "v0",
+     "frequency": "daily",
+     "freshness": "PRIOR_CLOSE",
+     "id": "GLD-sma50",
+     "identity": {
+      "basis": "split/regular_close",
+      "benchmark": null,
+      "instrument": "GLD",
+      "key": "GLD|fifty-session average|50s|-|split/regular_close",
+      "metric": "fifty-session average",
+      "window": "50s"
+     },
+     "input_ids": [
+      "history-GLD"
+     ],
+     "magnitude": "NEUTRAL",
+     "metric": "fifty-session average",
+     "observed_at": "2026-11-13",
+     "reason": "",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "BACKGROUND",
+     "topic": "GLD",
+     "unit": "USD",
+     "value": 103.06
+    },
+    {
+     "adjustment": "split",
+     "baseline": "last completed close versus fifty-session average",
+     "expected_freshness": "PRIOR_CLOSE",
+     "formula_version": "v0",
+     "frequency": "daily",
+     "freshness": "PRIOR_CLOSE",
+     "id": "GLD-dma50",
+     "identity": {
+      "basis": "split/regular_close",
+      "benchmark": null,
+      "instrument": "GLD",
+      "key": "GLD|distance from 50DMA|50s|-|split/regular_close",
+      "metric": "distance from 50DMA",
+      "window": "50s"
+     },
+     "input_ids": [
+      "history-GLD"
+     ],
+     "magnitude": "LARGE",
+     "metric": "distance from 50DMA",
+     "observed_at": "2026-11-13",
+     "reason": "",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "BACKGROUND",
+     "topic": "GLD",
+     "unit": "%",
+     "value": 2.852707
+    },
+    {
+     "adjustment": "split",
+     "baseline": "prior regular close / price return",
+     "expected_freshness": "PRIOR_CLOSE",
+     "formula_version": "v0",
+     "frequency": "daily",
+     "freshness": "PRIOR_CLOSE",
+     "id": "GDX-daily",
+     "identity": {
+      "basis": "split/regular_close",
+      "benchmark": null,
+      "instrument": "GDX",
+      "key": "GDX|daily return|1s|-|split/regular_close",
+      "metric": "daily return",
+      "window": "1s"
+     },
+     "input_ids": [
+      "history-GDX"
+     ],
+     "magnitude": "SMALL",
+     "metric": "daily return",
+     "observed_at": "2026-11-13",
+     "reason": "",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "BACKGROUND",
+     "topic": "GDX",
+     "unit": "%",
+     "value": -0.0408
+    },
+    {
+     "adjustment": "split",
+     "baseline": "twenty completed sessions / price return",
+     "expected_freshness": "PRIOR_CLOSE",
+     "formula_version": "v0",
+     "frequency": "daily",
+     "freshness": "PRIOR_CLOSE",
+     "id": "GDX-r20",
+     "identity": {
+      "basis": "split/regular_close",
+      "benchmark": null,
+      "instrument": "GDX",
+      "key": "GDX|twenty-session return|20s|-|split/regular_close",
+      "metric": "twenty-session return",
+      "window": "20s"
+     },
+     "input_ids": [
+      "history-GDX"
+     ],
+     "magnitude": "NOTABLE",
+     "metric": "twenty-session return",
+     "observed_at": "2026-11-13",
+     "reason": "",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "BACKGROUND",
+     "topic": "GDX",
+     "unit": "%",
+     "value": -0.809717
+    },
+    {
+     "adjustment": "split",
+     "baseline": "fifty completed regular closes",
+     "expected_freshness": "PRIOR_CLOSE",
+     "formula_version": "v0",
+     "frequency": "daily",
+     "freshness": "PRIOR_CLOSE",
+     "id": "GDX-sma50",
+     "identity": {
+      "basis": "split/regular_close",
+      "benchmark": null,
+      "instrument": "GDX",
+      "key": "GDX|fifty-session average|50s|-|split/regular_close",
+      "metric": "fifty-session average",
+      "window": "50s"
+     },
+     "input_ids": [
+      "history-GDX"
+     ],
+     "magnitude": "NEUTRAL",
+     "metric": "fifty-session average",
+     "observed_at": "2026-11-13",
+     "reason": "",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "BACKGROUND",
+     "topic": "GDX",
+     "unit": "USD",
+     "value": 98.98
+    },
+    {
+     "adjustment": "split",
+     "baseline": "last completed close versus fifty-session average",
+     "expected_freshness": "PRIOR_CLOSE",
+     "formula_version": "v0",
+     "frequency": "daily",
+     "freshness": "PRIOR_CLOSE",
+     "id": "GDX-dma50",
+     "identity": {
+      "basis": "split/regular_close",
+      "benchmark": null,
+      "instrument": "GDX",
+      "key": "GDX|distance from 50DMA|50s|-|split/regular_close",
+      "metric": "distance from 50DMA",
+      "window": "50s"
+     },
+     "input_ids": [
+      "history-GDX"
+     ],
+     "magnitude": "NOTABLE",
+     "metric": "distance from 50DMA",
+     "observed_at": "2026-11-13",
+     "reason": "",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "BACKGROUND",
+     "topic": "GDX",
+     "unit": "%",
+     "value": -0.990099
+    },
+    {
+     "adjustment": "split",
+     "baseline": "twenty-session price return minus GLD",
+     "expected_freshness": "PRIOR_CLOSE",
+     "formula_version": "v0",
+     "frequency": "daily",
+     "freshness": "PRIOR_CLOSE",
+     "id": "GDX-spread20",
+     "identity": {
+      "basis": "split/regular_close",
+      "benchmark": "GLD",
+      "instrument": "GDX",
+      "key": "GDX|relative to GLD|20s|GLD|split/regular_close",
+      "metric": "relative to GLD",
+      "window": "20s"
+     },
+     "input_ids": [
+      "history-GDX",
+      "history-GLD"
+     ],
+     "magnitude": "LARGE",
+     "metric": "relative to GLD",
+     "observed_at": "2026-11-13",
+     "reason": "",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "BACKGROUND",
+     "topic": "GDX",
+     "unit": "pp",
+     "value": -3.126319
+    },
+    {
+     "adjustment": "split",
+     "baseline": "prior regular close / price return",
+     "expected_freshness": "PRIOR_CLOSE",
+     "formula_version": "v0",
+     "frequency": "daily",
+     "freshness": "PRIOR_CLOSE",
+     "id": "XLI-daily",
+     "identity": {
+      "basis": "split/regular_close",
+      "benchmark": null,
+      "instrument": "XLI",
+      "key": "XLI|daily return|1s|-|split/regular_close",
+      "metric": "daily return",
+      "window": "1s"
+     },
+     "input_ids": [
+      "history-XLI"
+     ],
+     "magnitude": "LARGE",
+     "metric": "daily return",
+     "observed_at": "2026-11-13",
+     "reason": "",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "BACKGROUND",
+     "topic": "XLI",
+     "unit": "%",
+     "value": 2.020202
+    },
+    {
+     "adjustment": "split",
+     "baseline": "twenty completed sessions / price return",
+     "expected_freshness": "PRIOR_CLOSE",
+     "formula_version": "v0",
+     "frequency": "daily",
+     "freshness": "PRIOR_CLOSE",
+     "id": "XLI-r20",
+     "identity": {
+      "basis": "split/regular_close",
+      "benchmark": null,
+      "instrument": "XLI",
+      "key": "XLI|twenty-session return|20s|-|split/regular_close",
+      "metric": "twenty-session return",
+      "window": "20s"
+     },
+     "input_ids": [
+      "history-XLI"
+     ],
+     "magnitude": "LARGE",
+     "metric": "twenty-session return",
+     "observed_at": "2026-11-13",
+     "reason": "",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "BACKGROUND",
+     "topic": "XLI",
+     "unit": "%",
+     "value": 1.0
+    },
+    {
+     "adjustment": "split",
+     "baseline": "fifty completed regular closes",
+     "expected_freshness": "PRIOR_CLOSE",
+     "formula_version": "v0",
+     "frequency": "daily",
+     "freshness": "PRIOR_CLOSE",
+     "id": "XLI-sma50",
+     "identity": {
+      "basis": "split/regular_close",
+      "benchmark": null,
+      "instrument": "XLI",
+      "key": "XLI|fifty-session average|50s|-|split/regular_close",
+      "metric": "fifty-session average",
+      "window": "50s"
+     },
+     "input_ids": [
+      "history-XLI"
+     ],
+     "magnitude": "NEUTRAL",
+     "metric": "fifty-session average",
+     "observed_at": "2026-11-13",
+     "reason": "",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "BACKGROUND",
+     "topic": "XLI",
+     "unit": "USD",
+     "value": 100.0
+    },
+    {
+     "adjustment": "split",
+     "baseline": "last completed close versus fifty-session average",
+     "expected_freshness": "PRIOR_CLOSE",
+     "formula_version": "v0",
+     "frequency": "daily",
+     "freshness": "PRIOR_CLOSE",
+     "id": "XLI-dma50",
+     "identity": {
+      "basis": "split/regular_close",
+      "benchmark": null,
+      "instrument": "XLI",
+      "key": "XLI|distance from 50DMA|50s|-|split/regular_close",
+      "metric": "distance from 50DMA",
+      "window": "50s"
+     },
+     "input_ids": [
+      "history-XLI"
+     ],
+     "magnitude": "LARGE",
+     "metric": "distance from 50DMA",
+     "observed_at": "2026-11-13",
+     "reason": "",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "BACKGROUND",
+     "topic": "XLI",
+     "unit": "%",
+     "value": 1.0
+    },
+    {
+     "adjustment": "split",
+     "baseline": "last completed session",
+     "expected_freshness": "PRIOR_CLOSE",
+     "formula_version": "v0",
+     "frequency": "daily",
+     "freshness": "PRIOR_CLOSE",
+     "id": "XLI-close",
+     "identity": {
+      "basis": "split/regular_close",
+      "benchmark": null,
+      "instrument": "XLI",
+      "key": "XLI|regular close|1s|-|split/regular_close",
+      "metric": "regular close",
+      "window": "1s"
+     },
+     "input_ids": [
+      "history-XLI"
+     ],
+     "magnitude": "NEUTRAL",
+     "metric": "regular close",
+     "observed_at": "2026-11-13",
+     "reason": "",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "BACKGROUND",
+     "topic": "XLI",
+     "unit": "USD",
+     "value": 101
+    },
+    {
+     "adjustment": "split",
+     "baseline": "twenty-session price return minus SPY",
+     "expected_freshness": "PRIOR_CLOSE",
+     "formula_version": "v0",
+     "frequency": "daily",
+     "freshness": "PRIOR_CLOSE",
+     "id": "XLI-spread20",
+     "identity": {
+      "basis": "split/regular_close",
+      "benchmark": "SPY",
+      "instrument": "XLI",
+      "key": "XLI|relative to SPY|20s|SPY|split/regular_close",
+      "metric": "relative to SPY",
+      "window": "20s"
+     },
+     "input_ids": [
+      "history-XLI",
+      "history-SPY"
+     ],
+     "magnitude": "SMALL",
+     "metric": "relative to SPY",
+     "observed_at": "2026-11-13",
+     "reason": "",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "BACKGROUND",
+     "topic": "XLI",
+     "unit": "pp",
+     "value": -0.178782
+    }
+   ],
+   "events": [],
+   "history": [
+    {
+     "adjustment": "split",
+     "closes": [
+      100,
+      100.06,
+      100.12,
+      100.18,
+      100.24,
+      100.3,
+      100.36,
+      100.42,
+      100.48,
+      100.54,
+      100.6,
+      100.66,
+      100.72,
+      100.78,
+      100.84,
+      100.9,
+      100.96,
+      101.02,
+      101.08,
+      101.14,
+      101.2,
+      101.26,
+      101.32,
+      101.38,
+      101.44,
+      101.5,
+      101.56,
+      101.62,
+      101.68,
+      101.74,
+      101.8,
+      101.86,
+      101.92,
+      101.98,
+      102.04,
+      102.1,
+      102.16,
+      102.22,
+      102.28,
+      102.34,
+      102.4,
+      102.46,
+      102.52,
+      102.58,
+      102.64,
+      102.7,
+      102.76,
+      102.82,
+      102.88,
+      102.94,
+      103
+     ],
+     "dates": [
+      "2026-09-03",
+      "2026-09-04",
+      "2026-09-08",
+      "2026-09-09",
+      "2026-09-10",
+      "2026-09-11",
+      "2026-09-14",
+      "2026-09-15",
+      "2026-09-16",
+      "2026-09-17",
+      "2026-09-18",
+      "2026-09-21",
+      "2026-09-22",
+      "2026-09-23",
+      "2026-09-24",
+      "2026-09-25",
+      "2026-09-28",
+      "2026-09-29",
+      "2026-09-30",
+      "2026-10-01",
+      "2026-10-02",
+      "2026-10-05",
+      "2026-10-06",
+      "2026-10-07",
+      "2026-10-08",
+      "2026-10-09",
+      "2026-10-12",
+      "2026-10-13",
+      "2026-10-14",
+      "2026-10-15",
+      "2026-10-16",
+      "2026-10-19",
+      "2026-10-20",
+      "2026-10-21",
+      "2026-10-22",
+      "2026-10-23",
+      "2026-10-26",
+      "2026-10-27",
+      "2026-10-28",
+      "2026-10-29",
+      "2026-10-30",
+      "2026-11-02",
+      "2026-11-03",
+      "2026-11-04",
+      "2026-11-05",
+      "2026-11-06",
+      "2026-11-09",
+      "2026-11-10",
+      "2026-11-11",
+      "2026-11-12",
+      "2026-11-13"
+     ],
+     "id": "history-SPY",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "session": "regular_close",
+     "source_id": "sample-prices",
+     "symbol": "SPY"
+    },
+    {
+     "adjustment": "split",
+     "closes": [
+      100,
+      100.16,
+      100.32,
+      100.48,
+      100.64,
+      100.8,
+      100.96,
+      101.12,
+      101.28,
+      101.44,
+      101.6,
+      101.76,
+      101.92,
+      102.08,
+      102.24,
+      102.4,
+      102.56,
+      102.72,
+      102.88,
+      103.04,
+      103.2,
+      103.36,
+      103.52,
+      103.68,
+      103.84,
+      104,
+      104.16,
+      104.32,
+      104.48,
+      104.64,
+      104.8,
+      104.96,
+      105.12,
+      105.28,
+      105.44,
+      105.6,
+      105.76,
+      105.92,
+      106.08,
+      106.24,
+      106.4,
+      106.56,
+      106.72,
+      106.88,
+      107.04,
+      107.2,
+      107.36,
+      107.52,
+      107.68,
+      107.84,
+      108
+     ],
+     "dates": [
+      "2026-09-03",
+      "2026-09-04",
+      "2026-09-08",
+      "2026-09-09",
+      "2026-09-10",
+      "2026-09-11",
+      "2026-09-14",
+      "2026-09-15",
+      "2026-09-16",
+      "2026-09-17",
+      "2026-09-18",
+      "2026-09-21",
+      "2026-09-22",
+      "2026-09-23",
+      "2026-09-24",
+      "2026-09-25",
+      "2026-09-28",
+      "2026-09-29",
+      "2026-09-30",
+      "2026-10-01",
+      "2026-10-02",
+      "2026-10-05",
+      "2026-10-06",
+      "2026-10-07",
+      "2026-10-08",
+      "2026-10-09",
+      "2026-10-12",
+      "2026-10-13",
+      "2026-10-14",
+      "2026-10-15",
+      "2026-10-16",
+      "2026-10-19",
+      "2026-10-20",
+      "2026-10-21",
+      "2026-10-22",
+      "2026-10-23",
+      "2026-10-26",
+      "2026-10-27",
+      "2026-10-28",
+      "2026-10-29",
+      "2026-10-30",
+      "2026-11-02",
+      "2026-11-03",
+      "2026-11-04",
+      "2026-11-05",
+      "2026-11-06",
+      "2026-11-09",
+      "2026-11-10",
+      "2026-11-11",
+      "2026-11-12",
+      "2026-11-13"
+     ],
+     "id": "history-QQQ",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "session": "regular_close",
+     "source_id": "sample-prices",
+     "symbol": "QQQ"
+    },
+    {
+     "adjustment": "split",
+     "closes": [
+      100,
+      100.55,
+      101.1,
+      101.65,
+      102.2,
+      102.75,
+      103.3,
+      103.85,
+      104.4,
+      104.95,
+      105.5,
+      106.05,
+      106.6,
+      107.15,
+      107.7,
+      108.25,
+      108.8,
+      109.35,
+      109.9,
+      110.45,
+      111,
+      111.55,
+      112.1,
+      112.65,
+      113.2,
+      113.75,
+      114.3,
+      114.85,
+      115.4,
+      115.95,
+      116.5,
+      117.05,
+      117.6,
+      118.15,
+      118.7,
+      119.25,
+      119.8,
+      120.35,
+      120.9,
+      121.45,
+      122,
+      122.55,
+      123.1,
+      123.65,
+      124.2,
+      124.75,
+      125.3,
+      125.85,
+      126.4,
+      126.95,
+      127.5
+     ],
+     "dates": [
+      "2026-09-03",
+      "2026-09-04",
+      "2026-09-08",
+      "2026-09-09",
+      "2026-09-10",
+      "2026-09-11",
+      "2026-09-14",
+      "2026-09-15",
+      "2026-09-16",
+      "2026-09-17",
+      "2026-09-18",
+      "2026-09-21",
+      "2026-09-22",
+      "2026-09-23",
+      "2026-09-24",
+      "2026-09-25",
+      "2026-09-28",
+      "2026-09-29",
+      "2026-09-30",
+      "2026-10-01",
+      "2026-10-02",
+      "2026-10-05",
+      "2026-10-06",
+      "2026-10-07",
+      "2026-10-08",
+      "2026-10-09",
+      "2026-10-12",
+      "2026-10-13",
+      "2026-10-14",
+      "2026-10-15",
+      "2026-10-16",
+      "2026-10-19",
+      "2026-10-20",
+      "2026-10-21",
+      "2026-10-22",
+      "2026-10-23",
+      "2026-10-26",
+      "2026-10-27",
+      "2026-10-28",
+      "2026-10-29",
+      "2026-10-30",
+      "2026-11-02",
+      "2026-11-03",
+      "2026-11-04",
+      "2026-11-05",
+      "2026-11-06",
+      "2026-11-09",
+      "2026-11-10",
+      "2026-11-11",
+      "2026-11-12",
+      "2026-11-13"
+     ],
+     "id": "history-NVDA",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "session": "regular_close",
+     "source_id": "sample-prices",
+     "symbol": "NVDA"
+    },
+    {
+     "adjustment": "split",
+     "closes": [
+      100,
+      100.12,
+      100.24,
+      100.36,
+      100.48,
+      100.6,
+      100.72,
+      100.84,
+      100.96,
+      101.08,
+      101.2,
+      101.32,
+      101.44,
+      101.56,
+      101.68,
+      101.8,
+      101.92,
+      102.04,
+      102.16,
+      102.28,
+      102.4,
+      102.52,
+      102.64,
+      102.76,
+      102.88,
+      103,
+      103.12,
+      103.24,
+      103.36,
+      103.48,
+      103.6,
+      103.72,
+      103.84,
+      103.96,
+      104.08,
+      104.2,
+      104.32,
+      104.44,
+      104.56,
+      104.68,
+      104.8,
+      104.92,
+      105.04,
+      105.16,
+      105.28,
+      105.4,
+      105.52,
+      105.64,
+      105.76,
+      105.88,
+      106
+     ],
+     "dates": [
+      "2026-09-03",
+      "2026-09-04",
+      "2026-09-08",
+      "2026-09-09",
+      "2026-09-10",
+      "2026-09-11",
+      "2026-09-14",
+      "2026-09-15",
+      "2026-09-16",
+      "2026-09-17",
+      "2026-09-18",
+      "2026-09-21",
+      "2026-09-22",
+      "2026-09-23",
+      "2026-09-24",
+      "2026-09-25",
+      "2026-09-28",
+      "2026-09-29",
+      "2026-09-30",
+      "2026-10-01",
+      "2026-10-02",
+      "2026-10-05",
+      "2026-10-06",
+      "2026-10-07",
+      "2026-10-08",
+      "2026-10-09",
+      "2026-10-12",
+      "2026-10-13",
+      "2026-10-14",
+      "2026-10-15",
+      "2026-10-16",
+      "2026-10-19",
+      "2026-10-20",
+      "2026-10-21",
+      "2026-10-22",
+      "2026-10-23",
+      "2026-10-26",
+      "2026-10-27",
+      "2026-10-28",
+      "2026-10-29",
+      "2026-10-30",
+      "2026-11-02",
+      "2026-11-03",
+      "2026-11-04",
+      "2026-11-05",
+      "2026-11-06",
+      "2026-11-09",
+      "2026-11-10",
+      "2026-11-11",
+      "2026-11-12",
+      "2026-11-13"
+     ],
+     "id": "history-GLD",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "session": "regular_close",
+     "source_id": "sample-prices",
+     "symbol": "GLD"
+    },
+    {
+     "adjustment": "split",
+     "closes": [
+      100,
+      99.96,
+      99.92,
+      99.88,
+      99.84,
+      99.8,
+      99.76,
+      99.72,
+      99.68,
+      99.64,
+      99.6,
+      99.56,
+      99.52,
+      99.48,
+      99.44,
+      99.4,
+      99.36,
+      99.32,
+      99.28,
+      99.24,
+      99.2,
+      99.16,
+      99.12,
+      99.08,
+      99.04,
+      99,
+      98.96,
+      98.92,
+      98.88,
+      98.84,
+      98.8,
+      98.76,
+      98.72,
+      98.68,
+      98.64,
+      98.6,
+      98.56,
+      98.52,
+      98.48,
+      98.44,
+      98.4,
+      98.36,
+      98.32,
+      98.28,
+      98.24,
+      98.2,
+      98.16,
+      98.12,
+      98.08,
+      98.04,
+      98
+     ],
+     "dates": [
+      "2026-09-03",
+      "2026-09-04",
+      "2026-09-08",
+      "2026-09-09",
+      "2026-09-10",
+      "2026-09-11",
+      "2026-09-14",
+      "2026-09-15",
+      "2026-09-16",
+      "2026-09-17",
+      "2026-09-18",
+      "2026-09-21",
+      "2026-09-22",
+      "2026-09-23",
+      "2026-09-24",
+      "2026-09-25",
+      "2026-09-28",
+      "2026-09-29",
+      "2026-09-30",
+      "2026-10-01",
+      "2026-10-02",
+      "2026-10-05",
+      "2026-10-06",
+      "2026-10-07",
+      "2026-10-08",
+      "2026-10-09",
+      "2026-10-12",
+      "2026-10-13",
+      "2026-10-14",
+      "2026-10-15",
+      "2026-10-16",
+      "2026-10-19",
+      "2026-10-20",
+      "2026-10-21",
+      "2026-10-22",
+      "2026-10-23",
+      "2026-10-26",
+      "2026-10-27",
+      "2026-10-28",
+      "2026-10-29",
+      "2026-10-30",
+      "2026-11-02",
+      "2026-11-03",
+      "2026-11-04",
+      "2026-11-05",
+      "2026-11-06",
+      "2026-11-09",
+      "2026-11-10",
+      "2026-11-11",
+      "2026-11-12",
+      "2026-11-13"
+     ],
+     "id": "history-GDX",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "session": "regular_close",
+     "source_id": "sample-prices",
+     "symbol": "GDX"
+    },
+    {
+     "adjustment": "split",
+     "closes": [
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      99,
+      101
+     ],
+     "dates": [
+      "2026-09-03",
+      "2026-09-04",
+      "2026-09-08",
+      "2026-09-09",
+      "2026-09-10",
+      "2026-09-11",
+      "2026-09-14",
+      "2026-09-15",
+      "2026-09-16",
+      "2026-09-17",
+      "2026-09-18",
+      "2026-09-21",
+      "2026-09-22",
+      "2026-09-23",
+      "2026-09-24",
+      "2026-09-25",
+      "2026-09-28",
+      "2026-09-29",
+      "2026-09-30",
+      "2026-10-01",
+      "2026-10-02",
+      "2026-10-05",
+      "2026-10-06",
+      "2026-10-07",
+      "2026-10-08",
+      "2026-10-09",
+      "2026-10-12",
+      "2026-10-13",
+      "2026-10-14",
+      "2026-10-15",
+      "2026-10-16",
+      "2026-10-19",
+      "2026-10-20",
+      "2026-10-21",
+      "2026-10-22",
+      "2026-10-23",
+      "2026-10-26",
+      "2026-10-27",
+      "2026-10-28",
+      "2026-10-29",
+      "2026-10-30",
+      "2026-11-02",
+      "2026-11-03",
+      "2026-11-04",
+      "2026-11-05",
+      "2026-11-06",
+      "2026-11-09",
+      "2026-11-10",
+      "2026-11-11",
+      "2026-11-12",
+      "2026-11-13"
+     ],
+     "id": "history-XLI",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "session": "regular_close",
+     "source_id": "sample-prices",
+     "symbol": "XLI"
+    }
+   ],
+   "history_errors": [],
+   "lookback": {
+    "GDX": {
+     "r20": "available",
+     "sessions": 51,
+     "sma50": "available"
+    },
+    "GLD": {
+     "r20": "available",
+     "sessions": 51,
+     "sma50": "available"
+    },
+    "NVDA": {
+     "r20": "available",
+     "sessions": 51,
+     "sma50": "available"
+    },
+    "QQQ": {
+     "r20": "available",
+     "sessions": 51,
+     "sma50": "available"
+    },
+    "SPY": {
+     "r20": "available",
+     "sessions": 51,
+     "sma50": "available"
+    },
+    "XLI": {
+     "r20": "available",
+     "sessions": 51,
+     "sma50": "available"
+    }
+   },
+   "observations": [
+    {
+     "baseline": "previous daily Treasury-style observation",
+     "expected_freshness": "PRIOR_CLOSE",
+     "frequency": "daily",
+     "freshness": "STALE",
+     "id": "treasury-2y",
+     "identity": {
+      "basis": "previous daily Treasury-style observation",
+      "benchmark": null,
+      "instrument": "US 2Y",
+      "key": "US 2Y|daily par yield|1d|-|previous daily Treasury-style observation",
+      "metric": "daily par yield",
+      "window": "1d"
+     },
+     "metric": "daily par yield",
+     "observed_at": "2026-09-04",
+     "reason": "daily background older than seven calendar days",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-rates",
+     "status": "STALE",
+     "topic": "US 2Y",
+     "unit": "% yield",
+     "value": null
+    },
+    {
+     "baseline": "previous daily Treasury-style observation",
+     "expected_freshness": "PRIOR_CLOSE",
+     "frequency": "daily",
+     "freshness": "STALE",
+     "id": "treasury-2y-change",
+     "identity": {
+      "basis": "previous daily Treasury-style observation",
+      "benchmark": null,
+      "instrument": "US 2Y",
+      "key": "US 2Y|daily yield change|1d|-|previous daily Treasury-style observation",
+      "metric": "daily yield change",
+      "window": "1d"
+     },
+     "metric": "daily yield change",
+     "observed_at": "2026-09-04",
+     "reason": "daily background older than seven calendar days",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-rates",
+     "status": "STALE",
+     "topic": "US 2Y",
+     "unit": "bp",
+     "value": null
+    },
+    {
+     "baseline": "previous daily Treasury-style observation",
+     "expected_freshness": "PRIOR_CLOSE",
+     "frequency": "daily",
+     "freshness": "STALE",
+     "id": "treasury-10y",
+     "identity": {
+      "basis": "previous daily Treasury-style observation",
+      "benchmark": null,
+      "instrument": "US 10Y",
+      "key": "US 10Y|daily par yield|1d|-|previous daily Treasury-style observation",
+      "metric": "daily par yield",
+      "window": "1d"
+     },
+     "metric": "daily par yield",
+     "observed_at": "2026-09-04",
+     "reason": "daily background older than seven calendar days",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-rates",
+     "status": "STALE",
+     "topic": "US 10Y",
+     "unit": "% yield",
+     "value": null
+    },
+    {
+     "baseline": "previous daily Treasury-style observation",
+     "expected_freshness": "PRIOR_CLOSE",
+     "frequency": "daily",
+     "freshness": "STALE",
+     "id": "treasury-10y-change",
+     "identity": {
+      "basis": "previous daily Treasury-style observation",
+      "benchmark": null,
+      "instrument": "US 10Y",
+      "key": "US 10Y|daily yield change|1d|-|previous daily Treasury-style observation",
+      "metric": "daily yield change",
+      "window": "1d"
+     },
+     "metric": "daily yield change",
+     "observed_at": "2026-09-04",
+     "reason": "daily background older than seven calendar days",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-rates",
+     "status": "STALE",
+     "topic": "US 10Y",
+     "unit": "bp",
+     "value": null
+    },
+    {
+     "baseline": "Alpaca IEX latest trade versus previous regular close",
+     "expected_freshness": "LIVE",
+     "frequency": "intraday",
+     "freshness": "LIVE",
+     "id": "XLB-intraday",
+     "identity": {
+      "basis": "Alpaca IEX latest trade versus previous regular close",
+      "benchmark": null,
+      "instrument": "XLB",
+      "key": "XLB|premarket return|intraday|-|Alpaca IEX latest trade versus previous regular close",
+      "metric": "premarket return",
+      "window": "intraday"
+     },
+     "metric": "premarket return",
+     "observed_at": "2026-11-16T15:01:00+00:00",
+     "reason": "feed=IEX; latest trade timestamp; prior close 2026-11-13 regular session",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "AVAILABLE",
+     "topic": "XLB",
+     "unit": "%",
+     "value": -0.9
+    },
+    {
+     "baseline": "Alpaca IEX latest trade versus previous regular close",
+     "expected_freshness": "LIVE",
+     "frequency": "intraday",
+     "freshness": "LIVE",
+     "id": "XLC-intraday",
+     "identity": {
+      "basis": "Alpaca IEX latest trade versus previous regular close",
+      "benchmark": null,
+      "instrument": "XLC",
+      "key": "XLC|premarket return|intraday|-|Alpaca IEX latest trade versus previous regular close",
+      "metric": "premarket return",
+      "window": "intraday"
+     },
+     "metric": "premarket return",
+     "observed_at": "2026-11-16T15:01:00+00:00",
+     "reason": "feed=IEX; latest trade timestamp; prior close 2026-11-13 regular session",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "AVAILABLE",
+     "topic": "XLC",
+     "unit": "%",
+     "value": -0.7
+    },
+    {
+     "baseline": "Alpaca IEX latest trade versus previous regular close",
+     "expected_freshness": "LIVE",
+     "frequency": "intraday",
+     "freshness": "LIVE",
+     "id": "XLE-intraday",
+     "identity": {
+      "basis": "Alpaca IEX latest trade versus previous regular close",
+      "benchmark": null,
+      "instrument": "XLE",
+      "key": "XLE|premarket return|intraday|-|Alpaca IEX latest trade versus previous regular close",
+      "metric": "premarket return",
+      "window": "intraday"
+     },
+     "metric": "premarket return",
+     "observed_at": "2026-11-16T15:01:00+00:00",
+     "reason": "feed=IEX; latest trade timestamp; prior close 2026-11-13 regular session",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "AVAILABLE",
+     "topic": "XLE",
+     "unit": "%",
+     "value": -0.5
+    },
+    {
+     "baseline": "Alpaca IEX latest trade versus previous regular close",
+     "expected_freshness": "LIVE",
+     "frequency": "intraday",
+     "freshness": "LIVE",
+     "id": "XLF-intraday",
+     "identity": {
+      "basis": "Alpaca IEX latest trade versus previous regular close",
+      "benchmark": null,
+      "instrument": "XLF",
+      "key": "XLF|premarket return|intraday|-|Alpaca IEX latest trade versus previous regular close",
+      "metric": "premarket return",
+      "window": "intraday"
+     },
+     "metric": "premarket return",
+     "observed_at": "2026-11-16T15:01:00+00:00",
+     "reason": "feed=IEX; latest trade timestamp; prior close 2026-11-13 regular session",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "AVAILABLE",
+     "topic": "XLF",
+     "unit": "%",
+     "value": -0.4
+    },
+    {
+     "baseline": "Alpaca IEX latest trade versus previous regular close",
+     "expected_freshness": "LIVE",
+     "frequency": "intraday",
+     "freshness": "LIVE",
+     "id": "XLI-intraday",
+     "identity": {
+      "basis": "Alpaca IEX latest trade versus previous regular close",
+      "benchmark": null,
+      "instrument": "XLI",
+      "key": "XLI|premarket return|intraday|-|Alpaca IEX latest trade versus previous regular close",
+      "metric": "premarket return",
+      "window": "intraday"
+     },
+     "metric": "premarket return",
+     "observed_at": "2026-11-16T15:01:00+00:00",
+     "reason": "feed=IEX; latest trade timestamp; prior close 2026-11-13 regular session",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "AVAILABLE",
+     "topic": "XLI",
+     "unit": "%",
+     "value": -0.3
+    },
+    {
+     "baseline": "Alpaca IEX latest trade versus previous regular close",
+     "expected_freshness": "LIVE",
+     "frequency": "intraday",
+     "freshness": "LIVE",
+     "id": "XLK-intraday",
+     "identity": {
+      "basis": "Alpaca IEX latest trade versus previous regular close",
+      "benchmark": null,
+      "instrument": "XLK",
+      "key": "XLK|premarket return|intraday|-|Alpaca IEX latest trade versus previous regular close",
+      "metric": "premarket return",
+      "window": "intraday"
+     },
+     "metric": "premarket return",
+     "observed_at": "2026-11-16T15:01:00+00:00",
+     "reason": "feed=IEX; latest trade timestamp; prior close 2026-11-13 regular session",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "AVAILABLE",
+     "topic": "XLK",
+     "unit": "%",
+     "value": -0.256
+    },
+    {
+     "baseline": "Alpaca IEX latest trade versus previous regular close",
+     "expected_freshness": "LIVE",
+     "frequency": "intraday",
+     "freshness": "LIVE",
+     "id": "XLP-intraday",
+     "identity": {
+      "basis": "Alpaca IEX latest trade versus previous regular close",
+      "benchmark": null,
+      "instrument": "XLP",
+      "key": "XLP|premarket return|intraday|-|Alpaca IEX latest trade versus previous regular close",
+      "metric": "premarket return",
+      "window": "intraday"
+     },
+     "metric": "premarket return",
+     "observed_at": "2026-11-16T15:01:00+00:00",
+     "reason": "feed=IEX; latest trade timestamp; prior close 2026-11-13 regular session",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "AVAILABLE",
+     "topic": "XLP",
+     "unit": "%",
+     "value": 0.1
+    },
+    {
+     "baseline": "Alpaca IEX latest trade versus previous regular close",
+     "expected_freshness": "LIVE",
+     "frequency": "intraday",
+     "freshness": "LIVE",
+     "id": "XLRE-intraday",
+     "identity": {
+      "basis": "Alpaca IEX latest trade versus previous regular close",
+      "benchmark": null,
+      "instrument": "XLRE",
+      "key": "XLRE|premarket return|intraday|-|Alpaca IEX latest trade versus previous regular close",
+      "metric": "premarket return",
+      "window": "intraday"
+     },
+     "metric": "premarket return",
+     "observed_at": "2026-11-16T15:01:00+00:00",
+     "reason": "feed=IEX; latest trade timestamp; prior close 2026-11-13 regular session",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "AVAILABLE",
+     "topic": "XLRE",
+     "unit": "%",
+     "value": 0.2
+    },
+    {
+     "baseline": "Alpaca IEX latest trade versus previous regular close",
+     "expected_freshness": "LIVE",
+     "frequency": "intraday",
+     "freshness": "LIVE",
+     "id": "XLU-intraday",
+     "identity": {
+      "basis": "Alpaca IEX latest trade versus previous regular close",
+      "benchmark": null,
+      "instrument": "XLU",
+      "key": "XLU|premarket return|intraday|-|Alpaca IEX latest trade versus previous regular close",
+      "metric": "premarket return",
+      "window": "intraday"
+     },
+     "metric": "premarket return",
+     "observed_at": "2026-11-16T15:01:00+00:00",
+     "reason": "feed=IEX; latest trade timestamp; prior close 2026-11-13 regular session",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "AVAILABLE",
+     "topic": "XLU",
+     "unit": "%",
+     "value": 0.3
+    },
+    {
+     "baseline": "Alpaca IEX latest trade versus previous regular close",
+     "expected_freshness": "LIVE",
+     "frequency": "intraday",
+     "freshness": "LIVE",
+     "id": "XLV-intraday",
+     "identity": {
+      "basis": "Alpaca IEX latest trade versus previous regular close",
+      "benchmark": null,
+      "instrument": "XLV",
+      "key": "XLV|premarket return|intraday|-|Alpaca IEX latest trade versus previous regular close",
+      "metric": "premarket return",
+      "window": "intraday"
+     },
+     "metric": "premarket return",
+     "observed_at": "2026-11-16T15:01:00+00:00",
+     "reason": "feed=IEX; latest trade timestamp; prior close 2026-11-13 regular session",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "AVAILABLE",
+     "topic": "XLV",
+     "unit": "%",
+     "value": 0.4
+    },
+    {
+     "baseline": "Alpaca IEX latest trade versus previous regular close",
+     "expected_freshness": "LIVE",
+     "frequency": "intraday",
+     "freshness": "LIVE",
+     "id": "XLY-intraday",
+     "identity": {
+      "basis": "Alpaca IEX latest trade versus previous regular close",
+      "benchmark": null,
+      "instrument": "XLY",
+      "key": "XLY|premarket return|intraday|-|Alpaca IEX latest trade versus previous regular close",
+      "metric": "premarket return",
+      "window": "intraday"
+     },
+     "metric": "premarket return",
+     "observed_at": "2026-11-16T15:01:00+00:00",
+     "reason": "feed=IEX; latest trade timestamp; prior close 2026-11-13 regular session",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "AVAILABLE",
+     "topic": "XLY",
+     "unit": "%",
+     "value": 0.5
+    },
+    {
+     "baseline": "Alpaca IEX latest trade versus previous regular close",
+     "expected_freshness": "LIVE",
+     "frequency": "intraday",
+     "freshness": "LIVE",
+     "id": "SPY-intraday",
+     "identity": {
+      "basis": "Alpaca IEX latest trade versus previous regular close",
+      "benchmark": null,
+      "instrument": "SPY",
+      "key": "SPY|premarket return|intraday|-|Alpaca IEX latest trade versus previous regular close",
+      "metric": "premarket return",
+      "window": "intraday"
+     },
+     "metric": "premarket return",
+     "observed_at": "2026-11-16T15:01:00+00:00",
+     "reason": "feed=IEX; latest trade timestamp; prior close 2026-11-13 regular session",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "AVAILABLE",
+     "topic": "SPY",
+     "unit": "%",
+     "value": -1.1262545242
+    },
+    {
+     "baseline": "Alpaca IEX latest trade versus previous regular close",
+     "expected_freshness": "LIVE",
+     "frequency": "intraday",
+     "freshness": "LIVE",
+     "id": "QQQ-intraday",
+     "identity": {
+      "basis": "Alpaca IEX latest trade versus previous regular close",
+      "benchmark": null,
+      "instrument": "QQQ",
+      "key": "QQQ|premarket return|intraday|-|Alpaca IEX latest trade versus previous regular close",
+      "metric": "premarket return",
+      "window": "intraday"
+     },
+     "metric": "premarket return",
+     "observed_at": "2026-11-16T15:01:00+00:00",
+     "reason": "feed=IEX; latest trade timestamp; prior close 2026-11-13 regular session",
+     "retrieved_at": "2026-11-16T15:01:30+00:00",
+     "source_id": "sample-prices",
+     "status": "AVAILABLE",
+     "topic": "QQQ",
+     "unit": "%",
+     "value": -2.011
+    }
+   ],
+   "previous": null,
+   "rates": {
+    "chart": [],
+    "compensation": {},
+    "funding": {
+     "effr": null,
+     "explainer": "SOFR is the overnight rate on loans backed by Treasury collateral (repo); EFFR is the overnight rate banks pay to borrow reserves without collateral. Both are published by the New York Fed the next business day; neither is an intraday market rate.",
+     "sofr": null,
+     "spread": null,
+     "trend": []
+    },
+    "horizons": {},
+    "kind": "rates_history",
+    "leadership": [],
+    "nominal_ok": false,
+    "notes": [],
+    "observed_at": null,
+    "previous_curve": null,
+    "real": {},
+    "real_ok": false,
+    "rule_version": "rates-history.v1",
+    "spreads": {},
+    "volatility": null
+   },
+   "rates_history": {},
+   "run": {
+    "checkpoint": "OPEN_30M",
+    "mode": "SAMPLE",
+    "run_id": "live-open_30m",
+    "session": {
+     "checkpoint": "OPEN_30M",
+     "close": "2026-11-16T21:00:00+00:00",
+     "date": "2026-11-16",
+     "meaningful_premarket": false,
+     "next_session": "2026-11-16",
+     "open": "2026-11-16T14:30:00+00:00",
+     "previous_session": "2026-11-13",
+     "scheduled_checkpoint_at": "2026-11-16T15:00:00+00:00",
+     "session_gap": false,
+     "trading_day": true
+    },
+    "target_time": "2026-11-16T15:01:30+00:00"
+   },
+   "schema_version": "market-brief.evidence.v0",
+   "sector_leadership": {
+    "bottom": [
+     {
+      "adjustment": "split",
+      "baseline": "twenty-session price return minus SPY",
+      "expected_freshness": "PRIOR_CLOSE",
+      "formula_version": "v0",
+      "frequency": "daily",
+      "freshness": "PRIOR_CLOSE",
+      "id": "XLI-spread20",
+      "identity": {
+       "basis": "split/regular_close",
+       "benchmark": "SPY",
+       "instrument": "XLI",
+       "key": "XLI|relative to SPY|20s|SPY|split/regular_close",
+       "metric": "relative to SPY",
+       "window": "20s"
+      },
+      "input_ids": [
+       "history-XLI",
+       "history-SPY"
+      ],
+      "magnitude": "SMALL",
+      "metric": "relative to SPY",
+      "observed_at": "2026-11-13",
+      "reason": "",
+      "retrieved_at": "2026-11-16T15:01:30+00:00",
+      "source_id": "sample-prices",
+      "status": "BACKGROUND",
+      "topic": "XLI",
+      "unit": "pp",
+      "value": -0.178782
+     }
+    ],
+    "top": [
+     {
+      "adjustment": "split",
+      "baseline": "twenty-session price return minus SPY",
+      "expected_freshness": "PRIOR_CLOSE",
+      "formula_version": "v0",
+      "frequency": "daily",
+      "freshness": "PRIOR_CLOSE",
+      "id": "XLI-spread20",
+      "identity": {
+       "basis": "split/regular_close",
+       "benchmark": "SPY",
+       "instrument": "XLI",
+       "key": "XLI|relative to SPY|20s|SPY|split/regular_close",
+       "metric": "relative to SPY",
+       "window": "20s"
+      },
+      "input_ids": [
+       "history-XLI",
+       "history-SPY"
+      ],
+      "magnitude": "SMALL",
+      "metric": "relative to SPY",
+      "observed_at": "2026-11-13",
+      "reason": "",
+      "retrieved_at": "2026-11-16T15:01:30+00:00",
+      "source_id": "sample-prices",
+      "status": "BACKGROUND",
+      "topic": "XLI",
+      "unit": "pp",
+      "value": -0.178782
+     }
+    ]
+   },
+   "sources": [
+    {
+     "coverage_date": "2026-09-08",
+     "coverage_symbols": null,
+     "data_delay": null,
+     "expected_freshness": "PRIOR_CLOSE",
+     "feed": null,
+     "id": "sample-prices",
+     "kind": "price",
+     "llm_allowed": true,
+     "name": "Fictional equity closes",
+     "plan": null,
+     "provider": null,
+     "reason": "Fictional fixture",
+     "retention_allowed": true,
+     "retrieved_at": "2026-09-08T12:45:00+00:00",
+     "status": "AVAILABLE",
+     "url": "https://example.invalid/sample-prices"
+    },
+    {
+     "coverage_date": "2026-09-08",
+     "coverage_symbols": null,
+     "data_delay": null,
+     "expected_freshness": "PRIOR_CLOSE",
+     "feed": null,
+     "id": "sample-rates",
+     "kind": "economic_series",
+     "llm_allowed": true,
+     "name": "Fictional daily yields",
+     "plan": null,
+     "provider": null,
+     "reason": "Fictional fixture",
+     "retention_allowed": true,
+     "retrieved_at": "2026-09-08T12:45:00+00:00",
+     "status": "AVAILABLE",
+     "url": "https://example.invalid/sample-rates"
+    },
+    {
+     "coverage_date": "2026-09-08",
+     "coverage_symbols": null,
+     "data_delay": null,
+     "expected_freshness": "DATED",
+     "feed": null,
+     "id": "bls",
+     "kind": "calendar",
+     "llm_allowed": true,
+     "name": "Fictional bls schedule",
+     "plan": null,
+     "provider": null,
+     "reason": "Fictional fixture",
+     "retention_allowed": true,
+     "retrieved_at": "2026-09-08T12:45:00+00:00",
+     "status": "AVAILABLE",
+     "url": "https://example.invalid/bls"
+    },
+    {
+     "coverage_date": "2026-09-08",
+     "coverage_symbols": null,
+     "data_delay": null,
+     "expected_freshness": "DATED",
+     "feed": null,
+     "id": "bea",
+     "kind": "calendar",
+     "llm_allowed": true,
+     "name": "Fictional bea schedule",
+     "plan": null,
+     "provider": null,
+     "reason": "Fictional fixture",
+     "retention_allowed": true,
+     "retrieved_at": "2026-09-08T12:45:00+00:00",
+     "status": "AVAILABLE",
+     "url": "https://example.invalid/bea"
+    },
+    {
+     "coverage_date": "2026-09-08",
+     "coverage_symbols": null,
+     "data_delay": null,
+     "expected_freshness": "DATED",
+     "feed": null,
+     "id": "fed-calendar",
+     "kind": "calendar",
+     "llm_allowed": true,
+     "name": "Fictional fed-calendar schedule",
+     "plan": null,
+     "provider": null,
+     "reason": "Fictional fixture",
+     "retention_allowed": true,
+     "retrieved_at": "2026-09-08T12:45:00+00:00",
+     "status": "AVAILABLE",
+     "url": "https://example.invalid/fed-calendar"
+    }
+   ]
+  },
+  "repairs": [
+   {
+    "path": "watches[2]",
+    "reason": "cites evidence outside the packet",
+    "record": {
+     "hypothesis": "withheld"
+    }
+   }
+  ]
+ },
+ "record": {
+  "attention": [
+   {
+    "date": "2026-11-13",
+    "evidence_ids": [
+     "NVDA-spread20"
+    ],
+    "id": "attention-NVDA-spread",
+    "reason": "Material twenty-session return spread versus QQQ",
+    "symbol": "NVDA"
+   },
+   {
+    "date": "2026-11-13",
+    "evidence_ids": [
+     "XLI-sma50",
+     "XLI-close"
+    ],
+    "id": "attention-XLI-cross",
+    "reason": "Daily close crossed up through its moving average",
+    "symbol": "XLI"
+   }
+  ],
+  "content_hash": "9a4d9328f704af5cb87408f8cefe7689b5b7b7c1bb642be0120096fb64a76b1c",
+  "continuity": {
+   "changed": 0,
+   "comparisons": 0,
+   "repeated": 0
+  },
+  "evidence": {
+   "GDX-daily": {
+    "baseline": "prior regular close / price return",
+    "formula_version": "v0",
+    "frequency": "daily",
+    "id": "GDX-daily",
+    "input_ids": [
+     "history-GDX"
+    ],
+    "magnitude": "SMALL",
+    "metric": "daily return",
+    "observed_at": "2026-11-13",
+    "retrieved_at": "2026-11-16T15:01:30+00:00",
+    "source_id": "sample-prices",
+    "status": "BACKGROUND",
+    "topic": "GDX",
+    "unit": "%",
+    "value": -0.0408
+   },
+   "GDX-spread20": {
+    "baseline": "twenty-session price return minus GLD",
+    "formula_version": "v0",
+    "frequency": "daily",
+    "id": "GDX-spread20",
+    "input_ids": [
+     "history-GDX",
+     "history-GLD"
+    ],
+    "magnitude": "LARGE",
+    "metric": "relative to GLD",
+    "observed_at": "2026-11-13",
+    "retrieved_at": "2026-11-16T15:01:30+00:00",
+    "source_id": "sample-prices",
+    "status": "BACKGROUND",
+    "topic": "GDX",
+    "unit": "pp",
+    "value": -3.126319
+   },
+   "GLD-daily": {
+    "baseline": "prior regular close / price return",
+    "formula_version": "v0",
+    "frequency": "daily",
+    "id": "GLD-daily",
+    "input_ids": [
+     "history-GLD"
+    ],
+    "magnitude": "SMALL",
+    "metric": "daily return",
+    "observed_at": "2026-11-13",
+    "retrieved_at": "2026-11-16T15:01:30+00:00",
+    "source_id": "sample-prices",
+    "status": "BACKGROUND",
+    "topic": "GLD",
+    "unit": "%",
+    "value": 0.113336
+   },
+   "NVDA-spread20": {
+    "baseline": "twenty-session price return minus QQQ",
+    "formula_version": "v0",
+    "frequency": "daily",
+    "id": "NVDA-spread20",
+    "input_ids": [
+     "history-NVDA",
+     "history-QQQ"
+    ],
+    "magnitude": "LARGE",
+    "metric": "relative to QQQ",
+    "observed_at": "2026-11-13",
+    "retrieved_at": "2026-11-16T15:01:30+00:00",
+    "source_id": "sample-prices",
+    "status": "BACKGROUND",
+    "topic": "NVDA",
+    "unit": "pp",
+    "value": 6.388625
+   },
+   "QQQ-daily": {
+    "baseline": "prior regular close / price return",
+    "formula_version": "v0",
+    "frequency": "daily",
+    "id": "QQQ-daily",
+    "input_ids": [
+     "history-QQQ"
+    ],
+    "magnitude": "SMALL",
+    "metric": "daily return",
+    "observed_at": "2026-11-13",
+    "retrieved_at": "2026-11-16T15:01:30+00:00",
+    "source_id": "sample-prices",
+    "status": "BACKGROUND",
+    "topic": "QQQ",
+    "unit": "%",
+    "value": 0.148368
+   },
+   "QQQ-spread20": {
+    "baseline": "twenty-session price return minus SPY",
+    "formula_version": "v0",
+    "frequency": "daily",
+    "id": "QQQ-spread20",
+    "input_ids": [
+     "history-QQQ",
+     "history-SPY"
+    ],
+    "magnitude": "LARGE",
+    "metric": "relative to SPY",
+    "observed_at": "2026-11-13",
+    "retrieved_at": "2026-11-16T15:01:30+00:00",
+    "source_id": "sample-prices",
+    "status": "BACKGROUND",
+    "topic": "QQQ",
+    "unit": "pp",
+    "value": 1.874653
+   },
+   "SPY-daily": {
+    "baseline": "prior regular close / price return",
+    "formula_version": "v0",
+    "frequency": "daily",
+    "id": "SPY-daily",
+    "input_ids": [
+     "history-SPY"
+    ],
+    "magnitude": "SMALL",
+    "metric": "daily return",
+    "observed_at": "2026-11-13",
+    "retrieved_at": "2026-11-16T15:01:30+00:00",
+    "source_id": "sample-prices",
+    "status": "BACKGROUND",
+    "topic": "SPY",
+    "unit": "%",
+    "value": 0.058286
+   },
+   "XLI-close": {
+    "baseline": "last completed session",
+    "formula_version": "v0",
+    "frequency": "daily",
+    "id": "XLI-close",
+    "input_ids": [
+     "history-XLI"
+    ],
+    "magnitude": "NEUTRAL",
+    "metric": "regular close",
+    "observed_at": "2026-11-13",
+    "retrieved_at": "2026-11-16T15:01:30+00:00",
+    "source_id": "sample-prices",
+    "status": "BACKGROUND",
+    "topic": "XLI",
+    "unit": "USD",
+    "value": 101
+   },
+   "XLI-sma50": {
+    "baseline": "fifty completed regular closes",
+    "formula_version": "v0",
+    "frequency": "daily",
+    "id": "XLI-sma50",
+    "input_ids": [
+     "history-XLI"
+    ],
+    "magnitude": "NEUTRAL",
+    "metric": "fifty-session average",
+    "observed_at": "2026-11-13",
+    "retrieved_at": "2026-11-16T15:01:30+00:00",
+    "source_id": "sample-prices",
+    "status": "BACKGROUND",
+    "topic": "XLI",
+    "unit": "USD",
+    "value": 100.0
+   }
+  },
+  "horizons": [
+   {
+    "declared": "OPENING_HOUR",
+    "expires_at": "2026-11-16T15:30:00+00:00",
+    "expires_session": "2026-11-16",
+    "phrase": "Through the opening hour"
+   },
+   {
+    "declared": "NEXT_CLOSE",
+    "expires_at": "2026-11-16T21:00:00+00:00",
+    "expires_session": "2026-11-16",
+    "phrase": "Into the close"
+   }
+  ],
+  "kind": "interpretation",
+  "market_state": {
+   "rows": {
+    "QQQ": {
+     "baseline": "Alpaca IEX latest trade versus previous regular close",
+     "freshness": "LIVE",
+     "id": "QQQ-intraday",
+     "metric": "premarket return",
+     "observed_at": "2026-11-16T15:01:00+00:00",
+     "prior_close": "2026-11-13",
+     "source_id": "sample-prices",
+     "status": "AVAILABLE",
+     "topic": "QQQ",
+     "unit": "%",
+     "value": -2.011
+    },
+    "SPY": {
+     "baseline": "Alpaca IEX latest trade versus previous regular close",
+     "freshness": "LIVE",
+     "id": "SPY-intraday",
+     "metric": "premarket return",
+     "observed_at": "2026-11-16T15:01:00+00:00",
+     "prior_close": "2026-11-13",
+     "source_id": "sample-prices",
+     "status": "AVAILABLE",
+     "topic": "SPY",
+     "unit": "%",
+     "value": -1.1262545242
+    },
+    "XLB": {
+     "baseline": "Alpaca IEX latest trade versus previous regular close",
+     "freshness": "LIVE",
+     "id": "XLB-intraday",
+     "metric": "premarket return",
+     "observed_at": "2026-11-16T15:01:00+00:00",
+     "prior_close": "2026-11-13",
+     "source_id": "sample-prices",
+     "status": "AVAILABLE",
+     "topic": "XLB",
+     "unit": "%",
+     "value": -0.9
+    },
+    "XLC": {
+     "baseline": "Alpaca IEX latest trade versus previous regular close",
+     "freshness": "LIVE",
+     "id": "XLC-intraday",
+     "metric": "premarket return",
+     "observed_at": "2026-11-16T15:01:00+00:00",
+     "prior_close": "2026-11-13",
+     "source_id": "sample-prices",
+     "status": "AVAILABLE",
+     "topic": "XLC",
+     "unit": "%",
+     "value": -0.7
+    },
+    "XLE": {
+     "baseline": "Alpaca IEX latest trade versus previous regular close",
+     "freshness": "LIVE",
+     "id": "XLE-intraday",
+     "metric": "premarket return",
+     "observed_at": "2026-11-16T15:01:00+00:00",
+     "prior_close": "2026-11-13",
+     "source_id": "sample-prices",
+     "status": "AVAILABLE",
+     "topic": "XLE",
+     "unit": "%",
+     "value": -0.5
+    },
+    "XLF": {
+     "baseline": "Alpaca IEX latest trade versus previous regular close",
+     "freshness": "LIVE",
+     "id": "XLF-intraday",
+     "metric": "premarket return",
+     "observed_at": "2026-11-16T15:01:00+00:00",
+     "prior_close": "2026-11-13",
+     "source_id": "sample-prices",
+     "status": "AVAILABLE",
+     "topic": "XLF",
+     "unit": "%",
+     "value": -0.4
+    },
+    "XLI": {
+     "baseline": "Alpaca IEX latest trade versus previous regular close",
+     "freshness": "LIVE",
+     "id": "XLI-intraday",
+     "metric": "premarket return",
+     "observed_at": "2026-11-16T15:01:00+00:00",
+     "prior_close": "2026-11-13",
+     "source_id": "sample-prices",
+     "status": "AVAILABLE",
+     "topic": "XLI",
+     "unit": "%",
+     "value": -0.3
+    },
+    "XLK": {
+     "baseline": "Alpaca IEX latest trade versus previous regular close",
+     "freshness": "LIVE",
+     "id": "XLK-intraday",
+     "metric": "premarket return",
+     "observed_at": "2026-11-16T15:01:00+00:00",
+     "prior_close": "2026-11-13",
+     "source_id": "sample-prices",
+     "status": "AVAILABLE",
+     "topic": "XLK",
+     "unit": "%",
+     "value": -0.256
+    },
+    "XLP": {
+     "baseline": "Alpaca IEX latest trade versus previous regular close",
+     "freshness": "LIVE",
+     "id": "XLP-intraday",
+     "metric": "premarket return",
+     "observed_at": "2026-11-16T15:01:00+00:00",
+     "prior_close": "2026-11-13",
+     "source_id": "sample-prices",
+     "status": "AVAILABLE",
+     "topic": "XLP",
+     "unit": "%",
+     "value": 0.1
+    },
+    "XLRE": {
+     "baseline": "Alpaca IEX latest trade versus previous regular close",
+     "freshness": "LIVE",
+     "id": "XLRE-intraday",
+     "metric": "premarket return",
+     "observed_at": "2026-11-16T15:01:00+00:00",
+     "prior_close": "2026-11-13",
+     "source_id": "sample-prices",
+     "status": "AVAILABLE",
+     "topic": "XLRE",
+     "unit": "%",
+     "value": 0.2
+    },
+    "XLU": {
+     "baseline": "Alpaca IEX latest trade versus previous regular close",
+     "freshness": "LIVE",
+     "id": "XLU-intraday",
+     "metric": "premarket return",
+     "observed_at": "2026-11-16T15:01:00+00:00",
+     "prior_close": "2026-11-13",
+     "source_id": "sample-prices",
+     "status": "AVAILABLE",
+     "topic": "XLU",
+     "unit": "%",
+     "value": 0.3
+    },
+    "XLV": {
+     "baseline": "Alpaca IEX latest trade versus previous regular close",
+     "freshness": "LIVE",
+     "id": "XLV-intraday",
+     "metric": "premarket return",
+     "observed_at": "2026-11-16T15:01:00+00:00",
+     "prior_close": "2026-11-13",
+     "source_id": "sample-prices",
+     "status": "AVAILABLE",
+     "topic": "XLV",
+     "unit": "%",
+     "value": 0.4
+    },
+    "XLY": {
+     "baseline": "Alpaca IEX latest trade versus previous regular close",
+     "freshness": "LIVE",
+     "id": "XLY-intraday",
+     "metric": "premarket return",
+     "observed_at": "2026-11-16T15:01:00+00:00",
+     "prior_close": "2026-11-13",
+     "source_id": "sample-prices",
+     "status": "AVAILABLE",
+     "topic": "XLY",
+     "unit": "%",
+     "value": 0.5
+    }
+   },
+   "rule": "market-state.v1",
+   "session_date": "2026-11-16",
+   "target_time": "2026-11-16T15:01:30+00:00"
+  },
+  "narrative": {
+   "attention": [
+    {
+     "id": "attention-NVDA-spread",
+     "why": "NVDA's relative leadership matters because it tests whether growth participation extends beyond the broad benchmark."
+    },
+    {
+     "id": "attention-XLI-cross",
+     "why": "XLI's moving-average transition matters because cyclical participation can confirm or weaken the growth-led map."
+    }
+   ],
+   "banner": {
+    "class": "INTERPRETATION",
+    "evidence_ids": [
+     "QQQ-daily",
+     "SPY-daily",
+     "treasury-2y-change"
+    ],
+    "label": "MIXED",
+    "limitation": "A fictional prior-close map, with no current premarket prices or broad-market breadth.",
+    "title": "Growth has the lead. Confirmation is still missing."
+   },
+   "changes": [],
+   "character": {
+    "evidence_ids": [
+     "QQQ-daily",
+     "SPY-daily",
+     "treasury-2y-change",
+     "treasury-10y-change"
+    ],
+    "text": "A growth-led, mixed fictional map: the benchmark edge sits with QQQ while the curve and metals send conflicting signals."
+   },
+   "mode": "SAMPLE",
+   "relationships": [
+    {
+     "assessment": "new",
+     "carried_id": null,
+     "evidence_ids": [
+      "QQQ-daily",
+      "SPY-daily",
+      "QQQ-spread20"
+     ],
+     "instruments": [
+      "QQQ",
+      "SPY"
+     ],
+     "reason": "",
+     "statement": "Growth leads the broad benchmark on the prior session and the twenty-session window."
+    },
+    {
+     "assessment": "new",
+     "carried_id": null,
+     "evidence_ids": [
+      "GLD-daily",
+      "GDX-daily",
+      "GDX-spread20"
+     ],
+     "instruments": [
+      "GLD",
+      "GDX"
+     ],
+     "reason": "",
+     "statement": "Miners are not confirming the metal fund's strength."
+    }
+   ],
+   "schema_version": "market-brief.narrative.v2",
+   "sections": {
+    "attention": [],
+    "cuttingboard": [],
+    "equities": [
+     {
+      "alternative": "",
+      "class": "INTERPRETATION",
+      "evidence_ids": [
+       "QQQ-daily",
+       "SPY-daily"
+      ],
+      "text": "QQQ's prior-session return was {{QQQ-daily}}, compared with {{SPY-daily}} for SPY. The sample suggests a growth preference, while exchange breadth and index weights remain unavailable.",
+      "uncertainty": ""
+     }
+    ],
+    "events": [
+     {
+      "alternative": "",
+      "class": "INTERPRETATION",
+      "evidence_ids": [
+       "sample-event"
+      ],
+      "text": "The fictional survey is a scheduled observation point. Its result and survey consensus are absent, so there is no basis to characterize a surprise or to assign it a price effect.",
+      "uncertainty": ""
+     }
+    ],
+    "macro": [
+     {
+      "alternative": "Different duration exposure and company-specific effects may explain some of the contrast.",
+      "class": "INTERPRETATION",
+      "evidence_ids": [
+       "treasury-2y-change",
+       "treasury-10y-change",
+       "GLD-daily",
+       "GDX-daily"
+      ],
+      "text": "The front-end move was {{treasury-2y-change}}, against {{treasury-10y-change}} at the longer end. Calling that simply lower rates would hide the curve's divergence. The gold fund and miners also moved in opposite directions.",
+      "uncertainty": "These are dated daily observations, not evidence of a premarket reaction."
+     }
+    ]
+   },
+   "summary": [
+    {
+     "alternative": "",
+     "class": "INTERPRETATION",
+     "evidence_ids": [
+      "QQQ-daily",
+      "SPY-daily",
+      "NVDA-spread20"
+     ],
+     "text": "In this fictional sample, growth has an edge over the broad equity benchmark. QQQ finished ahead of SPY, while the selected mega-cap's longer-window advance was stronger still. That is a useful place to start an opening watch, while breadth remains unmeasured.",
+     "uncertainty": ""
+    },
+    {
+     "alternative": "",
+     "class": "INTERPRETATION",
+     "evidence_ids": [
+      "treasury-2y-change",
+      "treasury-10y-change",
+      "GLD-daily",
+      "GDX-daily"
+     ],
+     "text": "The useful tension is beneath the headline: front-end yields eased while the longer end rose, and the gold fund advanced while miners slipped. Those relationships leave confirmation as the next check rather than a single risk-on story.",
+     "uncertainty": ""
+    }
+   ],
+   "take": {
+    "class": "INTERPRETATION",
+    "evidence_ids": [
+     "treasury-2y-change",
+     "treasury-10y-change",
+     "GDX-spread20",
+     "QQQ-spread20"
+    ],
+    "text": "The tension is in the curve and metals, not in growth's 20-session lead over SPY, which stands at {{QQQ-spread20}}."
+   },
+   "watch_updates": [],
+   "watches": [
+    {
+     "class": "WATCH",
+     "condition": "If growth retains its lead after regular trading begins, check whether participation extends beyond the selected mega-cap.",
+     "confirmation": "More independently observed sectors improve on synchronized comparisons.",
+     "contradiction": "The benchmark lead persists while participation narrows.",
+     "evidence_ids": [
+      "QQQ-daily",
+      "SPY-daily",
+      "NVDA-spread20"
+     ],
+     "horizon": "OPENING_HOUR"
+    },
+    {
+     "class": "WATCH",
+     "condition": "Revisit the gold fund and miners on the same return horizon.",
+     "confirmation": "Miners join the metal fund's strength.",
+     "contradiction": "Miner weakness persists despite firmness in the gold fund.",
+     "evidence_ids": [
+      "GLD-daily",
+      "GDX-daily",
+      "GDX-spread20"
+     ],
+     "horizon": "NEXT_CLOSE"
+    }
+   ]
+  },
+  "origin": {
+   "app_version": "0.0.0-contract",
+   "checkpoint": "OPEN_30M",
+   "commissioning": false,
+   "context_hash": "156c90580a966bdb7898630d9a0bf7ee390f0f4ed5436e842b3a2e5480213848",
+   "evidence_hash": "0ec0817d7e13c621cf638e48b3b82303f8d727f6988d6104e2689471b43ee842",
+   "experiment": false,
+   "mode": "SAMPLE",
+   "narrative_hash": "ab57ca45cc0adff02bc47ddfcf3bcd9bffadf9e7de5eb67dd3bbbc223cc03a82",
+   "run_id": "live-open_30m",
+   "session_date": "2026-11-16",
+   "target_time": "2026-11-16T15:01:30+00:00"
+  },
+  "prior_state": {
+   "anchors": {},
+   "reason": "",
+   "status": "available",
+   "unpublished": [],
+   "watches": [
+    {
+     "confirmation": "QQQ stays near {{QQQ-daily}}.",
+     "contradiction": "QQQ falls below {{QQQ-daily}}.",
+     "evaluability": "assessable",
+     "evidence_refs": [
+      "QQQ-daily"
+     ],
+     "horizon": {
+      "expires_at": "2026-11-16T21:00:00+00:00",
+      "phrase": "Through the close"
+     },
+     "hypothesis": "QQQ holds {{QQQ-daily}}.",
+     "id": "watch-from-premarket",
+     "lifecycle": "active"
+    }
+   ]
+  },
+  "schema_version": "market-brief.continuity.v1",
+  "session": {
+   "close": "2026-11-16T21:00:00+00:00",
+   "date": "2026-11-16",
+   "evidence_cutoff": "2026-11-16T15:01:30+00:00",
+   "previous_session": "2026-11-13"
+  },
+  "withheld": [
+   {
+    "path": "watches[2]",
+    "reason": "a rule of the evidence contract"
+   }
+  ]
+ }
+}

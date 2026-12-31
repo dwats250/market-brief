@@ -102,5 +102,13 @@ def _optional_inputs():
 
 
 def pytest_terminal_summary(terminalreporter):
-    """One line naming the optional inputs present, so the skip count is explained by the run itself (TD-10)."""
+    """One line naming the optional inputs present, so the skip count is explained by the run itself (TD-10), and one
+    for each reason tests did not run: `-q` alone gives a number, which nobody can judge."""
     terminalreporter.write_line(f"optional test inputs: {_optional_inputs()}")
+    reasons = {}
+    for report in terminalreporter.stats.get("skipped", ()):
+        why = report.longrepr[2] if isinstance(report.longrepr, tuple) else str(report.longrepr)
+        why = why.removeprefix("Skipped: ").split(": /")[0][:140]
+        reasons[why] = reasons.get(why, 0) + 1
+    for why, count in sorted(reasons.items(), key=lambda item: -item[1]):
+        terminalreporter.write_line(f"NOT RUN {count}: {why}")

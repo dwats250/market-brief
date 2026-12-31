@@ -7,7 +7,6 @@ every behaviour is a flag in the `analysis` section of `config/experiments.json`
 | Flag | Default | What it changes when on |
 |---|---|---|
 | `context_projection` | `false` | The user message of a synthesis request uses the exact tabular layout below. The saved `analyst_context.json`, its hash, `supplied_ids` and the validator are unchanged. The attempt record gains `context_projection: "tabular"` (absent means canonical). Re-admission rebuilds the request from the recorded layout, not from today's flag. |
-| `usage_record` | `false` | Each synthesis attempt that received a response gains `usage_record` (`docs/inference-usage.md`), on the OpenRouter route and on the Claude CLI fallback route, including a paid rejection. |
 | `session_basis_labels` | `false` | The analyst's context names a regular-session or after-hours intraday print as such (`session return`, not `premarket return`); the metric string alone reads `premarket return` for every intraday print (B-3). Nothing else in the row changes. |
 | `depth_fields` | `false` | The narrative contract becomes `market-brief.narrative.v3` with a required `depth` object, the system prompt gains `prompts/synthesis-depth.md`, the validator enforces the depth rules, and the standing read is carried to the next edition. Specified in `docs/analytical-depth-schema.md`. The attempt record gains `depth_fields: true`. |
 
@@ -42,7 +41,7 @@ property over every retained archive when present).
 
 Re-admission (B-15): `cli.data_only_fallback` rebuilds the request from the attempt's recorded `context_projection`
 and `depth_fields`, never from today's flag; an unknown recorded layout is refused with a reason. Claude CLI route
-(B-16): the attempt records the layout and a `usage_record`, as the OpenRouter route does.
+(B-16): the attempt records the layout, as the OpenRouter route does.
 
 One finding: run metadata also has `synthesis_projection` (`full` / `bounded`). It is a different thing (which
 payload was selected, not how it is laid out), it is only written and never read, and it does not record the layout.

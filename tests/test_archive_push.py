@@ -24,6 +24,8 @@ import zipfile
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 import pytest
 from test_cadence import TUE, day  # noqa: F401  (fixture)
@@ -797,7 +799,8 @@ class GitHTTP(BaseHTTPRequestHandler):
     """git's own smart-HTTP backend behind Basic authentication: the shape of a private GitHub repository."""
 
     def serve(self):
-        self.server.seen.append(self.headers.get("Authorization"))
+        if (self.headers.get("User-Agent") or "").startswith("git/"):  # a program on the machine may probe open ports
+            self.server.seen.append(self.headers.get("Authorization"))
         if self.headers.get("Authorization") != f"basic {BASIC}":
             self.send_response(401)
             self.send_header("WWW-Authenticate", 'Basic realm="archive"')
@@ -837,7 +840,11 @@ def private_remote(tmp_path):
     server.root, server.seen = root, []
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    yield server, f"http://127.0.0.1:{server.server_address[1]}/archive.git", root / "archive.git"
+    url = f"http://127.0.0.1:{server.server_address[1]}/archive.git"
+    # Another program on the machine may look at the new port first, as one did on 2026-12-22: not the archive's doing.
+    with pytest.raises(HTTPError, match="401"):
+        urlopen(Request(url, headers={"User-Agent": "a port scanner"}), timeout=30)
+    yield server, url, root / "archive.git"
     server.shutdown()
     thread.join(timeout=5)
 

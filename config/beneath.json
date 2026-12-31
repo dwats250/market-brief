@@ -1,6 +1,6 @@
 {
   "schema": "mb-beneath-config/1",
-  "note": "Days on which a fund's price may be lowered by a payout, for `market_brief.beneath` only: on such a day the fund is not read at all, and that day is left out of its own history. status: scheduled (the issuer's schedule, or its own list of what it paid), possible (the issuer reserves the date) or unconfirmed (no issuer document). Inside `covered` the listed days are all we know of; outside it a fund is silent on every day of its `window`, and on every day at all when it has none. `never` marks a fund for which no payout is known or expected. Separate from config/ex_dates.json, which speaks to readers and the analyst about funds the page shows.",
+  "note": "Days on which a fund's price may be lowered by a payout, for `market_brief.beneath`, and for `payout_coverage` where config/ex_dates.json does not name the fund: on such a day the fund is not read at all, and that day is left out of its own history. status: scheduled (the issuer's schedule, or its own list of what it paid), possible (the issuer reserves the date) or unconfirmed (no issuer document). Inside `covered` the listed days are all we know of; after it a fund whose dates come from its issuer's schedule is silent on every day, until the next dates are entered; any other fund, and every fund before `covered` begins, is silent on every day of its `window` (one, or a list), and on every day at all when it has none. `never` marks a fund for which no payout is known or expected. Separate from config/ex_dates.json, which speaks to readers and the analyst about funds the page shows. The five country funds are read by `payout_coverage` alone: no rule of `beneath` names them. `admitted_at` is when an entry was added; without it, when its source was read. `window_admitted_at`: from then on the months alone were held, before the source was read.",
   "sources": {
     "ishares-schedule": {
       "kind": "issuer_schedule",
@@ -52,21 +52,33 @@
         "2026-12-18": "scheduled",
         "2026-12-31": "possible"
       },
-      "window": {
-        "months": [
-          3,
-          6,
-          9,
-          12
-        ],
-        "days": [
-          15,
-          21
-        ]
-      }
+      "window": [
+        {
+          "months": [
+            3,
+            6,
+            9,
+            12
+          ],
+          "days": [
+            15,
+            21
+          ]
+        },
+        {
+          "months": [
+            12
+          ],
+          "days": [
+            22,
+            31
+          ]
+        }
+      ]
     },
     "RSP": {
       "source": "invesco-rsp-paid",
+      "window_admitted_at": "2026-12-22T19:54:42+00:00",
       "covered": [
         "2026-08-20",
         "2026-12-30"
@@ -271,6 +283,7 @@
     },
     "UUP": {
       "source": "invesco-uup-paid",
+      "window_admitted_at": "2026-12-22T19:54:42+00:00",
       "covered": [
         "2026-08-20",
         "2026-12-30"
@@ -321,6 +334,85 @@
     "SLV": {
       "source": "policy",
       "never": true
+    },
+    "EWY": {
+      "source": "ishares-schedule",
+      "covered": [
+        "2026-06-01",
+        "2028-06-30"
+      ],
+      "admitted_at": "2026-12-23T06:45:00+00:00",
+      "dates": {
+        "2026-12-15": "scheduled",
+        "2026-12-30": "possible",
+        "2027-12-14": "scheduled",
+        "2027-12-30": "possible"
+      }
+    },
+    "EWT": {
+      "source": "ishares-schedule",
+      "covered": [
+        "2026-06-01",
+        "2028-06-30"
+      ],
+      "admitted_at": "2026-12-23T06:45:00+00:00",
+      "dates": {
+        "2026-12-15": "scheduled",
+        "2026-12-30": "possible",
+        "2027-12-14": "scheduled",
+        "2027-12-30": "possible"
+      }
+    },
+    "EWJ": {
+      "source": "ishares-schedule",
+      "covered": [
+        "2026-06-01",
+        "2028-06-30"
+      ],
+      "admitted_at": "2026-12-23T06:45:00+00:00",
+      "dates": {
+        "2026-06-15": "scheduled",
+        "2026-12-15": "scheduled",
+        "2026-12-30": "possible",
+        "2027-06-10": "scheduled",
+        "2027-12-14": "scheduled",
+        "2027-12-30": "possible",
+        "2028-06-13": "scheduled"
+      }
+    },
+    "EWH": {
+      "source": "ishares-schedule",
+      "covered": [
+        "2026-06-01",
+        "2028-06-30"
+      ],
+      "admitted_at": "2026-12-23T06:45:00+00:00",
+      "dates": {
+        "2026-06-15": "scheduled",
+        "2026-12-15": "scheduled",
+        "2026-12-30": "possible",
+        "2027-06-10": "scheduled",
+        "2027-12-14": "scheduled",
+        "2027-12-30": "possible",
+        "2028-06-13": "scheduled"
+      }
+    },
+    "EWG": {
+      "source": "ishares-schedule",
+      "covered": [
+        "2026-06-01",
+        "2028-06-30"
+      ],
+      "admitted_at": "2026-12-23T06:45:00+00:00",
+      "dates": {
+        "2026-06-15": "scheduled",
+        "2026-12-15": "scheduled",
+        "2026-12-30": "possible",
+        "2027-06-10": "scheduled",
+        "2027-12-14": "scheduled",
+        "2027-12-30": "possible",
+        "2028-06-13": "scheduled"
+      }
     }
   },
   "history": {

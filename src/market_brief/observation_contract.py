@@ -290,7 +290,8 @@ def price_basis(row):
         adjusted = "_less_distribution" if row.get("adjustment") == "split_dividend" else ""
         return f"{base}_{stage or 'unplaced'}{adjusted}"
     if source == "alpaca-daily" and row.get("adjustment"):
-        return f"{base}_{row['adjustment']}_adjusted"
+        exchanges = "_all_us_exchanges" if row.get("close_feed") else ""  # never differenced with IEX's own closes
+        return f"{base}{exchanges}_{row['adjustment']}_adjusted"
     return base
 
 

@@ -7,7 +7,7 @@ from statistics import fmean
 import exchange_calendars as xcals
 
 from .curve import derive_curve
-from .evidence import finite, timestamp
+from .evidence import ALL_EXCHANGES, SECTOR_FLOOR, finite, timestamp
 from .rates import derive_rates
 
 DEFAULT_MAGNITUDE_THRESHOLDS = {
@@ -128,13 +128,17 @@ def derive(packet, universe, thresholds=None):
         except (ValueError, TypeError, KeyError) as exc:
             packet["history_errors"].append(f"{sym}: invalid/incomplete historical context ({exc})")
     def add(sym, suffix, metric, value, unit, baseline, h, inputs=None):
+        # Closes of all US exchanges are another basis than IEX's own: in the row's words and in its identity.
+        official = h.get("feed") == ALL_EXCHANGES
+        baseline += ", closes of all US exchanges" if official else ""
         row = dict(id=f"{sym}-{suffix}", topic=sym, metric=metric, value=round(value, 6),
                    unit=unit, baseline=baseline, observed_at=h["dates"][-1],
                    retrieved_at=h["retrieved_at"], source_id=h["source_id"],
                    frequency="daily", status="BACKGROUND", reason="", formula_version="v0",
                    input_ids=inputs or [h["id"]], adjustment=h["adjustment"],
                    freshness="PRIOR_CLOSE", expected_freshness="PRIOR_CLOSE",
-                   magnitude=magnitude(value, unit, thresholds))
+                   magnitude=magnitude(value, unit, thresholds),
+                   **(dict(close_feed=ALL_EXCHANGES) if official else {}))
         packet["derived"].append(row)
         return row["id"]
     for sym, (h, m) in histories.items():
@@ -172,6 +176,8 @@ def derive(packet, universe, thresholds=None):
     sector_rows = [r for r in packet["derived"] if r["topic"] in sectors
                    and r["metric"] == "relative to SPY"]
     sector_rows.sort(key=lambda row: row["value"], reverse=True)
+    if len(sector_rows) < SECTOR_FLOOR:
+        sector_rows = []  # the best and weakest of a few are not the leaders and laggards of the market
     packet["sector_leadership"] = dict(top=sector_rows[:3], bottom=list(reversed(sector_rows[-3:])))
     derive_curve(packet, thresholds)
     derive_rates(packet, (thresholds or DEFAULT_MAGNITUDE_THRESHOLDS)["bp"]["SMALL"])

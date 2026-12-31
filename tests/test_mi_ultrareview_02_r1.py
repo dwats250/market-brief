@@ -538,13 +538,13 @@ def reference_section(text, name):
 
 
 DOCUMENTS = {
-    "on": json.dumps({"flags": {"macro_relationships": True}, "analysis": {"usage_record": True}}),
-    "off": json.dumps({"flags": {"macro_relationships": False}, "analysis": {"usage_record": False}}),
-    "string-true": json.dumps({"flags": {"macro_relationships": "true"}, "analysis": {"usage_record": "true"}}),
-    "one": json.dumps({"flags": {"macro_relationships": 1}, "analysis": {"usage_record": 1}}),
+    "on": json.dumps({"flags": {"macro_relationships": True}, "analysis": {"session_basis_labels": True}}),
+    "off": json.dumps({"flags": {"macro_relationships": False}, "analysis": {"session_basis_labels": False}}),
+    "string-true": json.dumps({"flags": {"macro_relationships": "true"}, "analysis": {"session_basis_labels": "true"}}),
+    "one": json.dumps({"flags": {"macro_relationships": 1}, "analysis": {"session_basis_labels": 1}}),
     "sections-missing": json.dumps({"version": "v1"}),
     "sections-null": json.dumps({"flags": None, "analysis": None}),
-    "sections-lists": json.dumps({"flags": ["macro_relationships"], "analysis": ["usage_record"]}),
+    "sections-lists": json.dumps({"flags": ["macro_relationships"], "analysis": ["session_basis_labels"]}),
     "root-list": "[]",
     "root-string": '"flags"',
     "not-json": "{flags: true",
@@ -565,7 +565,7 @@ def test_the_one_reader_gives_every_flag_the_value_the_earlier_parsers_gave(tmp_
     assert amon_macro.enabled() is (flags.get("macro_relationships") is True) is experiments.enabled(amon_macro.FLAG)
     for flag in experiments.ANALYSIS_FLAGS:
         assert experiments.analysis_enabled(flag) is (analysis.get(flag) is True)
-    assert experiments.analysis_enabled("usage_record", path) is (analysis.get("usage_record") is True)
+    assert experiments.analysis_enabled("session_basis_labels", path) is (analysis.get("session_basis_labels") is True)
 
 
 def test_a_flag_edit_is_seen_by_the_next_read(tmp_path, monkeypatch):
@@ -575,9 +575,9 @@ def test_a_flag_edit_is_seen_by_the_next_read(tmp_path, monkeypatch):
     assert amon_macro.enabled() is False and experiments.active() == []
     path.write_text(DOCUMENTS["on"])
     assert amon_macro.enabled() is True and experiments.active() == ["macro_relationships"]
-    assert experiments.analysis_enabled("usage_record") is True
+    assert experiments.analysis_enabled("session_basis_labels") is True
     path.unlink()
-    assert amon_macro.enabled() is False and experiments.analysis_enabled("usage_record") is False
+    assert amon_macro.enabled() is False and experiments.analysis_enabled("session_basis_labels") is False
 
 
 def test_the_macro_flag_follows_the_registry_and_unknown_names_still_raise():

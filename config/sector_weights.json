@@ -1,0 +1,28 @@
+{
+  "schema": "mb-sector-weights/1",
+  "fund": "SPY",
+  "as_of": "2026-09-30",
+  "filed": "2026-11-25",
+  "max_age_days": 190,
+  "companies": 503,
+  "note": "Percent of the trust in each sector on `as_of`, under the name of that sector's fund. For ESTIMATES only (`market_brief.halves`). The weights are the filing's; the sector of each share is not in it: a public list of October 2026, completed by hand for thirteen shares. Rebuild with tools/sector_weights.py when the next filing is out.",
+  "source": {
+    "document": "Form N-PORT-P, SPDR S&P 500 ETF Trust",
+    "accession": "0001410368-26-123764",
+    "url": "https://www.sec.gov/Archives/edgar/data/884394/000141036826123764/primary_doc.xml",
+    "sha256": "ecebbcc4a3b06225e54095d7c2eda12a4e4c9d46a512e8c2c923f8630af924ec"
+  },
+  "sectors": {
+    "XLB": 1.699,
+    "XLC": 9.943,
+    "XLE": 3.395,
+    "XLF": 11.397,
+    "XLI": 8.047,
+    "XLK": 39.699,
+    "XLP": 4.365,
+    "XLRE": 1.696,
+    "XLU": 1.879,
+    "XLV": 9.254,
+    "XLY": 8.596
+  }
+}

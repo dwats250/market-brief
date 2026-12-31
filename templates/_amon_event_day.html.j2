@@ -1,0 +1,20 @@
+{#- Fed decision days (MI-EDITORIAL-04, dated flag event_day): only what `event_day.view` hands over, in the classes
+    the accepted page already styles, so no stylesheet goes with it.
+      ahead(e)  one event in What matters next: a decision at its head, minutes below the day's releases
+      since(s)  the prints either side of the statement, in the grammar of the since-the-read figure
+      notice(n, carried, read)  one line under the deck pointing at either; on a page that carries an earlier read,
+                the read's own clock stands beside the statement's -#}
+{%- macro notice(n, carried, read) -%}
+<p class="fine" id="fed-notice"><b>{{ n.lead }}</b> · {{ n.when }}.{% if n.same_day and carried and read %} The read on this page is from {{ read.value }}.{% endif %} {% if n.link %}<a href="#{{ n.anchor }}">{{ n.link }}</a>{% else %}{{ n.text }}{% endif %}</p>
+{%- endmacro -%}
+{%- macro ahead(e) -%}
+{% if e.first %}<div class="para" id="fed-ahead"><b>{{ e.title }}</b> · {{ e.when }}</div><p class="fine">{{ e.text }}</p>{% else %}<ul class="events" id="fed-ahead"><li><b>{{ e.title }}</b>{{ e.when }}<small>{{ e.text }}</small></li></ul>{% endif %}
+{%- endmacro -%}
+
+{%- macro since(s) -%}
+<aside class="standouts" id="fed-statement" aria-labelledby="fed-statement-title"><p class="ah-label" id="fed-statement-title">Since the Fed statement<span>{{ s.clock }}</span></p>
+<p>{% if s.decision %}<a href="#{{ s.decision.anchor }}">{{ s.decision.text }}</a>{% else %}<a href="#{{ s.item.anchor }}">{{ s.item.title }}</a>. The decision itself is not collected here.{% endif %}</p>
+<figure class="signed since-read" style="margin:14px 0 0" aria-labelledby="fed-prints-title"><figcaption id="fed-prints-title"><b>{{ s.title }}</b><span>{{ s.basis }}</span></figcaption>
+<div class="signed-rows" role="img" aria-label="{{ s.summary }}; signed changes on one scale with a common zero.">{% for r in s.rows %}<div class="signed-row"><span class="who">{{ r.topic }}{% if r.note %}<small>{{ r.note }}</small>{% endif %}</span><span class="track" aria-hidden="true"><i class="zero" style="left:{{ '%.2f'|format(s.zero) }}%"></i><i class="bar {{ r.tone }}" style="left:{{ '%.2f'|format(r.start) }}%;width:{{ '%.2f'|format([r.length, 0.6]|max) }}%"></i><i class="then" style="left:{{ '%.2f'|format(r.tick) }}%"></i></span>{% if r.anchor_id %}<a class="value direction-{{ r.direction }}" href="#{{ r.anchor_id }}">{{ r.now_display }}<small>{{ r.then_display }}</small></a>{% else %}<span class="value direction-{{ r.direction }}">{{ r.now_display }}<small>{{ r.then_display }}</small></span>{% endif %}</div>{% endfor %}</div></figure>
+{% if s.premarket %}<p>{{ s.premarket }}</p>{% endif %}<p class="fine">{{ s.note }}</p>{% if s.rates %}<p class="fine">{{ s.rates }}</p>{% endif %}</aside>
+{%- endmacro -%}

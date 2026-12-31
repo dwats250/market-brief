@@ -5,6 +5,7 @@
   "release_page_encoding": false,
   "cpi_prior_month": false,
   "fed_target_range": false,
+  "bea_values": false,
   "wired": [
     "Treasury daily yield XML",
     "Treasury daily real (TIPS) yield XML",

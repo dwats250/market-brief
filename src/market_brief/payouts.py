@@ -44,7 +44,7 @@ from datetime import date
 import exchange_calendars as xcals
 
 from . import ex_dates, experiments
-from .evidence import ET, ROOT, SECTOR_ETFS, USABLE, finite, timestamp
+from .evidence import ET, ROOT, SECTOR_ETFS, SECTOR_FLOOR, USABLE, finite, timestamp
 from .metrics import dma_distance
 
 CONFIG = ROOT / "config/payouts.json"
@@ -289,7 +289,7 @@ def _build(packet, table, as_of, dates_path):
     if as_of and as_of > target:
         record["hindsight"] = as_of.isoformat()
     change = dict(payouts=record)
-    if ranked == COUNTED:
+    if ranked == COUNTED and len(sectors) >= SECTOR_FLOOR:
         order = sorted(sectors, key=lambda row: rows.get(row["id"], row).get("with_payout", row["value"]), reverse=True)
         change["sector_leadership"] = dict(top=order[:3], bottom=list(reversed(order[-3:])))
     attention, changed = _triggers(packet["attention"], derived, rows)

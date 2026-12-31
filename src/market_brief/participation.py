@@ -41,6 +41,7 @@ from pathlib import Path
 
 from .evidence import ET, ROOT, metric_identity
 from .observation_contract import finite
+from .own_prints import previous
 
 SCHEMA = "mi-participation-digest/1"
 SCHEMA2 = "mi-participation-digest/2"
@@ -112,6 +113,15 @@ def _identity_ok(digest):
             and digest.get("checkpoint") in LAB_CHECKPOINTS)
 
 
+def _older_close(digest):
+    """Whether the digest says its changes are measured from another close than the session before its own."""
+    found = re.findall(r"\d{4}-\d{2}-\d{2}", digest["basis"]["baseline"])
+    try:
+        return bool(found) and set(found) != {previous(digest["session_date"])}
+    except (KeyError, TypeError, ValueError):
+        return False  # no session to compare with: E_SESSION_DATE speaks for it
+
+
 def _bound(digest, brief_checkpoint):
     """The digest's checkpoint is one the Brief edition can read. Unknown Brief checkpoint (None) is not checked."""
     return brief_checkpoint is None or digest.get("checkpoint") in BRIEF_CHECKPOINTS.get(brief_checkpoint, ())
@@ -171,6 +181,8 @@ def problems(digest, session_date, checkpoint_at, brief_checkpoint=None):
     if not (isinstance(basis, dict) and isinstance(basis.get("price"), str) and basis["price"]
             and isinstance(basis.get("baseline"), str) and basis["baseline"]):
         found.add("E_BASIS")
+    elif _older_close(digest):
+        found.add("E_BASELINE_DATE")
     breadth = digest.get("breadth") if isinstance(digest.get("breadth"), dict) else {}
     for index in INDEXES:
         block = breadth.get(index)
@@ -228,6 +240,8 @@ def assess(digest, session_date, checkpoint_at, brief_checkpoint=None):
     if not (isinstance(basis, dict) and isinstance(basis.get("price"), str) and basis["price"]
             and isinstance(basis.get("baseline"), str) and basis["baseline"]):
         refused.add("E_BASIS")
+    elif _older_close(digest):
+        refused.add("E_BASELINE_DATE")
     times = {}
     for name, item in _component_list(digest):
         at = _instant(item.get("as_of")) if isinstance(item, dict) else None
@@ -411,7 +425,9 @@ def attach(packet, path=None, read_at=None):
 # One deterministic, versioned reading of an index's direction against its breadth. Every threshold is a declared
 # constant; the rule is described on the page in plain words (RULE_TEXT). It reads only the Lab's own figures: the
 # index fund's move (SPY, QQQ) comes from the same tape frame as the spreads, never from a Brief print.
-RULE_VERSION = "participation-rule/2"   # /2: a fund on an ex-date is judged only where its payout cannot matter
+# /2: a fund on an ex-date is judged only where its payout cannot matter. /3: so is one whose dates are not known, SPY
+# on every day after its dates end, QQQ late in the months it pays in.
+RULE_VERSION = "participation-rule/3"
 DIRECTION_BAND_PCT = 0.10      # |index move| below this is flat
 WEAK_BREADTH_PCT = 40.0        # share of members rising at or below this is weak
 STRONG_BREADTH_PCT = 60.0      # at or above this is strong
@@ -423,6 +439,11 @@ DISPERSION_TIGHT_PCT = 20.0    # at or below this is tight
 # that plus this much; a reading that is not the same over the whole range is not judged. SPY's December 2026 payout was
 # 0.33% of its price; this is a little under twice that. It is a bound, not an estimate, and is never shown as one.
 PAYOUT_MAX_PCT = 0.60
+# QQQ's issuer's dates were never held. To leave it open on every day would silence it: a gap to the equal-weight fund
+# that is in line could never be called so, and its direction was within reach of a payout on 6 of 34 openings (Nov 3 -
+# Dec 22 2026). It pays once a quarter, and the two dates known to us are Sep 21 and Dec 21 2026, so only the second
+# half of these months is left open. A payout at any other time would not be seen.
+PAYOUT_MONTHS, PAYOUT_FROM_DAY = ("03", "06", "09", "12"), "15"
 # RSP holds the members at equal weights, so it moves with the Lab's own mean member move: in 110 readings near 10:00
 # (Oct 7 - Dec 17 2026) RSP minus that mean had a spread of 0.14 and fell below -0.21 on one session (Nov 23, SPY +4.6).
 # A larger lag means that RSP's move holds something else, such as a payout the table does not list. QEW follows its
@@ -439,7 +460,9 @@ RULE_TEXT = (
     "weak breadth, or a falling one with strong breadth, is a divergence; direction and breadth that agree are a "
     f"confirmation. Concentration compares the equal-weight fund with the cap-weight fund; a gap under "
     f"{CONCENTRATION_PP:.2f} percentage points is in line. On a day a fund is listed to trade without a payout, a "
-    "reading its payout could change is not judged; dates are held for SPY and QQQ, not for the equal-weight funds. "
+    "reading its payout could change is not judged. The issuer's dates are held for SPY; once they end, every day is "
+    "treated so. For QQQ none are held, and it is treated so from the 15th of March, June, September and December to "
+    "the end of the month; for the equal-weight funds none are held either, and that is not allowed for. "
     f"Rule {RULE_VERSION}. It does not use the median stock minus "
     "the index, which mostly follows semiconductors rather than the market.")
 REASON_TEXT = {
@@ -454,6 +477,7 @@ REASON_TEXT = {
     "E_AS_OF_STALE": "the Market Lab reading is more than 20 minutes older than this edition",
     "E_PREMARKET": "the Market Lab reading is from before the regular open",
     "E_BASIS": "the Market Lab reading does not state its price basis",
+    "E_BASELINE_DATE": "its changes are not measured from the prior session's close",
     "E_IDENTITY": "the Market Lab reading does not identify its source record",
     "E_RECORD_ERROR": "the Market Lab's own record flags an error in the data this reading uses",
     "E_CHECKPOINT_BINDING": "the Market Lab reading is for a checkpoint this edition does not use",
@@ -506,13 +530,21 @@ def _over(move_pct, reading, listed):
 
 def payouts(packet, digest, index):
     """`{fund: why}` for the two funds of one index whose move may hold a payout's fall this session."""
-    from . import ex_dates
+    from . import ex_dates, payout_coverage
     from .evidence import timestamp
 
     _, equal, cap = EQUAL_WEIGHT_FUND[index]
     run = packet["run"]
     out = {fund: "listed" for fund in ex_dates.listed(run["session"]["date"], timestamp(run["target_time"]),
                                                       {equal, cap})}
+    # A fund whose dates have ended, or were never held, is not known to be free of a payout (MI-CHRISTMAS-04).
+    day = run["session"]["date"]
+    known = payout_coverage.standing(cap, day, timestamp(run["target_time"]))
+    if known["state"] == payout_coverage.UNKNOWN:
+        if known.get("ended"):
+            out.setdefault(cap, "ended")
+        elif day[5:7] in PAYOUT_MONTHS and day[8:] >= PAYOUT_FROM_DAY:
+            out.setdefault(cap, "unknown")
     leg = _equal_weight((digest.get("index_moves") or {}).get(index) or {})
     mean = finite(((digest.get("breadth") or {}).get(index) or {}).get("eqw_mean_pct"))
     if equal == "RSP" and leg is not None and leg[0] == equal and mean is not None and round(
@@ -530,6 +562,12 @@ def payout_note(found, unjudged):
     if listed:
         parts.append(f"{' and '.join(listed)} {'was' if len(listed) == 1 else 'were'} listed to begin trading without "
                      "a payout this session, which lowers the price whatever the market does")
+    if ended := [fund for fund, why in found.items() if why == "ended"]:
+        parts.append(f"the payout dates we hold for {' and '.join(ended)} have run out, so a payout this session is "
+                     "possible")
+    if unknown := [fund for fund, why in found.items() if why == "unknown"]:
+        parts.append(f"we hold no payout dates for {' and '.join(unknown)} from its issuer, and a payout is due late "
+                     "in this month, so one this session is possible")
     if found.get("RSP") == "lag":
         parts.append("RSP fell behind its own members by more than it normally does, which a payout would explain")
     return f"{'; '.join(parts)}. Not judged here for that reason: {'; '.join(unjudged)}."

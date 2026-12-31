@@ -30,6 +30,11 @@ on:
         required: false
         default: ""
         type: string
+      dispatch_token_ends:
+        description: Leave empty. The scheduler sets it to a day, never a token (this log is public)
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -43,6 +48,8 @@ jobs:
   audit:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      upkeep: ${{ steps.audit.outputs.upkeep }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -58,6 +65,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           AUDIT_DATE: ${{ inputs.date }}
           AUDIT_TRIGGER: ${{ inputs.trigger }}
+          AUDIT_DISPATCH_TOKEN_ENDS: ${{ inputs.dispatch_token_ends }}
+          # "on": a session whose last receipt records no archive push fails with the archive's code (6).
+          MB_ARCHIVE_WATCH: ${{ vars.MB_ARCHIVE_WATCH }}
         run: |
           once=""
           if [ "$AUDIT_TRIGGER" = "punctual" ] || [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
@@ -81,3 +91,23 @@ jobs:
         env:
           VERDICT: ${{ steps.audit.outputs.verdict }}
         run: echo "AUDIT VERDICT / the audit ran and exited $VERDICT"
+
+  # A file that needs entering soon (today: the payout dates run out) is not a fault of the session, so the audit above
+  # keeps its own verdict and this job says it. It fails so that GitHub's existing failure email goes out: on the first
+  # session of a week, from three weeks before the end until the file is entered (`audit.upkeep_due`). Not for an audit
+  # asked for by hand. It checks nothing out and holds no permission.
+  upkeep:
+    name: Not a fault of this session - a file needs entering
+    needs: audit
+    if: ${{ !cancelled() && needs.audit.outputs.upkeep != '' && (inputs.trigger == 'punctual' || github.event_name == 'schedule') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Say what needs entering
+        env:
+          UPKEEP: ${{ needs.audit.outputs.upkeep }}
+        run: |
+          echo "$UPKEEP"
+          echo "The session's own verdict is the audit job's, not this one's."
+          exit 1

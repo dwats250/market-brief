@@ -77,6 +77,7 @@ path recorded twice must name the same bytes.
 | `verify --store S` | Every object's name is its sha256, every row names an existing object of its size, no path has two contents. Exit 1 on any problem. Run it on a full clone: that is the complete check. |
 | `verify --store S --history` | The same, and refuses a full clone in which any commit deleted a file or rewrote a manifest row. |
 | `compare --store S --inventory F.jsonl ...` | Completeness against lists that do not come from the archive: logical files (`path`, `sha256`) kept elsewhere, or GitHub's own artifact listing. Exit 1 names what the archive lacks or holds with other bytes. |
+| `custody --store S --source-repository OWNER/NAME` | Reads GitHub's whole artifact list now and names what the archive lacks: `waiting` for up to a day (every push takes what is left), then `overdue`, with the day GitHub deletes the first. Exit 1 when anything is overdue. `--inventory F.jsonl` takes a saved list instead. |
 | `restore --store S --out DIR [--prefix P]` | Writes every logical path into an empty directory, re-checking each sha256. Exit 1 if anything is missing or altered. |
 | `status --store S [--recent N]` | The operator's check: last archived run against last published run (below). Exit 1 if a published or accepted run is missing. |
 | `push --store S --remote URL --workdir DIR [--message M] [--token-env NAME] [--git-timeout SECONDS]` | Adds what the remote lacks and pushes (mechanics below). `--token-env` names the environment variable that holds the token; the token itself is never an argument. |
@@ -242,6 +243,29 @@ gh run list --repo OWNER/BRIEF-REPO --workflow schedule.yml --branch main --stat
 advanced continuity must have its run folder (or run artifact) in the archive. An empty list and exit 0 is the
 answer wanted. The newest run's own receipt is not archived yet, so compare `last_archived_run.run_id` with the
 `databaseId` GitHub prints: they are equal when the last published run is archived.
+
+### Is everything kept before GitHub deletes it? (off)
+
+With the repository variable `MB_ARCHIVE_WATCH` set to `on`, the push at the close also compares GitHub's whole list with
+the archive as it just left it (`custody`, nine requests today). The receipt carries the count, the first names and the
+first day of deletion. Anything older than a day that is missing fails the daily audit with the archive's code 6, though every
+push of the day may have succeeded. A list that cannot be read is said and is no alarm. The same switch notes when the
+archive token ends (`docs/credentials.md`).
+
+The audit reads the same switch. If `MB_ARCHIVE_PUSH` is then deleted or misspelt, the push step is skipped and no receipt
+mentions the archive; the audit takes that for the failure it is (code 6) the same evening. To stop the archive on purpose,
+set `MB_ARCHIVE_WATCH` to `off` as well. What stays unheard is the loss of `MB_ARCHIVE_WATCH` itself: failed pushes still
+fail the audit, but a lost `MB_ARCHIVE_PUSH` does not.
+
+A missed push needs nothing by hand: the next push takes that run's artifacts from GitHub. This check is what proves it.
+
+### The restore drill
+
+`drill.py --archive URL_OR_FOLDER --code BRIEF_CLONE --work EMPTY_FOLDER --source-repository OWNER/NAME` clones the archive
+fresh, checks it, restores everything, compares the newest run with GitHub's own artifact, builds its page again with the
+code of the commit that made it, and looks the page up in the published history. It reads only and uses your own git login.
+`--runs N` or `--run ID` choose runs. Runs archived before December 14, 2026 keep their page but not all it was built from; the
+drill says so. Repeat it after a change to the archive tool, and once a month.
 
 ### What the public artifact holds (`MB_RUN_CUSTODY`, off)
 

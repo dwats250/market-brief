@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from market_brief import audit, beneath, ex_dates, payouts
+from market_brief import beneath, ex_dates, payouts
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("payout_tables", ROOT / "tools/payout_tables.py")
@@ -20,7 +20,8 @@ def held(monkeypatch, tmp_path):
     """The committed tables with the sector funds, SPY and GDX held through one chosen day in all three."""
     def use(through):
         table = json.loads(ex_dates.CONFIG.read_text())
-        table["covered"] = [dict(symbols=sorted(audit.PAYOUT_FUNDS), **{"from": "2026-08-20", "through": through},
+        table["covered"] = [dict(symbols=["GDX", "SPY", *sorted(ex_dates.SECTOR_FUNDS)],
+                                 **{"from": "2026-08-20", "through": through},
                                  sources=["ssga-schedule-2026"], admitted_at="2026-12-22T00:00:00+00:00"),
                             dict(symbols=["NVDA"], **{"from": "2026-08-20", "through": "2026-12-31"},
                                  sources=["nvidia-q3-fy2027"], admitted_at="2026-12-22T00:00:00+00:00")]
@@ -41,8 +42,9 @@ def test_it_warns_from_thirty_days_before_and_not_sooner(held):
     assert tool.report(date(2027, 11, 30), 30)[0] == 0
     code, lines = tool.report(date(2027, 12, 1), 30)
     assert code == 1
-    said = "config/ex_dates.json / GDX, SPY, the eleven sector funds / ENDS SOON: 2027-12-31 (30 days)"
-    assert any(line.startswith(said) for line in lines)
+    assert any(line.startswith("config/ex_dates.json / GDX, SPY, the eleven sector funds / "
+                               "ENDS SOON: 2027-12-31 (30 days)")
+               for line in lines)
     code, lines = tool.report(date(2028, 1, 3), 30)
     assert code == 1 and any(line.startswith("config/payouts.json") and " / ENDED: 2027-12-31 (-3 days)" in line
                              for line in lines)

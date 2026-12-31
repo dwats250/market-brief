@@ -24,7 +24,7 @@ page not published by a successful run (including one committed but superseded b
 recorded without a page), a PREMARKET or OPEN_30M analysis not accepted (a data-only or degraded page is a page, not an
 analysis), a run whose evidence was not retained, a regular-hours checkpoint that did not collect a valid current SPY
 and QQQ print, and a delivery the receipt records as failed. Any shortfall fails the audit with exit code 7, below
-every other code but 8, and the `SESSION /` line is reported in every case. Delivery to a reader is not checked here: a
+every other code, and the `SESSION /` line is reported in every case. Delivery to a reader is not checked here: a
 receipt records the Pages deployment only.
 
 The benchmark fact (MI-FOUNDATION-02-R1) is judged by the audit from the facts the receipt's versioned record states,
@@ -40,9 +40,10 @@ runs are still counted and judged on their own, and the unknown alone does not c
 
 A warning that is not about the session (MI-CHRISTMAS-03): the payout dates kept in `config/ex_dates.json` run out, and
 after the last covered day a missing payout note on a page says nothing. From PAYOUT_NOTICE sessions before that day
-every audit adds a `PAYOUT DATES /` line; it is report-only, except that the audit of the last covered session itself
-fails with exit code 8, below every other code, so that the existing failure email goes out once
-(`payout_dates_verdict`). It stops when the next schedule is entered.
+until the next schedule is entered, every audit adds a `PAYOUT DATES /` line (`payout_dates_line`). It never decides the
+exit code: a session with nine good pages passes. On the first session of each week the command also hands the line to
+the workflow (`upkeep_due`), whose second job, named as no fault of the session, fails and so sends the existing email
+(MI-CHRISTMAS-04; before, only the audit of the last covered session failed, with exit code 8).
 
 Two paths answer exit 0 without auditing completeness, and say `NOT AUDITED` (MI-FOUNDATION-02 review B6): a session
 audited before its close plus grace, and a call without a payload reader (`gh_bytes`, a library path; the CLI supplies
@@ -63,7 +64,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import exchange_calendars as xcals
 
-from . import ex_dates
+from . import ex_dates, payout_coverage
 from .continuity import WORKFLOW_PATH, own_repository_run
 from .evidence import timestamp
 from .receipts import BENCHMARK_DECLARATION, BENCHMARK_RECORD_VERSION, RECEIPT_SCHEMA
@@ -114,13 +115,18 @@ ARCHIVE_FAILURE = 6
 # delivery. Before it, 8 of 9 pages from a red run, a rejected OPEN_30M or PREMARKET with a page, and a page superseded
 # before deployment all exited 0.
 INCOMPLETE_SESSION = 7
-# MI-CHRISTMAS-03. The payout dates of `config/ex_dates.json` run out: said from this many sessions before the last
-# covered one, and the audit of that session fails, once, with the lowest precedence (`payout_dates_verdict`).
-PAYOUT_NOTICE = 10
-PAYOUT_DATES_END = 8
-# The funds the pages show whose issuers publish a year of dates ahead: these are the ones that can run out. QQQ is in
-# no period (vendors only), and companies announce one quarter at a time, so their periods always end soon.
-PAYOUT_FUNDS = ex_dates.SECTOR_FUNDS | {"SPY", "GDX"}
+# The payout dates of `config/ex_dates.json` run out: said from this many sessions before the last covered one
+# (`payout_dates_line`). Three weeks: State Street and VanEck wrote their 2026 files anew on Dec 9 2026, and no 2027
+# schedule was out on Dec 22.
+PAYOUT_NOTICE = 15
+# MI-CHRISTMAS-04. A token GitHub gave an end (docs/credentials.md): said once when the end comes within the notice, and
+# by every audit of the last week. The lowest code; it fails no session. 8 was the end of the payout dates, which the
+# workflow's `upkeep` job now says (`upkeep_due`); it is not used again.
+CREDENTIAL_EXPIRY = 9
+CREDENTIAL_NOTICE_DAYS = 14
+CREDENTIAL_LAST_DAYS = 7
+CREDENTIAL_COST = {"GH_DISPATCH_TOKEN": "after it every scheduled edition stops",
+                   "MB_ARCHIVE_TOKEN": "after it no run reaches the private archive"}
 # The premarket run has no current ETF print on this feed (no IEX trade yet: 2026-12-17 shows SPY absent and QQQ
 # STALE at 09:02 ET), so it is never short of a benchmark; every later checkpoint is a regular-hours page.
 BENCHMARK_EXEMPT = ("PREMARKET",)
@@ -575,6 +581,41 @@ def archive_sweeps(expected, receipts):
     return max(totals["quarantined"], len(names)), totals["unverified"], names
 
 
+def archive_custody(expected, receipts):
+    """`(headline part or None, line part or None)` from the last receipt that compared GitHub's list with the archive
+    (MI-CHRISTMAS-04; only the push at the close asks, and only when switched on)."""
+    for checkpoint in reversed(expected):
+        record = (receipts.get(checkpoint) or {}).get("archive_push")
+        found = record.get("custody") if isinstance(record, dict) else None
+        if not isinstance(found, dict):
+            continue
+        count, names = found.get("overdue"), found.get("names")
+        if type(count) is not int or count < 0:
+            return None, "GitHub's list could not be compared with the archive"
+        if not count:
+            return None, "nothing older than a day is missing from GitHub's list"
+        first = [str(name) for name in names[:5]] if isinstance(names, list) else []
+        said = (f"{count} artifact{'s' if count != 1 else ''} older than a day {'are' if count != 1 else 'is'} not in "
+                f"the private archive; GitHub deletes the first on {str(found.get('first_expiry'))[:10]}"
+                + (": " + ", ".join(first) + (" and others" if count > len(first) else "") if first else ""))
+        return said, said
+    return None, None
+
+
+def archive_unrecorded(expected, receipts):
+    """What to say when the archive's switch is lost (MI-CHRISTMAS-04), or None. The push step is then skipped, no
+    receipt mentions the archive, and the comparison with GitHub's list, which that step makes, is never asked. The
+    session's last readable receipt decides, so a switch lost during the day is heard the same evening. Asked only
+    while the archive is watched: elsewhere a receipt without a record means that the archive is off on purpose."""
+    read = [checkpoint for checkpoint in expected if isinstance(receipts.get(checkpoint), dict)]
+    recorded = archive_states(expected, receipts)
+    if not read or read[-1] in recorded:
+        return None
+    return ((f"no run after {[*recorded][-1]}" if recorded else "no run of this session")
+            + " pushed to the private archive or tried to: MB_ARCHIVE_PUSH must be exactly `true`; GitHub deletes the "
+            "first files 30 days after their run")
+
+
 def archive_verdict(session_date, expected, receipts):
     """(failing checkpoints, report line or None) for the private-archive push (MI-ARCHIVE-PRODUCTION-01).
 
@@ -607,6 +648,9 @@ def archive_verdict(session_date, expected, receipts):
     if unverified:
         parts.append(f"{unverified} swept artifact{'s' if unverified != 1 else ''} accepted without a digest check "
                      "(GitHub listed none)")
+    compared = archive_custody(expected, receipts)[1]
+    if compared:
+        parts.append(compared)
     return failing, f"ARCHIVE / {session_date} / " + " · ".join(parts)
 
 
@@ -646,38 +690,19 @@ def archive_write_verdict(session_date, expected, receipts):
             + "; ".join(failed))
 
 
-def payout_ends(session_date, now):
-    """`{fund: last day}` for PAYOUT_FUNDS: how far the payout table keeps every date of each fund, from the audited
-    session on and without a trading day between two periods, or, for a fund whose periods are over, when the last one
-    ended. A fund whose periods all begin later is left out: a session from before the table has nothing to run out."""
-    if not ex_dates.load()[0]:
-        raise ValueError("payout table unusable")
-    calendar, spans = xcals.get_calendar("XNYS"), json.loads(ex_dates.CONFIG.read_text())["covered"]
-    spans = sorted((s["from"], s["through"], tuple(s["symbols"])) for s in spans if timestamp(s["admitted_at"]) <= now)
-    ends = {}
-    for fund in sorted(PAYOUT_FUNDS):
-        for start, end, symbols in spans:
-            if fund not in symbols:
-                continue
-            held = ends.get(fund)
-            if held is not None and end <= held:
-                continue  # adds no day; the day after a year's end may also be past the calendar's own end
-            # A period joins the one before it when no session lies between them; a later one is not reached yet.
-            reached = session_date if held is None or held < session_date else calendar.date_to_session(
-                (date.fromisoformat(held) + timedelta(days=1)).isoformat(), "next").date().isoformat()
-            if start <= reached:
-                ends[fund] = max(end, held or end)
-    return ends
+def payout_dates_line(session_date, now):
+    """How far the payout dates held for the funds of `payout_coverage.YEAR_AHEAD` still reach, from PAYOUT_NOTICE
+    sessions before an end and until the next period is entered; else None.
 
-
-def payout_dates_verdict(session_date, now):
-    """`(line or None, whether this is the last covered session of a fund)`.
-
-    The last covered day is the earliest end among PAYOUT_FUNDS. A fund that ran out unattended does not hide the next
-    end: each day on which some of them end is announced by itself. Never raises: a warning must not cost an audit."""
+    A fund that ran out unattended does not hide the next end: each end is named. It never decides an audit and never
+    raises: a warning about a file must not cost, or fail, a session."""
     try:
+        if not ex_dates.load()[0]:
+            raise ValueError("payout table unusable")
+        for span in json.loads(ex_dates.CONFIG.read_text())["covered"]:
+            span["symbols"], span["from"], span["through"], timestamp(span["admitted_at"])
         calendar, today = xcals.get_calendar("XNYS"), date.fromisoformat(session_date)
-        ends, parts, last = payout_ends(session_date, now), [], False
+        ends, parts = payout_coverage.ends(session_date, now), []
         for end in sorted(set(ends.values())):
             if date.fromisoformat(end) > today + timedelta(days=40):
                 continue  # far more than PAYOUT_NOTICE sessions, and possibly past the calendar's own end
@@ -690,17 +715,49 @@ def payout_dates_verdict(session_date, now):
             names += ["the eleven sector funds"] if ex_dates.SECTOR_FUNDS <= funds else []
             names = " and ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
             when, after = date.fromisoformat(end), calendar.next_session(final)
-            last = last or left == 0
             parts.append(f"{'ended' if left < 0 else 'end'} {when:%b} {when.day}, {when.year} for {names}: from "
-                         f"{after:%b} {after.day} a missing payout note says nothing"
-                         + (" (this is the last covered session)" if left == 0 else ""))
+                         f"{after:%b} {after.day} their payouts are unknown, and a missing payout note says nothing")
         if not parts:
-            return None, False
-        return (f"PAYOUT DATES / {session_date} / " + "; ".join(parts) + ". Enter the issuer's next schedule in "
-                "config/ex_dates.json, as records and a new period in `covered`"), last
+            return None
+        return (f"PAYOUT DATES / {session_date} / " + "; ".join(parts) + ". Enter the issuer's next schedule "
+                "(docs/payout-schedule.md)")
     except Exception as exc:  # noqa: BLE001 - any at all
         return (f"PAYOUT DATES / {session_date} / not checked ({type(exc).__name__}): config/ex_dates.json could not "
-                "be read, and then no page names a payout"), False
+                "be read, and then no page names a payout")
+
+
+def upkeep_due(session_date, now):
+    """The line above when it is due by email: on the first session of a week, so that it comes several times before
+    the end, once a week after it, and never twice in one week. The workflow's `upkeep` job sends it."""
+    line = payout_dates_line(session_date, now)
+    if line is None:
+        return None
+    before = xcals.get_calendar("XNYS").previous_session(session_date).date()
+    return line if before.isocalendar()[:2] != date.fromisoformat(session_date).isocalendar()[:2] else None
+
+
+def credential_verdict(session_date, notes):
+    """`(headline or None, line or None)` for `{credential name: what was noted of its end}`: a day (YYYY-MM-DD) when
+    it is near, or `later`, `none` or `unread`. No note, no line. Names and days only: a token is never here."""
+    today, earlier, parts, near = date.fromisoformat(session_date), previous_session(session_date), [], []
+    for name, value in sorted(notes.items()):
+        if not value:
+            continue
+        try:
+            left = (date.fromisoformat(str(value)) - today).days
+        except ValueError:
+            parts.append(f"{name}: " + {"later": "ends more than 30 days from now", "none": "GitHub names no end"}.get(
+                value, "its end could not be read"))
+            continue
+        said = (f"{name} {'ends' if left >= 0 else 'ended'} {value}, in {left} day{'s' if left != 1 else ''}: "
+                f"{CREDENTIAL_COST.get(name, 'renew it')}")
+        parts.append(said)
+        before = left + (today - date.fromisoformat(earlier)).days if earlier else left + 1
+        if left <= CREDENTIAL_LAST_DAYS or left <= CREDENTIAL_NOTICE_DAYS < before:
+            near.append(said)
+    return (f"CREDENTIAL EXPIRY / {session_date} / " + "; ".join(near) + ". Renew: docs/credentials.md"
+            if near else None,
+            f"CREDENTIALS / {session_date} / " + "; ".join(parts) if parts else None)
 
 
 def list_artifacts(gh_json, repository, session_date, earliest=None):
@@ -801,14 +858,17 @@ def synthesis_verdict(session_date, series, alarms):
         " (recovered from an earlier failure)" if recovered else "")
 
 
-def audit(now, gh_json, repository, session_date=None, branch="main", gh_bytes=None):
+def audit(now, gh_json, repository, session_date=None, branch="main", gh_bytes=None, credentials=None,
+          archive_watch=False):
     """(exit code, report lines). 0: every expected checkpoint left a receipt, or nothing is due; 1: missing; 3: every
     wake was observed but a required source stayed down (a `SOURCE FAILURE /` headline then precedes the wake verdict).
     4: a sustained synthesis failure or an operational alarm (`SYNTHESIS FAILURE /`); 5: a run that concluded success
     and published no page (`PUBLICATION FAILURE /`); 6: every wake was observed and nothing above is failing, but a
-    private-archive push failed (`ARCHIVE FAILURE /`); 7: nothing above, but the session is below complete
-    (`INCOMPLETE SESSION /`); 8: nothing above, and the payout dates end with this session (`PAYOUT DATES END /`).
-    Precedence: 1, 5, 4, 3, 6, 7, 8; every verdict line is reported whatever the code. A missed
+    private-archive push failed (`ARCHIVE FAILURE /`) or, with `archive_watch`, the last receipt records none;
+    7: nothing above, but the session is below complete (`INCOMPLETE SESSION /`);
+    9: nothing above, and a token is about to end (`CREDENTIAL EXPIRY /`; `credentials` maps a name to what the
+    scheduler noted of its end, and the archive's is read from the receipts; without a note nothing is said).
+    Precedence: 1, 5, 4, 3, 6, 7, 9; every verdict line is reported whatever the code. A missed
     wake keeps exit 1 and no headline, whatever the sources did. The wake verdict comes next, then the separate
     publication verdict (`PUBLICATION / ...`), the session's completeness (`SESSION / ...`) and the source verdict
     (`SOURCES / ...`).
@@ -943,6 +1003,13 @@ def audit(now, gh_json, repository, session_date=None, branch="main", gh_bytes=N
     unarchived, archive_line = archive_verdict(session_date, expected, payloads)
     if unarchived:
         headline.append(archive_failure_headline(session_date, expected, payloads))
+    overdue = archive_custody(expected, payloads)[0]
+    if overdue:
+        headline.append(f"ARCHIVE FAILURE / {session_date} / {overdue}")
+    unpushed = archive_unrecorded(expected, payloads) if archive_watch else None
+    if unpushed:
+        headline.append(f"ARCHIVE FAILURE / {session_date} / {unpushed}")
+        archive_line = f"{archive_line} · {unpushed}" if archive_line else f"ARCHIVE / {session_date} / {unpushed}"
     # Report-only: a failed v2 run-archive write never changes the exit code (see `archive_write_verdict`).
     write_line = archive_write_verdict(session_date, expected, payloads)
     # Sixth verdict (MI-FOUNDATION-02 DB-02): the session's completeness, N of M, with every shortfall named. Always
@@ -961,20 +1028,22 @@ def audit(now, gh_json, repository, session_date=None, branch="main", gh_bytes=N
         headline.append(incomplete)
     if legacy:
         headline.append(legacy)
-    # Not about this session: the kept payout dates run out. A line near their end; the last covered session fails, only
-    # when this audit read the receipts (an audit without them says that its exit 0 is not a pass).
-    payout_line, payout_last = payout_dates_verdict(session_date, now)
-    payout_last = payout_last and gh_bytes is not None
-    if payout_last:
-        headline.append(payout_line.replace("PAYOUT DATES / ", "PAYOUT DATES END / ", 1))
+    payout_line = payout_dates_line(session_date, now)  # not about this session: it changes no code
+    noted = {c: record.get("token") for c in expected
+             if isinstance(record := (payloads.get(c) or {}).get("archive_push"), dict) and record.get("token")}
+    expiry, credential_line = credential_verdict(session_date, dict(
+        credentials or {}, **({"MB_ARCHIVE_TOKEN": [*noted.values()][-1]} if noted else {})))
+    if expiry:
+        headline.append(expiry)
     verdicts = [publication, session_line, sources_line, synthesis_line, *([archive_line] if archive_line else []),
-                *([write_line] if write_line else []), *([payout_line] if payout_line else [])]
+                *([write_line] if write_line else []), *([payout_line] if payout_line else []),
+                *([credential_line] if credential_line else [])]
     if missing:
         return 1, [f"MISSED / {session_date} / {len(missing)} of {len(expected)} checkpoints left no receipt from "
-                   "their wake: " + ", ".join(missing), *verdicts, *lines]
+                   "their wake: " + ", ".join(missing), *([expiry] if expiry else []), *verdicts, *lines]
     code = (SILENT_FAILURE if silent else SYNTHESIS_FAILURE if synthesis_failing else SOURCE_FAILURE if failing
-            else ARCHIVE_FAILURE if unarchived else INCOMPLETE_SESSION if incomplete
-            else PAYOUT_DATES_END if payout_last else 0)
+            else ARCHIVE_FAILURE if unarchived or overdue or unpushed else INCOMPLETE_SESSION if incomplete
+            else CREDENTIAL_EXPIRY if expiry else 0)
     return code, [*headline, f"AUDIT / {session_date} / all {len(expected)} checkpoints left a receipt (all wakes "
                   "observed; wakes only, not publication)", *verdicts, *lines]
 
@@ -1026,7 +1095,7 @@ PUNCTUAL_TITLE = "Receipt audit {} (punctual)"
 VERDICT_STEP = "Audit verdict reached"
 # The exit codes `audit` returns with a verdict: a pass and every shortfall. Exit 2 (the audit could not verify) is not.
 VERDICT_CODES = (0, 1, SOURCE_FAILURE, SYNTHESIS_FAILURE, SILENT_FAILURE, ARCHIVE_FAILURE, INCOMPLETE_SESSION,
-                 PAYOUT_DATES_END)
+                 CREDENTIAL_EXPIRY)
 # Headlines that are not a verdict: an error, or nothing was checked.
 NOT_A_VERDICT = ("AUDIT ERROR /", "NOT AUDITED /", "AUDIT / nothing to audit")
 # Only runs on the ref the scheduler dispatches (`main`) count; a step of the same name on any other branch does not.

@@ -7,6 +7,7 @@ import pytest
 from test_cadence import TUE, Day
 
 from market_brief import glance
+from market_brief.schedule import prior_session_date
 
 UTC = timezone.utc
 NOW = datetime(2026, 10, 13, 14, 2, 30, tzinfo=UTC)  # Tue 10:02 ET
@@ -17,7 +18,7 @@ def snap(price, when=NOW - timedelta(seconds=20), prev=100.0):
     # In session, Alpaca's dailyBar is today's bar in progress and prevDailyBar the last completed session's.
     return {"latestTrade": {"t": when.isoformat().replace("+00:00", "Z"), "p": price},
             "dailyBar": {"t": f"{when.date().isoformat()}T04:00:00Z", "c": price},
-            "prevDailyBar": {"t": f"{(when - timedelta(days=1)).date().isoformat()}T04:00:00Z", "c": prev}}
+            "prevDailyBar": {"t": f"{prior_session_date(when)}T04:00:00Z", "c": prev}}
 
 
 def payload(**overrides):

@@ -59,6 +59,7 @@ def with_macro(refs, text="Rates frame the tape."):
 
 
 def test_none_of_the_rules_is_listed():
+    """The owner holds the two corrections as well as the rule that accepts an unchecked sentence."""
     assert not enabled_repairs() & NEW
 
 
@@ -244,6 +245,17 @@ def test_the_rule_never_lets_one_carried_relationship_in_twice(setup):
     twice["relationships"] *= 2
     with pytest.raises(ValueError, match=r"repeated carried relationship at relationships\[1\]"):
         admit(twice, dark, NEW)
+
+
+def test_a_carried_relationship_named_twice_is_refused_with_and_without_its_rows(setup):
+    """It passed, and `edition_state` then died with a KeyError nothing catches: no page at all (review, 2026-12-23)."""
+    dark = without_rows(setup)
+    for case, verdict, rules in ((setup, "strengthened", set()), (dark, "unresolved", {UNTESTABLE_RELATIONSHIP})):
+        value = core_only(case[1], verdict, evidence_ids=[SPREAD])
+        admit(value, case, rules)
+        value["relationships"] *= 2
+        with pytest.raises(ValueError, match=r"repeated carried relationship at relationships\[1\]"):
+            admit(value, case, rules)
 
 
 def test_the_unchecked_sentence_is_shown_nowhere_and_does_not_replace_the_carried_statement(setup):

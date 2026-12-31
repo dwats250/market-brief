@@ -50,19 +50,19 @@ def test_the_flags_ship_off_but_for_the_payout_context_and_the_raised_limit():
     assert set(committed) <= set(experiments.ANALYSIS_FLAGS)
     assert [name for name, on in committed.items() if on is not False] == [
         "distribution_context", "raised_input_limit"]
-    assert {"context_projection", "usage_record"} <= set(committed)
+    assert {"context_projection", "session_basis_labels"} <= set(committed)
     assert [name for name in experiments.ANALYSIS_FLAGS if experiments.analysis_enabled(name)] == [
         "distribution_context", "raised_input_limit"]
     assert not experiments.analysis_enabled("context_projection")
-    assert not experiments.analysis_enabled("usage_record")
+    assert not experiments.analysis_enabled("session_basis_labels")
     with pytest.raises(KeyError):
         experiments.analysis_enabled("unknown")
 
 
 def test_an_analysis_flag_is_on_only_when_exactly_true(analysis_flags):
-    analysis_flags(context_projection="true", usage_record=True)
+    analysis_flags(context_projection="true", session_basis_labels=True)
     assert experiments.analysis_enabled("context_projection") is False
-    assert experiments.analysis_enabled("usage_record") is True
+    assert experiments.analysis_enabled("session_basis_labels") is True
     assert experiments.active() == []
 
 
@@ -157,21 +157,14 @@ def test_flag_off_attempt_record_has_no_new_keys():
     packet, ctx = context()
     seen = []
     _, meta = synthesize_openrouter(packet, api_key="k", requester=_requester(seen), context=ctx)
-    assert "context_projection" not in meta and "usage_record" not in meta
+    assert "context_projection" not in meta
     assert seen[0]["messages"][1]["content"] == construct_prompt(packet, context=ctx)[1]
 
 
-def test_flag_on_records_the_layout_and_the_usage_record(analysis_flags):
-    analysis_flags(context_projection=True, usage_record=True)
+def test_flag_on_records_the_layout(analysis_flags):
+    analysis_flags(context_projection=True)
     packet, ctx = context()
     seen = []
     _, meta = synthesize_openrouter(packet, api_key="k", requester=_requester(seen), context=ctx)
     assert meta["context_projection"] == "tabular"
     assert "context_layout" in json.loads(seen[0]["messages"][1]["content"])
-    record = meta["usage_record"]
-    assert record["schema"] == "mi-inference-usage/1"
-    assert record["prompt_tokens"] == 8000 and record["cost_usd"] == 0.072 and record["cost_basis"] == "billed"
-    assert record["request_bytes"]["user"] == len(seen[0]["messages"][1]["content"].encode())
-    assert record["request_bytes"]["system"] == len(seen[0]["messages"][0]["content"].encode())
-    assert record["cost_estimate_usd"] == pytest.approx(0.072)
-    assert record["checkpoint"] == packet["run"]["checkpoint"]

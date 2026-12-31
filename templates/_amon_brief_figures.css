@@ -1,0 +1,12 @@
+/* Figures on this page: one drawer of small tables. It names only the drawer's own classes and the palette's tokens. */
+.figures-table{width:100%;max-width:var(--inset);margin:0;table-layout:auto;font-variant-numeric:tabular-nums}
+.figures-table th,.figures-table td{padding:6px 3px;font-size:13px;line-height:1.4;vertical-align:baseline}
+.figures-table thead th{font-size:11px;letter-spacing:.04em}
+.figures-table tbody th{border-bottom:1px solid var(--rule);font:600 13px/1.4 var(--sans);letter-spacing:normal;text-transform:none;color:var(--ink)}
+.figures-table small{display:block;font-size:11px;font-weight:400;letter-spacing:normal;text-transform:none;color:var(--faint)}
+.figures-table a,.figures .x-rows a{color:var(--ink);text-decoration-color:var(--line)}
+.figures .x-rows div{grid-template-columns:minmax(0,38%) minmax(0,1fr)}
+.figures .values-group{margin-top:var(--s5)}
+.figures .fine{font-size:13px}
+.figures-link a{position:relative}
+.figures-link a::after{content:"";position:absolute;left:50%;top:50%;width:max(100%,44px);height:30px;transform:translate(-50%,-50%)}

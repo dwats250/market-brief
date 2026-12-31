@@ -52,6 +52,7 @@ EVENT_STATES = USABLE | {"SCHEDULED", "RELEASED"}
 # Optional fields of an issuer-announced event and their bounds (`event_extras`).
 EVENT_EXTRAS = {"url": CONTEXT_URL_LIMIT, "stated_time": 40, "note": 240, "announced_on": 10}
 SECTOR_ETFS = frozenset({"XLB", "XLC", "XLE", "XLF", "XLI", "XLK", "XLP", "XLRE", "XLU", "XLV", "XLY"})
+SECTOR_FLOOR = 9  # of the eleven: with fewer, nothing is said of the sectors as a group
 
 
 def timestamp(value):
@@ -203,6 +204,8 @@ def normalize_observation(raw, now, near_close=None, session_close=None):
     for key in ("adjustment", "distribution"):  # only on a row the distribution gate examined (switch on)
         if raw.get(key) is not None:
             row[key] = raw[key]
+    if raw.get("close_feed") == ALL_EXCHANGES:
+        row["close_feed"] = ALL_EXCHANGES
     if row["value"] is None:
         reject("UNAVAILABLE", row["reason"] or "no observation supplied")
         if row["frequency"] == "release" and row["source_id"] == "bls-cpi" and dated_release(raw, now):
@@ -448,6 +451,8 @@ def normalize_packet(raw, now, mode, checkpoint="PREMARKET"):
             "id", "symbol", "dates", "closes", "adjustment", "session",
             "source_id", "retrieved_at")}
         record.update(ohlc_ranges(h) or {})
+        if h.get("feed") == ALL_EXCHANGES:
+            record["feed"] = ALL_EXCHANGES
         packet["history"].append(record)
     packet["rates_history"] = rates_history_record(raw.get("rates_history"), by_source, now)
     for field in ("events", "context_items"):
@@ -571,6 +576,11 @@ WINDOWS = {"daily return": "1s", "twenty-session return": "20s", "fifty-session 
            "overnight reference rate": "1d", "daily rate change": "1d", "funding spread": "1d"}
 
 
+# `close_feed` on a row, `feed` on a history: its closes are those of all US exchanges (`official_prior_close`). A row
+# measured from IEX's own closes carries no mark, as every row before December 2026.
+ALL_EXCHANGES = "sip"
+
+
 def metric_identity(row):
     """Stable identity for comparisons across runs: instrument, metric, window, benchmark, basis.
 
@@ -584,6 +594,8 @@ def metric_identity(row):
         window = row["revised_month"]  # each revised month is its own measurement
     basis = (f"{row['adjustment']}/regular_close" if row.get("adjustment")
              else row.get("baseline") or "unspecified")
+    if row.get("close_feed") == ALL_EXCHANGES:
+        basis += "/all US exchanges"  # the same share, another close: never one measurement with a row of IEX's
     identity = dict(instrument=row.get("topic"), metric=metric, window=window,
                     benchmark=benchmark, basis=basis)
     identity["key"] = "|".join(str(identity[k] or "-")

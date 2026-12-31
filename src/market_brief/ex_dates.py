@@ -35,7 +35,8 @@ SECTOR_FUNDS = frozenset(("XLK", "XLF", "XLE", "XLI", "XLY", "XLP", "XLV", "XLU"
 
 # Stated as facts, not orders: the analyst's prompt treats everything supplied as data. A listed date shows that a
 # payout was due, or may have been; nothing here shows that it took place, and no wording below may say that it did.
-ANALYST_NOTE = (
+INCOMPLETE = "The list is not complete: a fund absent from it is not known to be free of a payout."
+ANALYST_NOTE = (  # `payout_coverage.agree` words its end anew when another record of payouts is sent beside it
     "Every return supplied is price-only. On the day a fund starts trading without a payout to its holders, its price "
     "drops by about the payout whatever the market does. The funds listed were due, or may have been due, to do so on "
     "ex_date: a `scheduled` date is on the issuer's schedule, a `possible` date is one the issuer says may be used and "
@@ -44,7 +45,7 @@ ANALYST_NOTE = (
     "include that drop, and part or all of such a fund's fall, of its lag against another instrument, or of a reversal "
     "of an earlier gain may be the payout. So that return alone is not evidence of selling or rotation, and this list "
     "alone is not evidence that a payout caused it. The amounts are not supplied and must not be inferred from this "
-    "input. The list is not complete: a fund absent from it is not known to be free of a payout.")
+    "input. " + INCOMPLETE)
 
 GUIDE_ENTRY = (
     "Payouts",

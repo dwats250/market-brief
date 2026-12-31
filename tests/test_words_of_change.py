@@ -178,13 +178,16 @@ def test_a_rank_is_asked_of_the_other_sector_funds_of_then(text, up, said):
 
 
 def test_a_part_whose_state_before_is_unknown_did_not_happen():
-    """"XLP and XLV stay positive through the session": the page said "XLP did" of a fund whose start is not held."""
-    watch = dict(confirmation="GLD and SLV stay positive through the session", contradiction="", written={},
+    """"XLP and XLV stay positive": the page said "XLP did" of a fund whose start is not held. Nor may it of one that
+    had to stay so "through the session": of the hours before it a close says nothing."""
+    watch = dict(confirmation="GLD and SLV stay positive", contradiction="", written={},
                  first_observed_at=f"{DAY}T15:02:00+00:00", horizon=dict(declared="SESSION", expires_session=DAY))
     prices = [(dict(GLD=1.0, SLV=-1.0), {})]
     assert outcomes.side(watch, "confirmation", prices, DAY, NOW)["state"] == "not_fully_met"
     held = dict(watch, written=dict(GLD=0.5, SLV=0.5))
     assert outcomes.side(held, "confirmation", prices, DAY, NOW)["state"] == "partly_met"
+    through = dict(held, confirmation="GLD and SLV stay positive through the session")
+    assert outcomes.side(through, "confirmation", prices, DAY, NOW)["state"] == "not_fully_met"
 
 
 def test_a_missing_start_is_said_before_a_possible_payout(monkeypatch, tmp_path):
@@ -198,10 +201,10 @@ def test_a_missing_start_is_said_before_a_possible_payout(monkeypatch, tmp_path)
 
 # --- a payout of the day, or inside the average's sessions, may alone be why it stood the other way ------------------
 
-def paid(monkeypatch, tmp_path, day):
+def paid(monkeypatch, tmp_path, day, payer="GDX"):
     use_table(monkeypatch, tmp_path, covered=COVERED,
               records=[dict(
-        ex_dates.load()[0][0], ex_date=day, symbols=["GDX"], admitted_at="2026-01-01T00:00:00+00:00")])
+        ex_dates.load()[0][0], ex_date=day, symbols=[payer], admitted_at="2026-01-01T00:00:00+00:00")])
 
 
 def test_a_payout_before_a_word_of_change(monkeypatch, tmp_path):
@@ -223,3 +226,33 @@ def test_a_payout_inside_the_fifty_sessions_before_an_average_is_reclaimed(monke
     for points, found in ((0.3, True), (2.0, None)):
         part, = weigh(read, shown, DAY, NOW, dict(GDX=-1.0), added=({}, dict(GDX=points)))
         assert part["answer"] is found
+
+
+FUNDS = {symbol: 0.0 for symbol in SECTOR_ETFS}
+
+
+@pytest.mark.parametrize("text, payer, written, now, stood", [
+    # Words of staying: the state before is the one they name.
+    ("GLD stays ahead of GDX", "GDX", dict(GLD=0.0, GDX=-0.2), dict(GLD=2.0, GDX=-1.0), "GLD stood ahead"),
+    ("GDX stays behind GLD", "GDX", dict(GLD=0.0, GDX=-0.2), dict(GLD=2.0, GDX=-1.0), "GDX stood behind"),
+    ("GDX stays below its prior close", "GDX", dict(GDX=-0.2), dict(GDX=-2.0), "GDX stood lower"),
+    ("XLK remains the strongest sector", "XLP", FUNDS | dict(XLK=0.1), FUNDS | dict(XLK=5.0, XLP=-1.0),
+     "XLK stood higher"),
+    ("XLP remains the weakest sector", "XLP", FUNDS | dict(XLP=-0.2), FUNDS | dict(XLP=-5.0), "XLP stood lower"),
+    # Words of change: it is the other one.
+    ("GDX overtakes GLD", "GDX", dict(GLD=0.0, GDX=-0.2), dict(GLD=0.0, GDX=2.0), "GDX stood behind"),
+    ("GLD falls behind GDX", "GDX", dict(GLD=0.0, GDX=-0.2), dict(GLD=0.0, GDX=2.0), "GLD stood ahead"),
+    ("GDX moves above its prior close", "GDX", dict(GDX=-0.2), dict(GDX=2.0), "GDX stood lower"),
+    ("XLP turns the strongest sector", "XLP", FUNDS | dict(XLP=-0.2), FUNDS | dict(XLP=5.0), "XLP stood lower"),
+    ("XLK falls the weakest sector", "XLP", FUNDS | dict(XLK=-0.1, XLP=-0.2), FUNDS | dict(XLK=-5.0),
+     "XLK stood higher"),
+])
+def test_the_line_names_the_state_a_known_payout_may_explain(monkeypatch, tmp_path, text, payer, written, now, stood):
+    """"GLD stays ahead of GDX", with GLD ahead when that was written, gave the reason "why GLD stood behind before"."""
+    paid(monkeypatch, tmp_path, DAY, payer)
+    monkeypatch.setattr(outcomes, "added_by_payouts", lambda *args: ({payer: 0.4}, {}))
+    watch = dict(confirmation=text, contradiction="", written=written, basis="closing_prints",
+                 first_observed_at=f"{DAY}T15:02:00+00:00", horizon=dict(declared="SESSION", expires_session=DAY))
+    found = outcomes.side(watch, "confirmation", [(now, {})], DAY, NOW, packet=dict(any="run"))
+    assert (found["state"], found["why"]) == ("payout", "payout")
+    assert outcomes._reason(found, watch).endswith(f", and a payout alone may be why {stood} before")

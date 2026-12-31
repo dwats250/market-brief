@@ -98,6 +98,7 @@ Gates (any failure → "Constituent participation: not measured", which is the B
 | `E_AS_OF`, `E_AS_OF_AFTER_CHECKPOINT`, `E_AS_OF_STALE` | `as_of` has an offset, is not after the Brief's `target_time`, and not more than 20 minutes before it |
 | `E_PREMARKET` | `as_of` before 09:30 ET on the session date (defensive: the Lab must not emit premarket breadth) |
 | `E_BASIS` | `basis.price` and `basis.baseline` present |
+| `E_BASELINE_DATE` | a date in `basis.baseline` is the exchange session before `session_date` |
 | `E_BREADTH:<idx>`, `E_COVERAGE:<idx>` | SPX and NDX present, finite figures, integer counts, `n/of >= 0.90` (integer test) |
 | `E_SPREADS` | the four spreads present and finite |
 
@@ -147,6 +148,10 @@ equal-weight fund minus the cap-weight fund (RSP minus SPY, QEW minus QQQ): beyo
 weights or the equal weights led. Tails are the members beyond +/-1%, "wide" from 50% and "tight" up to 20%. The full
 distribution is not in the record, so no standard deviation is claimed. The rule does not use the median stock minus the
 index (Market Review's finding that this line mostly tracks semiconductors). Thresholds are tested at their boundaries.
+Version `/2` leaves a reading open that the payout of a fund listed for the day could change (`PAYOUT_MAX_PCT`). `/3`
+does the same where a payout is not known not to be due: SPY on every day after its dates end, and QQQ, whose issuer's
+dates were never held, from the 15th of March, June, September and December to the end of the month. On other days a
+payout of QQQ would not be seen.
 
 **Replay.** `tools/participation/replay_open30.py` runs every retained OPEN30 variant of each session through the Lab
 producer and these gates at that session's Brief OPEN_30M target time and writes the table.

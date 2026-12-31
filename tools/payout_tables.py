@@ -2,12 +2,12 @@
 
     python tools/payout_tables.py [--on YYYY-MM-DD] [--days 30] [--lab PATH/ex_dates.json]
 
-One line for each fund or group and table: the last day the table vouches for, and where its next dates come from.
-`--lab` adds Market Lab's own table, which is not in this repository. Exit 1 when a table that rests on an issuer's
-schedule ends within `--days` days or has ended, 2 when a table cannot be read, else 0. Companies announce one quarter
-at a time and Invesco publishes no schedule, so their lines say so and never change the exit code. The daily receipt
-audit says the end of `config/ex_dates.json` by itself, from ten sessions before (`audit.payout_dates_verdict`); it does
-not read the others.
+One line for each fund or group and table: the last day the table vouches for, and where its next dates come from. `--lab`
+adds Market Lab's own table, which is not in this repository. Exit 1 when a table that rests on an issuer's schedule ends
+within `--days` days or has ended, 2 when a table cannot be read, else 0. Companies announce one quarter at a time and
+Invesco publishes no schedule, so their lines say so and never change the exit code. The daily receipt audit says the end
+of `config/ex_dates.json` by itself, from fifteen sessions before (`audit.payout_dates_line`), and sends it by email once a
+week; this command sends nothing, and is the only one that reads `config/payouts.json` and the Lab's table.
 """
 
 import argparse
@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from market_brief import audit, beneath, ex_dates, payouts  # noqa: E402
+from market_brief import beneath, ex_dates, payout_coverage, payouts  # noqa: E402
 from market_brief.evidence import ET  # noqa: E402
 
 
@@ -53,7 +53,7 @@ def disclosure():
                 # A period of several issuers' funds names all their documents: the page to look at is not one of them.
                 source = table["sources"][span["sources"][-1]] if len(span["symbols"]) == 1 else None
                 ends[symbol] = (span["through"], where(source) if source else "the issuers' addresses under `sources`",
-                                symbol in audit.PAYOUT_FUNDS)
+                                symbol in payout_coverage.YEAR_AHEAD)
     return ends
 
 
@@ -67,8 +67,7 @@ def under_the_surface():
 
 def amounts():
     table = json.loads(payouts.CONFIG.read_text())
-    return {symbol: (table["calendar"]["through"], "extend with config/ex_dates.json", True)
-            for symbol in table["funds"]}
+    return {symbol: (table["calendar"]["through"], "extend with config/ex_dates.json", True) for symbol in table["funds"]}
 
 
 def lab(path):
@@ -100,7 +99,7 @@ def report(day, notice, lab_path=None):
                 near = left <= notice
                 word = "ENDED" if left < 0 else "ENDS SOON" if near else "holds"
                 if near and not scheduled:
-                    word = f"{'ended' if left < 0 else 'ends soon'}, and no yearly schedule exists"
+                    word = "ended, and no yearly schedule exists" if left < 0 else "ends soon, and no yearly schedule exists"
                 elif near:
                     code = max(code, 1)
                 lines.append(f"{name} / {named(symbols)} / {word}: {end} ({left} days) / next: {source}")

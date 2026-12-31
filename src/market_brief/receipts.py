@@ -223,15 +223,33 @@ def archive_push(environment, root=None):
     else:
         state = result if result == "sweep_incomplete" else "failed"
     record = dict(step=step, result=result, state=state)
-    sweep = push_sweep(environment, root) if root is not None else None
+    value = push_result(environment, root) if root is not None else None
+    sweep = push_sweep(environment, root) if value else None
     if sweep is not None:
         record["sweep"] = sweep
+    if value and isinstance(value.get("token"), str):
+        record["token"] = value["token"][:10]  # when the archive token ends (docs/credentials.md); never the token
+    custody = push_custody(value) if value else None
+    if custody is not None:
+        record["custody"] = custody
     return record
 
 
-def push_sweep(environment, root):
-    """The sweep accounting of this run's archive push from its result file, or None. Read only when the file names
-    this very workflow run and attempt; counts are plain integers and names are bounded strings."""
+def push_custody(value):
+    """What the push at the close found missing from the archive (`archive_store.custody`), bounded; `error` when
+    GitHub's list could not be read; None when it did not ask."""
+    found = value.get("custody")
+    if not isinstance(found, dict):
+        return None
+    count, names, day = found.get("overdue"), found.get("names"), found.get("first_expiry")
+    if type(count) is not int or count < 0:
+        return dict(error=True)
+    return dict(overdue=count, first_expiry=str(day)[:10] if day else None,
+                names=[str(name)[:REASON_LIMIT] for name in names[:SWEEP_NAMES]] if isinstance(names, list) else [])
+
+
+def push_result(environment, root):
+    """The push step's own result file, or None. Read only when it names this very workflow run and attempt."""
     try:
         value = json.loads((Path(root) / "runs" / PUSH_RESULT_FILE).read_text())
     except (OSError, ValueError):
@@ -239,6 +257,15 @@ def push_sweep(environment, root):
     if (not isinstance(value, dict) or value.get("schema") != PUSH_RESULT_SCHEMA
             or str(value.get("run_id")) != environment.get("GITHUB_RUN_ID", "")
             or str(value.get("run_attempt")) != environment.get("GITHUB_RUN_ATTEMPT", "")):
+        return None
+    return value
+
+
+def push_sweep(environment, root):
+    """The sweep accounting of this run's archive push from its result file (`push_result`), or None; counts are plain
+    integers and names are bounded strings."""
+    value = push_result(environment, root)
+    if value is None:
         return None
     counts = {key: value.get(key) for key in ("quarantined", "unverified")}
     if any(type(count) is not int or count < 0 for count in counts.values()):

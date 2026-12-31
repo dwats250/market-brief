@@ -1,0 +1,10 @@
+{#- The notice above a carried headline whose own instruments have turned (flag carried_guard; `carried_guard.view`).
+    It uses the classes the accepted page header already has, so no stylesheet goes with it.
+      moved(r)  one instrument's two prints, each linked to its row; a print more than five minutes from the clock the
+                notice names for all of them carries its own clock -#}
+{%- macro moved(r) -%}
+has gone from <a href="#{{ r.then_anchor }}">{{ r.then }}</a>{% if r.then_at %} at {{ r.then_at }}{% endif %} to <a href="#{{ r.now_anchor }}"><b>{{ r.now }}</b></a>{% if r.now_at %} at {{ r.now_at }}{% endif %}
+{%- endmacro -%}
+{%- macro notice(g) -%}
+<div class="notice" id="carried-guard" role="note"><b>Written at {{ g.clock }}, not a description of now.</b> Since then {% if g.rows|length == 1 %}{{ g.rows[0].topic }}, which {{ g.cites }}, {{ moved(g.rows[0]) }}.{% else %}{% for r in g.rows %}{% if not loop.first %}{% if loop.last %} and {% else %}, {% endif %}{% endif %}{{ r.topic }} {{ moved(r) }}{% endfor %}; {{ g.cites }} {{ 'both' if g.rows|length == 2 else 'them' }}.{% endif %}{% if g.market %} The broad market ({{ g.market.topic }}) {{ moved(g.market) }}.{% endif %} {{ g.basis }}</div>
+{%- endmacro -%}

@@ -9,7 +9,7 @@ import json
 import pytest
 from test_pipeline import fixture_packet, narrative
 
-from market_brief import experiments
+from market_brief import experiments, metrics
 from market_brief.context import analyst_context, edition_profile
 from market_brief.evidence import ROOT
 from market_brief.render import render
@@ -76,7 +76,10 @@ def test_a_malformed_config_reads_as_everything_off(monkeypatch, tmp_path):
     assert experiments.active() == []
 
 
-def test_flags_off_prompts_schemas_and_pages_equal_production():
+def test_flags_off_prompts_schemas_and_pages_equal_production(monkeypatch):
+    """The packet holds one sector fund. Production of that day ranked it best and weakest at once; since the floor of
+    nine funds it is not ranked. That is the one difference on purpose, and the next test says what it takes away."""
+    monkeypatch.setattr(metrics, "SECTOR_FLOOR", 1)
     packet = fixture_packet()
     for checkpoint in ("PREMARKET", "OPEN_30M"):
         profile = edition_profile(checkpoint)
@@ -97,3 +100,12 @@ def test_flags_off_prompts_schemas_and_pages_equal_production():
     # The integrated visual page (its own golden: markup and CSS changed on purpose by WP2-A).
     assert digest(markdown) == VISUAL_GOLDEN["render.markdown"] == GOLDEN["render.markdown"]
     assert digest(page) == VISUAL_GOLDEN["render.html"] and len(page.encode()) == VISUAL_GOLDEN["render.html_bytes"]
+
+
+def test_with_fewer_than_nine_sector_funds_only_the_ranking_leaves_the_request(monkeypatch):
+    now = analyst_context(fixture_packet(), edition_profile("PREMARKET"))
+    monkeypatch.setattr(metrics, "SECTOR_FLOOR", 1)
+    before = analyst_context(fixture_packet(), edition_profile("PREMARKET"))
+    assert {key for key in before if before[key] != now[key]} == {"evidence_hash", "sector_leadership"}
+    assert before["sector_leadership"]["top"] == before["sector_leadership"]["bottom"] != []
+    assert now["sector_leadership"] == {**before["sector_leadership"], "top": [], "bottom": []}

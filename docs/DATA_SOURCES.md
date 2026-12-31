@@ -124,9 +124,10 @@ unavailable. Optional failures are visible and do not invite invented facts.
   Index page (`news.release/ppi.nr0.htm`; add `"ppi"` to `enabled_families` in
   `config/economic_actuals.json`), and in `config/sources.json`
   `release_page_encoding` (reads a BLS release page that is not valid UTF-8 as
-  Windows-1252 and says so), `cpi_prior_month` (the previous month beside the
-  CPI's monthly changes) and `fed_target_range` (the range the FOMC statement
-  sets, from the statement page the press feed names, for two days).
+  Windows-1252 and says so) and `cpi_prior_month` (the previous month beside
+  the CPI's monthly changes).
+  Built and on: `fed_target_range` in the same file (the range the FOMC
+  statement sets, from the statement page the press feed names, for two days).
   Built and off (MI-CHRISTMAS-04): `bea_values` in `config/sources.json` reads
   GDP, Personal Income and Outlays (with PCE prices) and International Trade
   from the release's own page, found through BEA's list of current releases

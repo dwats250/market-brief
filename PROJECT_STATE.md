@@ -35,6 +35,8 @@ stays green when a field of the evidence or the context does.
 
 - `distribution_context` and `raised_input_limit` (`config/experiments.json`): payout dates for the analyst near an
   ex-date, and a higher size limit for its request;
+- `fed_target_range` (`config/sources.json`): for two days after a Fed statement each run reads the target range from the
+  statement's own page. On other days it asks for nothing and adds nothing;
 - four repair rules (`analyst.repairs` in `config/editions.json`): `comparison-alias.v1`, `optional-record.v1`,
   `carried-verdict.v1` and `section-paragraph.v1`. The first replaces the name of a comparison, cited as evidence, by
   the two observations it compares. The other three leave a failing record out. The rules that are held are named in

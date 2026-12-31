@@ -46,7 +46,7 @@ dates before December 2027. After the last meeting in the file the switch does n
 ## The decision itself
 
 The press feed gives a title and a time. The block shows those and says the decision is not collected. When a run was made
-with the collector's `fed_target_range` on (`config/sources.json`, off), its evidence holds the range and the change, and
+with the collector's `fed_target_range` on (`config/sources.json`), its evidence holds the range and the change, and
 the block states them in place of that line.
 
 ## Publishing

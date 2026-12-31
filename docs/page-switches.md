@@ -44,4 +44,5 @@ drawer of figures with the evidence ledger.
 ## The collector switch
 
 `fed_target_range` reads the target range from the Fed's own statement page for two days after a decision. It adds
-three evidence rows to the run, so it also reaches the analyst's request and the stored record. See `DATA_SOURCES.md`.
+three evidence rows and one source record to the run, so it also reaches the analyst's request (about 1,050 bytes more, on
+those days only) and the stored record. See `DATA_SOURCES.md`.

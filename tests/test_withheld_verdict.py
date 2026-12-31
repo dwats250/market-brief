@@ -21,7 +21,7 @@ from test_optional_record_containment import bad_relationship, bad_watch, openin
 
 from market_brief import continuity, experiments, synthesize
 from market_brief.continuity import VERDICT_WITHHELD, edition_state, interpretation_record
-from market_brief.render import render
+from market_brief.render import PLAIN_REASONS, render
 from market_brief.synthesize import (
     CARRIED_VERDICT,
     COMPARISON_ALIAS,
@@ -245,6 +245,13 @@ def test_the_page_names_the_question_that_lost_its_verdict_and_repeats_nothing_o
         assert "Verdict withheld: it cited evidence this analysis did not have." in text
         assert words not in text and "invented-id" not in text
     assert "One verdict on an earlier watch in this analysis was withheld" in page
+
+
+def test_the_reason_does_not_deny_the_horizon_print_a_withheld_verdict_did_cite():
+    """All five recorded verdicts refused for this (November 30, December 15, 22, 23 and 29, 2026) cited the print at
+    the watch's horizon and one thing more. The same sentence stands for a verdict that cited no such print."""
+    assert PLAIN_REASONS["a verdict on an expired watch must cite only its horizon prints"] \
+        == "it did not rest only on the prices at the watch's own horizon"
 
 
 @pytest.mark.parametrize("target", ["legacy", "amon_hen"])

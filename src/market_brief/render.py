@@ -216,7 +216,7 @@ PLAIN_REASONS = dict(zip(WITHHELD_REASONS, (
     "it named the same item twice", "it held a number not tied to the evidence", "it read as trade advice",
     "it named an event that was not in the evidence", "it held a number not tied to the evidence",
     "it quoted a number from an observation it did not cite", "it cited evidence this analysis did not have",
-    "it did not rest on the prices at the watch's own horizon", "the closing prices it cited say otherwise",
+    "it did not rest only on the prices at the watch's own horizon", "the closing prices it cited say otherwise",
     "the evidence to judge the watch was not available", "it cited no current evidence",
     "it cited earlier evidence this analysis did not have", "it named an instrument that was not in the evidence"),
     strict=True))

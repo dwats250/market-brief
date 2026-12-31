@@ -261,7 +261,8 @@ def _breadth_part(packet):
     if not before or before.get("session_date") != now["session_date"]:
         return "breadth not compared (no earlier same-session snapshot)", []
     cohort = sorted(SECTOR_ETFS & set(before.get("rows", {})) & set(now["rows"]))
-    priors = {before["rows"][s]["prior_close"] for s in cohort} | {now["rows"][s]["prior_close"] for s in cohort}
+    priors = {(side["rows"][s]["prior_close"], side["rows"][s].get("close_feed"))
+              for side in (before, now) for s in cohort}
     if len(cohort) < SECTOR_FLOOR or len(priors) != 1:
         return "breadth not comparable", []
     up_before = sum(before["rows"][s]["value"] > 0 for s in cohort)

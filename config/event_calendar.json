@@ -1,0 +1,106 @@
+{
+  "schema": "event-calendar.v1",
+  "timezone": "America/New_York",
+  "source": {
+    "name": "Federal Reserve, FOMC meeting calendars",
+    "url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+    "retrieved_on": "2026-12-30",
+    "page_last_update": "December 09, 2026"
+  },
+  "note": [
+    "Each meeting date is tentative until confirmed at the meeting immediately preceding it.",
+    "The minutes of regularly scheduled meetings are released three weeks after the date of the policy decision."
+  ],
+  "clocks": "The 2:00 PM statement and the 2:30 PM press conference are by the Committee's practice, not stated on the calendar page. A meeting with no statement time is one whose statement is not assumed.",
+  "meetings": [
+    {"first_day": "2026-12-08", "decision_day": "2026-12-09", "statement": "14:00", "press_conference": "14:30", "projections": true},
+    {"first_day": "2027-01-26", "decision_day": "2027-01-27", "statement": "14:00", "press_conference": "14:30", "projections": false},
+    {"first_day": "2027-03-16", "decision_day": "2027-03-17", "statement": "14:00", "press_conference": "14:30", "projections": true},
+    {"first_day": "2027-04-27", "decision_day": "2027-04-28", "statement": "14:00", "press_conference": "14:30", "projections": false},
+    {"first_day": "2027-06-08", "decision_day": "2027-06-09", "statement": "14:00", "press_conference": "14:30", "projections": true},
+    {"first_day": "2027-07-27", "decision_day": "2027-07-28", "statement": "14:00", "press_conference": "14:30", "projections": false},
+    {"first_day": "2027-09-14", "decision_day": "2027-09-15", "statement": "14:00", "press_conference": "14:30", "projections": true},
+    {"first_day": "2027-10-26", "decision_day": "2027-10-27", "statement": null, "press_conference": null, "projections": false, "label": "Monetary Policy Strategy Meeting"},
+    {"first_day": "2027-11-16", "decision_day": "2027-11-17", "statement": "14:00", "press_conference": "14:30", "projections": true}
+  ],
+  "releases": {
+    "tiers": {
+      "1": "The national headline releases on employment, consumer prices, income and output. A Fed decision ranks with them.",
+      "2": "Other national releases on demand, producer prices, labor demand and cost, and trade; Treasury refunding and the 2-, 10- and 30-year auctions.",
+      "3": "Everything else on the BLS and BEA calendars: one line after the others."
+    },
+    "sources": {
+      "bls": {"name": "Bureau of Labor Statistics, release schedule", "url": "https://www.bls.gov/schedule/2027/home.htm", "retrieved_on": "2026-12-30", "says": "Updated as needed. The page does not call its 2027 dates tentative.", "tentative": false},
+      "bea": {"name": "Bureau of Economic Analysis, release schedule", "url": "https://www.bea.gov/news/schedule", "retrieved_on": "2026-12-30", "says": "The page does not call its dates tentative.", "tentative": false},
+      "census": {"name": "U.S. Census Bureau, economic indicator calendar", "url": "https://www.census.gov/economic-indicators/calendar-listview.html", "retrieved_on": "2026-12-30", "says": "The page does not call its dates tentative; dates after December 2027 are to be announced.", "tentative": false},
+      "treasury-auctions": {"name": "U.S. Treasury, Tentative Auction Schedule", "url": "https://home.treasury.gov/system/files/221/Tentative-Auction-Schedule.pdf", "retrieved_on": "2026-12-30", "says": "Titled a tentative schedule. It gives no auction times and runs to April 2027.", "tentative": true},
+      "treasury-refunding": {"name": "U.S. Treasury, quarterly refunding documents", "url": "https://home.treasury.gov/policy-issues/financing-the-government/quarterly-refunding/most-recent-quarterly-refunding-documents", "retrieved_on": "2026-12-30", "says": "States the next release dates only, without a time.", "tentative": false}
+    },
+    "series": [
+      {"id": "employment", "title": "Employment Situation (payrolls and unemployment)", "match": ["Employment Situation"], "tier": 1, "source": "bls", "clock": "08:30", "dates": {
+        "2026-12-04": "November 2026", "2027-01-08": "December 2026", "2027-02-05": "January 2027",
+        "2027-03-05": "February 2027", "2027-04-02": "March 2027", "2027-05-07": "April 2027",
+        "2027-06-04": "May 2027", "2027-07-02": "June 2027", "2027-08-06": "July 2027",
+        "2027-09-03": "August 2027", "2027-10-08": "September 2027", "2027-11-05": "October 2027",
+        "2027-12-03": "November 2027"}},
+      {"id": "cpi", "title": "Consumer Price Index", "match": ["Consumer Price Index"], "tier": 1, "source": "bls", "clock": "08:30", "dates": {
+        "2026-12-10": "November 2026", "2027-01-13": "December 2026", "2027-02-11": "January 2027",
+        "2027-03-10": "February 2027", "2027-04-13": "March 2027", "2027-05-12": "April 2027",
+        "2027-06-10": "May 2027", "2027-07-14": "June 2027", "2027-08-11": "July 2027",
+        "2027-09-14": "August 2027", "2027-10-14": "September 2027", "2027-11-10": "October 2027",
+        "2027-12-10": "November 2027"}},
+      {"id": "pce", "title": "Personal Income and Outlays (PCE prices)", "match": ["Personal Income and Outlays"], "tier": 1, "source": "bea", "clock": "08:30", "dates": {
+        "2026-12-23": "November 2026", "2027-01-28": "December 2026", "2027-02-25": "January 2027",
+        "2027-03-31": "February 2027", "2027-04-29": "March 2027", "2027-05-27": "April 2027",
+        "2027-06-25": "May 2027", "2027-07-29": "June 2027", "2027-08-25": "July 2027",
+        "2027-09-30": "August 2027", "2027-10-28": "September 2027", "2027-11-24": "October 2027",
+        "2027-12-22": "November 2027"}},
+      {"id": "gdp", "title": "Gross Domestic Product", "match": ["GDP", "Gross Domestic Product"], "tier": 1, "source": "bea", "clock": "08:30", "dates": {
+        "2026-12-23": "third estimate, third quarter 2026", "2027-01-28": "advance estimate, fourth quarter 2026", "2027-02-25": "second estimate, fourth quarter 2026",
+        "2027-03-31": "third estimate, fourth quarter 2026", "2027-04-29": "advance estimate, first quarter 2027", "2027-05-27": "second estimate, first quarter 2027",
+        "2027-06-25": "third estimate, first quarter 2027", "2027-07-29": "advance estimate, second quarter 2027", "2027-08-25": "second estimate, second quarter 2027",
+        "2027-09-30": "third estimate, second quarter 2027", "2027-10-28": "advance estimate, third quarter 2027", "2027-11-24": "second estimate, third quarter 2027",
+        "2027-12-22": "third estimate, third quarter 2027"}},
+      {"id": "retail-sales", "title": "Advance retail sales", "match": ["Advance Monthly Sales for Retail"], "tier": 2, "source": "census", "clock": "08:30", "dates": {
+        "2027-01-15": "December 2026", "2027-02-17": "January 2027", "2027-03-16": "February 2027",
+        "2027-04-16": "March 2027", "2027-05-14": "April 2027", "2027-06-16": "May 2027",
+        "2027-07-16": "June 2027", "2027-08-16": "July 2027", "2027-09-16": "August 2027",
+        "2027-10-15": "September 2027", "2027-11-16": "October 2027", "2027-12-15": "November 2027"}},
+      {"id": "ppi", "title": "Producer Price Index", "match": ["Producer Price Index"], "tier": 2, "source": "bls", "clock": "08:30", "dates": {
+        "2026-12-15": "November 2026", "2027-01-14": "December 2026", "2027-02-12": "January 2027",
+        "2027-03-12": "February 2027", "2027-04-14": "March 2027", "2027-05-13": "April 2027",
+        "2027-06-11": "May 2027", "2027-07-15": "June 2027", "2027-08-10": "July 2027",
+        "2027-09-10": "August 2027", "2027-10-15": "September 2027", "2027-11-12": "October 2027",
+        "2027-12-15": "November 2027"}},
+      {"id": "jolts", "title": "Job Openings and Labor Turnover Survey", "match": ["Job Openings and Labor Turnover"], "tier": 2, "source": "bls", "clock": "10:00", "dates": {
+        "2026-12-01": "October 2026", "2027-01-05": "November 2026", "2027-02-02": "December 2026",
+        "2027-03-09": "January 2027", "2027-03-30": "February 2027", "2027-05-04": "March 2027",
+        "2027-06-02": "April 2027", "2027-06-29": "May 2027", "2027-08-03": "June 2027",
+        "2027-08-31": "July 2027", "2027-10-05": "August 2027", "2027-11-02": "September 2027",
+        "2027-12-01": "October 2027"}},
+      {"id": "eci", "title": "Employment Cost Index", "match": ["Employment Cost Index"], "tier": 2, "source": "bls", "clock": "08:30", "dates": {
+        "2027-01-29": "fourth quarter 2026", "2027-04-30": "first quarter 2027", "2027-07-30": "second quarter 2027",
+        "2027-10-29": "third quarter 2027"}},
+      {"id": "productivity", "title": "Productivity and Costs", "match": ["Productivity and Costs"], "tier": 2, "source": "bls", "clock": "08:30", "dates": {
+        "2027-02-04": "fourth quarter 2026, preliminary", "2027-03-04": "fourth quarter 2026, revised", "2027-05-06": "first quarter 2027, preliminary",
+        "2027-06-03": "first quarter 2027, revised", "2027-08-05": "second quarter 2027, preliminary", "2027-09-02": "second quarter 2027, revised",
+        "2027-11-04": "third quarter 2027, preliminary", "2027-12-07": "third quarter 2027, revised"}},
+      {"id": "trade", "title": "International trade in goods and services", "match": ["U.S. International Trade in Goods and Services"], "tier": 2, "source": "bea", "clock": "08:30", "dates": {
+        "2026-12-08": "October 2026", "2027-01-07": "November 2026", "2027-02-04": "December 2026", "2027-03-09": "January 2027",
+        "2027-04-06": "February 2027", "2027-05-05": "March 2027", "2027-06-09": "April 2027",
+        "2027-07-07": "May 2027", "2027-08-05": "June 2027", "2027-09-08": "July 2027",
+        "2027-10-06": "August 2027", "2027-11-04": "September 2027", "2027-12-07": "October 2027"}},
+      {"id": "auction-2y", "title": "2-year Treasury note auction", "match": [], "tier": 2, "source": "treasury-auctions", "clock": null, "dates": {
+        "2026-11-23": "new issue", "2026-12-28": "new issue", "2027-01-25": "new issue",
+        "2027-02-23": "new issue", "2027-03-23": "new issue", "2027-04-26": "new issue"}},
+      {"id": "auction-10y", "title": "10-year Treasury note auction", "match": [], "tier": 2, "source": "treasury-auctions", "clock": null, "dates": {
+        "2026-11-10": "new issue", "2026-12-08": "reopening", "2027-01-12": "reopening",
+        "2027-02-10": "new issue", "2027-03-10": "reopening", "2027-04-12": "reopening"}},
+      {"id": "auction-30y", "title": "30-year Treasury bond auction", "match": [], "tier": 2, "source": "treasury-auctions", "clock": null, "dates": {
+        "2026-11-12": "new issue", "2026-12-10": "reopening", "2027-01-13": "reopening",
+        "2027-02-11": "new issue", "2027-03-11": "reopening", "2027-04-13": "reopening"}},
+      {"id": "refunding", "title": "Treasury quarterly refunding", "match": [], "tier": 2, "source": "treasury-refunding", "clock": null, "dates": {
+        "2027-02-01": "financing estimates", "2027-02-03": "policy statement"}}
+    ]
+  }
+}

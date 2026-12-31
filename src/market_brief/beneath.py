@@ -25,6 +25,8 @@ import os
 import time
 from datetime import date, datetime, timedelta
 
+import exchange_calendars as xcals
+
 from . import experiments
 from .evidence import ET, ROOT, USABLE, normalize_observation, timestamp
 
@@ -123,7 +125,7 @@ def load(path=None):
 def payout(symbol, day, table):
     """Why `symbol` may not be read on `day` (ISO), or None when no payout is expected. Companies are read every day:
     their largest payout in two years was 0.30% of the price, far below the size a rule asks of them."""
-    if symbol not in FUNDS:
+    if symbol not in FUNDS and symbol not in table["payouts"]:
         return None
     fund = table["payouts"].get(symbol)
     if not isinstance(fund, dict):
@@ -136,17 +138,32 @@ def payout(symbol, day, table):
     covered, window = fund.get("covered"), fund.get("window")
     if covered and covered[0] <= day <= covered[1]:
         return None
-    if window is None:
+    # Once an issuer's dates have ended, the usual months say when a payout is likely, never that none falls on a day.
+    # They are all there is for a fund no document names a date of (RSP, UUP), and for the days before the first held.
+    source = (table.get("sources") or {}).get(fund.get("source")) or {}
+    if window is None or (covered and day > covered[1] and source.get("kind") == "issuer_schedule"):
         return "its payout dates are not held for this day"
-    if int(day[5:7]) in window["months"] and window["days"][0] <= int(day[8:]) <= window["days"][1]:
+    if any(int(day[5:7]) in one["months"] and one["days"][0] <= int(day[8:]) <= one["days"][1]
+           for one in (window if isinstance(window, list) else [window])):
         return "a payout may fall on this day and its date is not known"
     return None
 
 
 def moves(symbol, dates, closes, table):
-    """`{date: percent}` of the completed daily moves, without the days a payout lowered or may have lowered."""
-    return {after: 100 * (new / old - 1) for after, old, new in zip(dates[1:], closes, closes[1:])
-            if finite(old) and finite(new) and old and payout(symbol, after, table) is None}
+    """`{date: percent}` of the completed daily moves, without the days a payout lowered or may have lowered. A change
+    from an older close than the session before's is no daily move, and is left out."""
+    neighbours = _neighbours(dates)
+    return {after: 100 * (new / old - 1) for before, after, old, new in zip(dates, dates[1:], closes, closes[1:])
+            if (before, after) in neighbours and finite(old) and finite(new) and old
+            and payout(symbol, after, table) is None}
+
+
+def _neighbours(dates):
+    """Every pair of successive exchange sessions within `dates`."""
+    if not dates:
+        return set()
+    days = [day.date().isoformat() for day in xcals.get_calendar("XNYS").sessions_in_range(dates[0], dates[-1])]
+    return set(zip(days, days[1:]))
 
 
 def deviation(values):
@@ -685,7 +702,7 @@ def _held_rows(packet, checkpoint, target):
                 looked["asked"] += len(recovered) + len(failed)
                 looked["answered"] += len(recovered)
             series = collect._alpaca_history(dict(bars={symbol: HELD["bars"][symbol]}), HELD["now"], HELD["retrieved"],
-                                             "alpaca-daily")
+                                             "alpaca-daily", HELD.get("feed"))
             row, = collect._alpaca_intraday(snapshots, series, HELD["now"], HELD["snapped"], "alpaca-iex", {},
                                             prior_session=collect.prior_session_date(HELD["now"]),
                                             recovered=set(recovered), received=recovered)
@@ -726,7 +743,7 @@ def resolve(packet, checkpoint):
         filed = filed_closes(HELD.get("bars"), weights["as_of"]) if weights else {}
         found = dict(measure(prints, histories, session["date"], closes=closes, dated=curve(packet),
                              came_out=release(packet), table=table, weights=weights, filed=filed),
-                     previous_session=before)
+                     previous_session=before, **(dict(close_feed=HELD["feed"]) if HELD.get("feed") else {}))
         record_ = dict(head, status="measured", measures=found, close_lookups=looked)
         if checkpoint == "OPEN_30M" and experiments.enabled("beneath_records"):
             # The counts a record quotes are kept with the run, so a page rebuilt later says what it said that day.
@@ -779,9 +796,10 @@ def read(archive):
         return None
 
 
-def desk(stored, opening=None, kept=None):
+def desk(stored, opening=None, kept=None, failed=None):
     """What one page may draw: `records` on the opening analysis, `followed` on a later page of the same session.
-    `stored` and `opening` are `read` results; `kept` is the desk's count of about 500 stocks. Never raises."""
+    `stored` and `opening` are `read` results; `kept` is the desk's count of about 500 stocks. Never raises: a fault is
+    no block, and its name is added to the list `failed` when one is given."""
     try:
         start = starts()
         if start is None or stored is None or stored["session"] < start:
@@ -791,8 +809,12 @@ def desk(stored, opening=None, kept=None):
             return dict(records=records, followed=[]) if records else None
         if opening is None or opening["session"] != stored["session"] or opening["checkpoint"] != "OPEN_30M":
             return None
+        if opening["measures"].get("close_feed") != stored["measures"].get("close_feed"):
+            return None  # one was measured from the close of all US exchanges, the other from IEX's own (a refusal)
         records = judge(opening["measures"], kept, dict(history=opening.get("replay") or {}))["records"]
         later = [dict(record=r, now=now) for r in records if (now := follow(r, stored["measures"]))]
         return dict(records=[], followed=later) if later else None
-    except Exception:  # noqa: BLE001 - a page never fails for an optional block
+    except Exception as exc:  # noqa: BLE001 - a page never fails for an optional block
+        if failed is not None:
+            failed.append(type(exc).__name__)
         return None

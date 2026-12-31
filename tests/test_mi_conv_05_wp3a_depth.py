@@ -364,7 +364,7 @@ def test_the_schema_document_covers_every_depth_field_and_the_flags_are_document
         assert f"| `{name}` |" in document, name
     assert "narrative.v3" in document and "cannot show without a model evaluation" in document
     overview = (root / "docs/analytical-depth.md").read_text()
-    for flag in ("context_projection", "usage_record", "session_basis_labels", "depth_fields"):
+    for flag in ("context_projection", "session_basis_labels", "depth_fields"):
         assert f"| `{flag}` |" in overview, flag
 
 

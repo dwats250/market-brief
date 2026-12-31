@@ -21,6 +21,8 @@
 {%- endmacro -%}
 
 {%- macro standouts(c) -%}
+{#- The Fed-statement block stands here because the opening calls this macro directly after the read's own figure. -#}
+{%- if event_day and event_day.since %}{% import "_amon_event_day.html.j2" as fed %}{{ fed.since(event_day.since) }}{% endif -%}
 {%- if c and c.standouts %}<aside class="standouts" aria-labelledby="standouts-title"><p class="ah-label" id="standouts-title">Standing out in the evidence<span>by fixed rule{% if not data_only %} · not the written analysis{% endif %}</span></p>
 <ul>{% for s in c.standouts %}<li><span class="so-group">{{ s.group }}</span><span class="so-body"><b>{{ s.text }}</b> · {{ s.detail }}{% if s.when and s.when not in s.detail %}<small>{{ s.when }}</small>{% endif %}</span></li>{% endfor %}</ul></aside>{% endif -%}
 {%- endmacro -%}

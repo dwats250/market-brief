@@ -372,6 +372,8 @@ jobs:
           # Read-only: lists and downloads earlier runs' accounting artifacts for the sweep (actions: read).
           GH_TOKEN: ${{ github.token }}
           CHECKPOINT: ${{ steps.checkpoint.outputs.checkpoint }}
+          # "on": the push also notes when its token ends, and at the close what the archive still lacks.
+          MB_ARCHIVE_WATCH: ${{ vars.MB_ARCHIVE_WATCH }}
           # "on": every run's files are pushed, a rejected one's too, because no public artifact holds them whole.
           MB_RUN_CUSTODY: ${{ vars.MB_RUN_CUSTODY }}
         run: |

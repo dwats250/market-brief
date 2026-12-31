@@ -8,7 +8,7 @@ which facts were supplied so that references can be checked against the exact co
 import json
 import re
 
-from . import ex_dates, experiments, payouts
+from . import ex_dates, experiments, payout_coverage, payouts
 from .evidence import (
     ISSUER_FIELDS,
     MODEL_CONTEXT_FIELDS,
@@ -205,8 +205,12 @@ def analyst_context(packet, profile=None, comparisons=None, prior=None):
         result["history_errors"] = history_error_summary(packet, packet["history_errors"])
     counted = payouts.analyst(packet, valued)  # None unless the packet carries returns with payouts counted
     distributions = ex_dates.analyst(packet, groups, prior, counted=counted)  # switch `distribution_context`, off: None
+    held = payout_coverage.analyst(packet, groups)  # switch `payout_coverage`, off: None
+    distributions, held = payout_coverage.agree(distributions, held, counted)
     if distributions:
         result["distributions"] = distributions
+    if held:
+        result["payout_dates"] = held
     if counted:
         result["payouts"] = counted
     return result

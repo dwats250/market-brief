@@ -1,0 +1,109 @@
+/* One additional subject and its detail page (MI-CHRISTMAS-04). Additions only, from the site's own tokens: no new
+   colour, size family or font. A page includes this file only when it draws a subject; every rule below is scoped to a
+   class no other page uses, so it changes nothing that already exists. */
+
+/* 1 · horizon: a small picture of the span measured, then its name in words. The words carry the meaning. */
+.hz{display:inline-flex;align-items:center;gap:6px;font:600 13px/1.4 var(--sans);letter-spacing:0;text-transform:none;color:var(--ink);white-space:nowrap}
+.hz svg{flex:none;width:30px;height:12px;overflow:visible;fill:none;stroke:var(--teal);stroke-width:2.4;stroke-linecap:round}
+.hz svg .f{stroke:var(--faint);stroke-width:1}.hz svg .s{fill:var(--teal);stroke:none}.hz svg .o{fill:var(--paper);stroke-width:1.6}
+.hzline{margin:0 0 var(--s2);font:400 13px/1.5 var(--sans);color:var(--faint)}
+.hzline .hz{margin-right:6px;vertical-align:baseline}
+
+/* 2 · measured and estimated: solid against dashed and hatched, and the word every time */
+.basis-tag{display:inline-block;padding:1px 8px;border:1px solid var(--rule-strong);border-radius:4px;font:600 12px/1.5 var(--sans);letter-spacing:0;text-transform:none;color:var(--ink);white-space:nowrap}
+.basis-tag.est{border-style:dashed;border-color:var(--ink)}
+.est-note{margin:var(--s2) 0 0;padding:2px 0 2px var(--s3);border-left:2px dashed var(--faint);font:400 14.5px/1.55 var(--sans);color:var(--ink)}
+.est-note .basis-tag{margin-right:4px}
+
+/* 3 · the block */
+.also{margin:var(--s3) 0 0;font:400 14px/1.5 var(--sans);color:var(--muted);max-width:var(--measure)}
+.also a{display:inline-block;padding:11.5px 0;color:var(--teal)}.also b{font-weight:600;color:var(--ink)}
+.subject{max-width:var(--measure);margin:var(--s5) 0 0;padding:var(--s3) 0 0;border-top:1px solid var(--rule);scroll-margin-top:var(--s4)}
+.subject h2,.subjects>h2{margin:0;padding:0;border:0;font:var(--label);letter-spacing:var(--label-track);text-transform:uppercase;color:var(--teal)}
+.subject h3{margin:0 0 var(--s1);font:600 17px/1.35 var(--sans);color:var(--ink)}
+.subject .chosen,.subjects>.chosen{margin:2px 0 var(--s2);font:400 12.5px/1.45 var(--sans);color:var(--faint)}
+.subject .obs{margin:0 0 var(--s3);font:400 var(--body)/var(--body-lh) var(--sans);color:var(--ink)}
+.subject figure{margin:0 0 var(--s2);max-width:var(--inset)}
+.subject .fine{margin-top:var(--s2)}
+.subject .own-clock{margin:0 0 var(--s2);font:400 13px/1.5 var(--sans);color:var(--muted)}
+.subjects{max-width:var(--measure);margin:var(--s5) 0 0;padding:var(--s3) 0 0;border-top:1px solid var(--rule)}
+.subjects .subject{margin-top:var(--s4)}
+.subjects>.chosen+.subject{margin-top:var(--s3);border-top:0;padding-top:0}
+.subject+.read,.subjects+.read,.subject+section.since,.subjects+section.since{margin-top:var(--s5);padding-top:var(--s4);border-top:1px solid var(--rule)}
+.look{margin:0;font:400 14px/1.5 var(--sans);color:var(--muted)}
+.look a{display:inline-block;padding:11.5px 0;color:var(--teal)}
+.look span{display:inline-block;margin-right:var(--s5)}
+
+/* 4 · figures: rows on a common zero, one share cut in two, moments in order */
+.subject .signed .signed-row,.sd .signed .signed-row{grid-template-columns:10.5rem minmax(0,1fr) 4.8rem}
+.subject .who,.sd .who{line-height:1.3}
+.subject .who small,.sd .who small{display:block;font-weight:400;font-size:12px;line-height:1.35;color:var(--faint)}
+.subject .bar.est,.sd .bar.est{background:repeating-linear-gradient(135deg,var(--hatch) 0 2px,transparent 2px 5px);box-shadow:inset 0 0 0 1px var(--hatch)}
+.bar.est.below{--hatch:var(--negative)}.bar.est.above{--hatch:var(--positive)}
+.split-figure .sp-bar{display:flex;height:16px;gap:2px}
+.split-figure .sp-bar i{display:block}.split-figure .up{background:var(--positive)}.split-figure .down{background:var(--negative)}
+.split-figure .sp-key{display:flex;justify-content:space-between;align-items:baseline;gap:var(--s3);margin-top:4px;font:600 14px/1.4 var(--sans);font-variant-numeric:tabular-nums}
+.split-figure .sp-key small{font-weight:400;font-size:12px;color:var(--faint)}
+.split-figure .sp-key span:first-child{color:var(--positive)}.split-figure .sp-key span:last-child{color:var(--negative);text-align:right}
+.moments{list-style:none;margin:0 0 var(--s2);padding:0;max-width:var(--inset)}
+.moments li{position:relative;display:grid;grid-template-columns:5.9rem minmax(0,1fr);gap:0 var(--s4);padding:0 0 var(--s3)}
+.moments li::before{content:"";position:absolute;left:calc(5.9rem + 2px);top:6px;width:9px;height:9px;border-radius:50%;background:var(--paper);border:2px solid var(--teal);box-sizing:border-box}
+.moments li:not(:last-child)::after{content:"";position:absolute;left:calc(5.9rem + 6px);top:17px;bottom:-4px;border-left:1px solid var(--rule-strong)}
+.moments li.drawn::before{background:var(--teal)}
+.moments time{font:600 13px/1.6 var(--sans);color:var(--muted);font-variant-numeric:tabular-nums}
+.moments div{padding-left:var(--s3);font:400 15px/1.45 var(--sans);color:var(--ink)}
+
+/* 5 · a later page: one line for what became of the opening subject */
+.followed{max-width:var(--measure);margin:var(--s4) 0 0;padding:var(--s3) 0 0;border-top:1px solid var(--rule)}
+.followed p{margin:0;font:400 15px/1.5 var(--sans);color:var(--ink)}
+.followed p+p{margin-top:var(--s2)}
+.followed .fo-head{display:flex;flex-wrap:wrap;gap:0 var(--s3);align-items:center}
+.followed .fo-head b{font:var(--label);letter-spacing:var(--label-track);text-transform:uppercase;color:var(--teal)}
+.followed .turned .fo-said{font-weight:600}
+.followed small{display:flex;flex-wrap:wrap;gap:0 var(--s4);font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.followed small b{font-weight:600}.followed small span{white-space:nowrap}
+.followed small.own-clock{margin-top:2px}
+
+/* 6 · the detail page */
+.sd section{max-width:var(--measure)}
+.sd section>h2{margin-bottom:var(--s2)}
+.sd .sec-tags{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s3);align-items:center;margin:0 0 var(--s3);font:400 13px/1.5 var(--sans);color:var(--faint)}
+.sd figure{margin:var(--s3) 0;max-width:var(--inset)}
+.sd h3.ah-label{margin:var(--s5) 0 0}
+.sd .back{margin:var(--s3) 0 0;font-size:14px}.sd .back a{display:inline-block;padding:11.5px 0;color:var(--teal)}
+.sd .back+h1{margin-top:var(--s3)}
+.sd .shares .bar{background:var(--muted)}.sd .shares .value{color:var(--ink)}
+.sd .shares .half{position:absolute;top:0;bottom:0;left:50%;border-left:1px dashed var(--muted)}
+.sd .readings{margin:var(--s3) 0 0}.sd .readings div+div{margin-top:var(--s3)}
+.sd .readings dt{font-weight:600;color:var(--ink)}
+.sd .readings dd{margin:2px 0 0;color:var(--muted);font-size:15px;line-height:1.5}
+.sd .look{margin-top:var(--s4)}
+.sd .ways{margin:var(--s3) 0;padding:0;list-style:none;max-width:var(--inset)}
+.sd .ways li{display:grid;grid-template-columns:9.4rem minmax(0,1fr) 4.6rem;gap:0 var(--s4);align-items:center;padding:var(--s3) 0;border-top:1px solid var(--rule)}
+.sd .ways li:first-child{border-top:0}
+.sd .ways svg{display:block;width:100%;height:42px}
+.sd .ways p{margin:0;font:400 14px/1.45 var(--sans);color:var(--muted)}.sd .ways p b{display:block;color:var(--ink);font-weight:600;font-size:15px}
+.sd .ways strong{text-align:right;font:600 18px/1.2 var(--sans);font-variant-numeric:tabular-nums;color:var(--ink)}
+.sd .ways .sq{fill:var(--muted)}.sd .ways .hi{fill:var(--teal)}.sd .ways .u{fill:var(--positive)}.sd .ways .d{fill:var(--negative)}
+.sd .then-later .row{display:grid;grid-template-columns:8.6rem minmax(0,1fr) 9rem;gap:var(--s3);align-items:center;min-height:36px}
+.sd .then-later .track{position:relative;height:36px}
+.sd .then-later .track i{position:absolute;display:block}
+.sd .then-later .who{font:600 14px/1.3 var(--sans);color:var(--ink)}
+.sd .then-later .zero{top:0;bottom:0;border-left:1px solid var(--muted)}
+.sd .then-later .join{top:17px;height:3px;background:var(--muted)}
+.sd .then-later .was,.sd .then-later .is{border-radius:50%;box-sizing:border-box}
+.sd .then-later .was{top:10.5px;width:16px;height:16px;margin-left:-8px;background:var(--paper);border:2px solid var(--muted)} /* wider than the later dot, so it shows around one that has hardly moved */
+.sd .then-later .is{top:13.5px;width:10px;height:10px;margin-left:-5px;background:var(--positive)}.sd .then-later .is.below{background:var(--negative)}
+.sd .then-later .vals{font:400 14px/1.3 var(--sans);color:var(--muted);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sd .then-later .vals b{font-size:16px;font-weight:600}
+.sd .then-later .head span:last-child{grid-column:2/-1}
+.sd .then-later .head{min-height:0;font:400 12.5px/1.4 var(--sans);color:var(--faint)}
+
+@media(max-width:600px){
+ .subject .signed .signed-row,.sd .signed .signed-row{grid-template-columns:8.4rem minmax(0,1fr) 4.4rem;gap:var(--s2)}
+ .sd .ways li{grid-template-columns:6.4rem minmax(0,1fr) 3.9rem;gap:0 var(--s3)}.sd .ways strong{font-size:16px}
+ .moments li{grid-template-columns:4.6rem minmax(0,1fr)}
+ .moments li::before{left:calc(4.6rem + 2px)}.moments li:not(:last-child)::after{left:calc(4.6rem + 6px)}
+ .look span{margin-right:0;display:block}.look span+span{margin-top:-6px}
+ .sd .then-later .row{grid-template-columns:7.2rem minmax(0,1fr) 8.9rem;gap:var(--s2)}
+}

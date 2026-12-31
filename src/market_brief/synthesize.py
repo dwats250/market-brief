@@ -15,7 +15,7 @@ from urllib.request import Request, urlopen
 
 from jsonschema import Draft202012Validator
 
-from . import experiments, synopsis, usage, verdict_check
+from . import experiments, language, verdict_check, wording
 from .context import CONTEXT_PROJECTIONS, analyst_context, edition_profile, project_context, supplied_ids
 from .continuity import (
     ASSESSMENTS,
@@ -312,7 +312,7 @@ REJECTION_REASONS = WITHHELD_REASONS + (
     "only a deterministic changed comparison can be interpreted as a change",
     "change names a comparison that is not a move", "change cites evidence outside its comparison",
     "current-language claim in sample narrative", "Cuttingboard is quoted only by the deterministic renderer",
-    "trade language in the take")
+    "trade language in the take", language.STRAY_REASON, language.LEVEL_REASON)
 # Our own path into the response's schema, as the validator writes it: `watch_updates[0]`, `watches.0.condition`.
 REJECTION_PLACE = re.compile(r" at ([a-z_]+(?:\[\d{1,3}\]|\.[a-z_]+|\.\d{1,3})*)(?=:|;|$)")
 
@@ -559,6 +559,9 @@ def as_returned(narrative, repairs):
             key, index = record_place(repair["path"])
             records_at(original, key).insert(index, json.loads(json.dumps(repair["record"])))
             continue
+        if repair.get("rule") in language.RULES:
+            language.restore(original, repair)
+            continue
         key, index = re.fullmatch(r"(\w+)\[(\d+)\]\.evidence_ids", repair["path"]).groups()
         original[key][int(index)]["evidence_ids"] = list(repair["from"])
     return original
@@ -649,6 +652,21 @@ def repair_citations(narrative, context, rules):
         print(f"Citation repaired ({repair['rule']}): {repair['path']} "
               + "; ".join(f"{alias} -> {', '.join(pair)}" for alias, pair in repair["aliases"].items()), flush=True)
     return narrative, repairs
+
+
+def mend_language(narrative, packet, context, rules):
+    """The listed rules of `language` on a copy, before validation. What they cannot mend the validator refuses."""
+    if not any(rule in rules for rule in language.RULES):
+        return narrative, []
+    narrative, repairs = language.repair(narrative, known_rows(packet, context), rules)
+    for repair in repairs:  # the run log is public: the place only
+        print(f"Text repaired ({repair['rule']}): {repair['path']}", flush=True)
+    return narrative, repairs
+
+
+def known_rows(packet, context):
+    """Every row an answer may quote, by the id it quotes it with."""
+    return dict(evidence_catalog(model_packet(packet)), **prior_values(context))
 
 
 # Not a repair: nothing is rewritten. While listed, a verdict on an expired watch may cite, beside its horizon print,
@@ -1052,7 +1070,7 @@ def validate_narrative(narrative, packet, context=None, schema=None, depth=None,
     `schema` is the contract actually advertised to the model; by default the edition's profile-bounded one, with the
     analytical-depth object when `depth` (default: the `depth_fields` flag) is on. The depth rules apply exactly when
     the contract holds a `depth` object. `rules` are the enabled rule names (`enabled_repairs`); only
-    `HORIZON_ROWS` and `ACCEPTANCE_RULES` are read here.
+    `HORIZON_ROWS`, `ACCEPTANCE_RULES` and the two of `language` are read here.
     """
     profile = (context or {}).get("edition") or edition_profile(packet["run"]["checkpoint"])
     schema = schema or narrative_schema(profile, depth=depth)
@@ -1134,6 +1152,8 @@ def validate_narrative(narrative, packet, context=None, schema=None, depth=None,
         records = [catalog[ident] for ident in watch["evidence_ids"] if ident in catalog]
         if records and all(row.get("magnitude") == "SMALL" for row in records):
             raise ValueError("SMALL observations cannot anchor a watch: " + ", ".join(watch["evidence_ids"]))
+    if any(rule in rules for rule in language.RULES):
+        language.check(narrative, known_rows(packet, context), rules)
     return narrative
 
 
@@ -1151,12 +1171,13 @@ def wire_projection():
 
 def projection_record(wire):
     """What the request was built under that differs from the default, for the attempt record: `context_projection`
-    when the layout actually sent is not the canonical one, `depth_fields` when the analytical-depth contract was sent.
+    when the layout actually sent is not the canonical one, `depth_fields` when the analytical-depth contract was sent,
+    and the switched edits its system prompt carried (`wording.RECORDS`).
     Flags off, `{}`: every attempt record is exactly what it was before either existed, and an absent key means the
     default (canonical layout, v2 contract)."""
     applied = wire.get("context_projection", "canonical")
     record = {} if applied == "canonical" else dict(context_projection=applied)
-    return dict(record, **depth_record(wire.get("depth_fields")))
+    return dict(record, **depth_record(wire.get("depth_fields")), **wording.record(wording.recorded(wire)))
 
 
 def recorded_projection(attempt):
@@ -1196,8 +1217,13 @@ def depth_record(depth):
     return dict(depth_fields=True) if depth else {}
 
 
+def recorded_wording(attempt):
+    """The switched edits of the system prompt an attempt was sent with (`wording.PARTS`), from its own record."""
+    return wording.recorded(attempt)
+
+
 def construct_prompt(packet, full=False, context=None, include_schema=True, projection=None, report=None,
-                     depth=None):
+                     depth=None, wording_parts=None):
     """Default payload is the saved analyst context (bounded projection accepted on 2026-09-08).
 
     `context` is the exact saved artifact when the caller persisted one; otherwise it is built here.
@@ -1210,13 +1236,24 @@ def construct_prompt(packet, full=False, context=None, include_schema=True, proj
     `depth` (default: the `depth_fields` flag) appends the analytical-depth addendum to the system prompt and extends
     the schema copy with the depth object; `report["depth_fields"]` is set to True when it was used. Off,
     the request is byte for byte the v2 request. The `full` diagnostic payload never carries it.
+    `wording_parts` (default: what is switched on, `wording.asked`) edit the system prompt in place, nothing else; the
+    report names each one used (`wording.RECORDS`). A set that cannot be made leaves the prompt as committed, unless it
+    was given here: a request that cannot be rebuilt as recorded is an error. `full` carries only the synopsis edits.
     """
     depth = (depth_enabled() if depth is None else depth) and not full
-    instructions = synopsis.instructions((ROOT / "prompts/synthesis.md").read_text())
+    base = (ROOT / "prompts/synthesis.md").read_text()
+    if wording_parts is None:
+        listed = enabled_repairs() if experiments.analysis_enabled("validator_wording") else ()
+        parts = wording.asked(listed)
+        instructions, used = wording.switched(base, parts & {"synopsis"} if full else parts)
+    else:
+        instructions, used = wording.compose(base, wording_parts), wording_parts
     if depth:
         instructions = instructions.rstrip("\n") + "\n\n" + depth_instructions()
     if report is not None and depth:
         report["depth_fields"] = True
+    if report is not None:
+        report.update(wording.record(used))
     profile = edition_profile(packet["run"]["checkpoint"])
     if full:
         model_view = model_packet(packet)
@@ -1605,7 +1642,6 @@ def _synthesize_openrouter(packet, api_key, requester, sleeper, full, context, o
     profile = edition_profile(packet["run"]["checkpoint"])
     analyst = analyst_model()
     rules = enabled_repairs()  # a configuration fault fails here, before anything is paid for
-    record_usage = experiments.analysis_enabled("usage_record")
     # The provider-enforced schema is the same factored form the prompt copy carries: the inlined contract,
     # small enough for Anthropic's strict-grammar compiler. `schema_hash` below records exactly this wire form.
     schema = factored_transport_schema(
@@ -1720,17 +1756,14 @@ def _synthesize_openrouter(packet, api_key, requester, sleeper, full, context, o
                        provider_route=response.get("provider", "unknown"), response_id=response.get("id"),
                        finish_reason=served.get("finish_reason", "unknown") if isinstance(served, dict) else "unknown",
                        usage=_safe_usage(response))
-        if record_usage:
-            session = packet["run"].get("session") or {}
-            attempt.update(usage_record=usage.usage_record(
-                attempt, session_date=session.get("date"), checkpoint=packet["run"].get("checkpoint"),
-                run_id=packet["run"].get("run_id"), system_bytes=len(system.encode())))
     try:
         returned = _openrouter_narrative(response)
     except ValueError as exc:
         # A response arrived and holds no usable synthesis: a failed paid attempt, classed as such.
         raise ProviderFailure(str(exc), "unusable") from None
     narrative, repairs = repair_citations(returned, None if full else context, rules)
+    narrative, mended = mend_language(narrative, packet, None if full else context, rules)
+    repairs = repairs + mended
     attempt.update(repairs=repairs)
     try:
         narrative, withheld = admit_narrative(narrative, packet, None if full else context,
@@ -1768,7 +1801,8 @@ def _synthesize_openrouter(packet, api_key, requester, sleeper, full, context, o
                            schema_hash=digest(schema),
                            prompt_hash=digest(dict(system=system, user=user)), evidence_hash=digest(packet),
                            **{key: attempt[key] for key in RETRY_RECORDS if key in attempt},
-                           **{key: attempt[key] for key in ("context_projection", "depth_fields", "usage_record")
+                           **{key: attempt[key] for key in ("context_projection", "depth_fields",
+                                                            *wording.RECORDS.values())
                               if key in attempt})
 
 
@@ -1816,16 +1850,10 @@ def synthesize(packet, runner=subprocess.run, full=False, context=None, on_reque
         raise ValueError("Claude did not return a structured narrative") from None
     models = list(envelope.get("modelUsage", {}).keys())
     provenance = projection_record(wire)
-    if experiments.analysis_enabled("usage_record"):
-        # The same record every route writes: tokens as the CLI reports them, or explicitly estimated/unavailable.
-        session = packet["run"].get("session") or {}
-        provenance["usage_record"] = usage.cli_usage_record(
-            envelope, analyst["cli_model"], models, session_date=session.get("date"),
-            checkpoint=packet["run"].get("checkpoint"), run_id=packet["run"].get("run_id"),
-            system_bytes=len(system.encode()), user_bytes=len(user.encode()),
-            context_projection=wire.get("context_projection", "canonical"))
     try:
         repaired, repairs = repair_citations(narrative, None if full else context, rules)
+        repaired, mended = mend_language(repaired, packet, None if full else context, rules)
+        repairs = repairs + mended
         validated, withheld = admit_narrative(repaired, packet, None if full else context, schema, rules)
         repairs = repairs + withheld
     except (TypeError, AttributeError):
@@ -1833,7 +1861,7 @@ def synthesize(packet, runner=subprocess.run, full=False, context=None, on_reque
     except ValueError as exc:
         rejection = NarrativeRejected(str(exc), narrative)
         if provenance:
-            # Only when a flag recorded something: a paid rejection keeps the layout and usage it was sent under.
+            # Only when a flag recorded something: a paid rejection keeps the layout it was sent under.
             rejection.attempt = dict(route="claude-cli", requested_model=analyst["cli_model"],
                                      profile=profile["profile"], attempts=1, **provenance)
         raise rejection from None

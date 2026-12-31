@@ -106,7 +106,12 @@ def test_every_permitted_evidence_id_remains_available():
     assert sent == permitted
     topics = {group["topic"] for group in data["catalog"]}
     assert {"SPY", "QQQ", "XLI", "NVDA", "GLD", "GDX", "US 2Y", "US 10Y"} <= topics
-    assert data["sector_leadership"]["top"] and data["attention"]
+    assert data["attention"]
+    # The sample holds one sector fund, which is no ranking; a ranking that there is reaches the analyst by its ids.
+    assert data["sector_leadership"] == dict(top=[], bottom=[])
+    only = next(row for row in packet["derived"] if row["topic"] == "XLI" and row["metric"] == "relative to SPY")
+    ranked = payload(dict(packet, sector_leadership=dict(top=[only], bottom=[])))
+    assert ranked["sector_leadership"] == dict(top=[only["id"]], bottom=[])
     assert "Basis" in data["coverage"]["basis"]
     assert data["baselines"]["daily return"].startswith("prior regular close")
 

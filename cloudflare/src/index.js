@@ -4,6 +4,8 @@ const WORKFLOW = "schedule.yml";
 // date is the session's date. The workflow and the Python calendar decide holidays and one audit per session.
 const AUDIT_CRON = "30 23 * * MON-FRI";
 const AUDIT_WORKFLOW = "receipt-audit.yml";
+const EXPIRY_HEADER = "github-authentication-token-expiration";
+const CREDENTIAL_NEAR_DAYS = 30;
 const SCHEDULE_PATH = ".github/workflows/schedule.yml";
 // The workflows that share the market-brief-pages concurrency group.
 const LANE = new Set([SCHEDULE_PATH, ".github/workflows/pages.yml"]);
@@ -41,7 +43,7 @@ export default {
 
     const github = connect(repository, token);
     if (controller.cron === AUDIT_CRON) {
-      await dispatchAudit(github, controller.scheduledTime);
+      await dispatchAudit(github, controller.scheduledTime, env.CREDENTIAL_WATCH === "on");
       return;
     }
     let note = "";
@@ -83,14 +85,35 @@ async function dispatch(github, note) {
   }
 }
 
+// When the token this Worker uses ends (docs/credentials.md). GitHub answers a request made with an expiring token
+// with that day. The day itself goes to the Worker's own private log; the audit, whose log is public, gets it only
+// inside CREDENTIAL_NEAR_DAYS, else "later". "none": GitHub named no end. "unread": it could not be asked.
+async function tokenNote(github, now) {
+  try {
+    const response = await github.send("GET", `actions/workflows/${AUDIT_WORKFLOW}`, undefined, true);
+    if (!response.ok) return "unread";
+    const told = response.headers.get(EXPIRY_HEADER);
+    const day = /^\d{4}-\d{2}-\d{2}\b/.exec(told || "")?.[0] ?? null;
+    if (told && !Number.isFinite(Date.parse(day))) return "unread";
+    record({ credential: "GH_DISPATCH_TOKEN", expires: day });
+    if (!day) return "none";
+    return Date.parse(day) - now > CREDENTIAL_NEAR_DAYS * 86_400_000 ? "later" : day;
+  } catch {
+    return "unread";
+  }
+}
+
 // One receipt-audit dispatch naming the exchange date; no liveness sweep (the audit is not in the pages lane).
-async function dispatchAudit(github, scheduledTime) {
+async function dispatchAudit(github, scheduledTime, watchToken) {
   if (!Number.isFinite(scheduledTime)) throw new Error("the audit tick has no scheduled time");
   const date = new Date(scheduledTime).toISOString().slice(0, 10);
-  const response = await github.send("POST", `actions/workflows/${AUDIT_WORKFLOW}/dispatches`, {
-    ref: "main",
-    inputs: { date, trigger: "punctual" },
-  });
+  const plain = { ref: "main", inputs: { date, trigger: "punctual" } };
+  const path = `actions/workflows/${AUDIT_WORKFLOW}/dispatches`;
+  const body = watchToken
+    ? { ...plain, inputs: { ...plain.inputs, dispatch_token_ends: await tokenNote(github, scheduledTime) } } : plain;
+  let response = await github.send("POST", path, body);
+  // A workflow without the note's input (a rollback) must never cost the audit.
+  if (response.status === 422 && watchToken) response = await github.send("POST", path, plain);
   if (!response.ok) {
     const body = (await response.text()).slice(0, 1000);
     console.error(JSON.stringify({ error: "github_audit_dispatch_rejected", date, status: response.status, body }));

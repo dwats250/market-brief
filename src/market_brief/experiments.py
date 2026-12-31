@@ -50,11 +50,52 @@ FLAGS = ("source_health_gate", "session_handoff_line", "continuity_line", "sessi
          # The rate on reserve balances, repo and the financial stress index, kept beside the run after the edition is
          # finished and shown on the native page only. Three more public requests per run.
          "official_background",
+         # MI-EDITORIAL-04, native reading surface only. Each also needs its own section's `from_session` (`dated`), so
+         # an earlier session's page never changes; none changes a figure, a stored record or the analyst's request.
+         # Policy and funding drawn as one picture with two rule-bound sentences (`amon_funding`).
+         "policy_funding_scale",
+         # The first screen says what each number measures and when it was printed (`amon_measures`).
+         "opening_measures",
+         # The exact values of the tables and the rates section in one drawer, in Sources & coverage (`amon_drawer`).
+         "figures_drawer",
+         # MI-CHRISTMAS-04, native page only: one link from the rates panel to the Library entry that explains what its
+         # figures show, chosen by official rows (`library_link`). It also needs `library_link.from_session`.
+         "library_link",
          # MI-CHRISTMAS-03, display only (`beneath`): twelve more funds and companies on the run's own price requests,
          # kept out of the evidence and the analyst's request; three measures of them; and the rules that decide whether
          # one earns space. Records also need `beneath.from_session` in the same file. Each does nothing without the
          # first, and the last nothing without the measures.
-         "beneath_prices", "beneath_participation", "beneath_contribution", "beneath_markets", "beneath_records")
+         "beneath_prices", "beneath_participation", "beneath_contribution", "beneath_markets", "beneath_records",
+         # MI-EDITORIAL-04, native reading surface only (`event_day`): the next Fed decision or minutes at the head of
+         # What matters next, and the prints either side of a statement once it is out. It also needs
+         # `event_day.from_session` in the same file. No request, stored record or evidence changes.
+         "event_day",
+         # MI-CHRISTMAS-04 (DB-01), native page only: how far the payout dates held reach, and for what they are not
+         # known (`payout_coverage`). It also needs `payout_coverage.from_session` in the same file (`dated`).
+         "payout_coverage",
+         # MI-CHRISTMAS-04, record only (`causes`): every cause in an accepted answer that nothing collected can show
+         # (positions, flows, haven demand), kept in the run's metadata. No request, answer or page changes.
+         "cause_notes",
+         # MI-CHRISTMAS-04 (DB-15), production page only: the time under an older price in a table may wrap, so the page
+         # is no wider than a 320 px phone. The native page has the rule already. One style rule, no word changes.
+         "wrap_table_times",
+         # MI-CHRISTMAS-04, native page only: an edition ends with its hour and the way to the page of its day
+         # (`amon_day`), and the watches nobody could decide stand in one fold. It also needs
+         # `edition_close.from_session` in the same file (`dated`), and a site that has pages of its days.
+         "edition_close",
+         # MI-CHRISTMAS-04, native page only: the subject that an accepted rule chose (`amon_subjects`), as one block on
+         # the opening edition and one line on later ones, and the page behind it. It also needs
+         # `subject_blocks.from_session` in the same file (`dated`), a direction that measures (`beneath_records`), and
+         # `beneath.rights` that say `cleared`.
+         "subject_blocks",
+         # MI-FOUNDATION-03, native reading surface only. Each also needs its own section's `from_session` (`dated`);
+         # none changes a figure, a stored record or the analyst's request.
+         # A carried read whose own cited instruments have turned against it says so above its headline.
+         "carried_guard",
+         # What matters next by consequence, with reviewed release and auction dates; a line on release mornings.
+         "economic_events",
+         # Fewer repeated numbers, chiefly at phone width; composed page only.
+         "compact_reading")
 
 
 def section(name, path=None):
@@ -77,7 +118,7 @@ def load(path=None):
 # Analyst-request candidates (MI-CONVERGENCE-03 WP4), kept apart from the presentation flags above: they change the
 # synthesis request or its accounting, never the page. Same rules: read from the `analysis` section of the same file,
 # anything not exactly `true` is off.
-ANALYSIS_FLAGS = ("context_projection", "usage_record", "session_basis_labels", "depth_fields",
+ANALYSIS_FLAGS = ("context_projection", "session_basis_labels", "depth_fields",
                   # MI-INTEGRITY-01 (DB-01): the same correction for the prints the analyst reads, switched apart.
                   "distribution_adjusted_prints",
                   # MI-CHRISTMAS-01 (DB-01): tells the analyst which returns may include a payout; no number moves.
@@ -96,7 +137,25 @@ ANALYSIS_FLAGS = ("context_projection", "usage_record", "session_basis_labels", 
                   "carry_past_premarket",
                   # MI-CHRISTMAS-03: when the previous session's close was never recorded, its last accepted edition
                   # hands its watches and relationships to the next session instead of nothing.
-                  "carry_past_close")
+                  "carry_past_close",
+                  # MI-CHRISTMAS-04 (DB-01): tells the analyst for which funds payout dates are held, until when, and
+                  # for which they are unknown (`payout_coverage`). No number moves.
+                  "payout_coverage",
+                  # MI-CHRISTMAS-04 (DB-16): an expired watch that cites daily rows alone is judged on the prints of the
+                  # instruments its confirmation names (`continuity.horizon_refs`, `continuity.evaluability`).
+                  "named_horizon_prints",
+                  # MI-CHRISTMAS-04 (DB-05, DB-16): asks the analyst for watches that prices can settle (`measurable`),
+                  # and records which of the new ones they cannot. Nothing is rejected.
+                  "measurable_watches",
+                  # MI-CHRISTMAS-04: the analyst's instructions say what the validator asks (`validator_wording`).
+                  "validator_wording",
+                  # MI-CHRISTMAS-04: edits the system prompt (`causes.PATCHES`) so that such a cause is left open or
+                  # unsaid. Its effect on answers has not been measured; that takes a paid evaluation.
+                  "cause_discipline",
+                  # MI-CHRISTMAS-04: daily closes, and the previous close every move is measured from, come from all US
+                  # exchanges and not from IEX's own last trade (`collect._daily_bars`). The same request, another feed;
+                  # every price row and average can move. Turn it on between sessions, never within one.
+                  "official_prior_close")
 
 
 def analysis_enabled(name, path=None):

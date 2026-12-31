@@ -1,4 +1,4 @@
-"""The participation rule on a fund's ex-date (`participation-rule/2`): a reading the payout could change is not judged
+"""The participation rule on a fund's ex-date (`participation-rule/3`): a reading the payout could change is not judged
 and says so; one it could not change stands; nothing listed, nothing changed. Figures shaped like Dec 18 and 21."""
 import copy
 import json
@@ -98,3 +98,52 @@ def test_the_later_reference_carries_the_note(listed):
     later["run"].update(checkpoint="CLOSE_1M", target_time="2026-12-08T21:01:00+00:00")
     carried = P.carried_reference(d, later, origin)
     assert carried is not None and "SPY was listed" in carried["payout_note"]
+
+
+def test_a_fund_whose_dates_have_run_out_is_not_read_as_free_of_a_payout(listed, monkeypatch, tmp_path):
+    table = json.loads(ex_dates.CONFIG.read_text())
+    table["records"] = [dict(symbols=["SPY"], ex_date="2026-09-18", status="scheduled", source="issuer",
+                             admitted_at="2026-09-01T00:00:00+00:00")]
+    period = {"symbols": ["SPY"], "from": "2026-08-20", "through": "2026-12-08", "sources": ["issuer"],
+              "admitted_at": "2026-09-01T00:00:00+00:00"}
+    ex_dates.CONFIG.write_text(json.dumps(table | dict(covered=[period])))
+    assert section()[1]["SPX"]["verdict"]["label"] == "Narrow decline"  # the last covered day
+    ex_dates.CONFIG.write_text(json.dumps(table | dict(covered=[period | {"through": "2026-12-07"}])))
+    view, index = section()
+    assert index["SPX"]["verdict"]["label"] == "Direction not judged"
+    assert view["payout_note"].startswith("the payout dates we hold for SPY have run out")
+
+
+def on(day):
+    packet = copy.deepcopy(PACKET)
+    packet["run"].update(target_time=f"{day}T15:01:00+00:00", session=dict(date=day))
+    return packet
+
+
+@pytest.mark.parametrize("day, found", [
+    ("2027-03-22", {"QQQ": "unknown"}), ("2027-06-15", {"QQQ": "unknown"}), ("2026-12-31", {"QQQ": "unknown"}),
+    ("2027-03-12", {}), ("2027-04-20", {}), ("2027-02-22", {})])
+def test_qqq_whose_dates_were_never_held_may_have_paid_late_in_the_months_it_pays_in(day, found):
+    """Independent review, Dec 23, 2026: on its usual payout Monday, Mar 22, 2027, it was judged as free of one."""
+    packet = on(day)
+    assert {k: v for k, v in P.payouts(packet, {}, "NDX").items() if k == "QQQ"} == found
+    assert (P.payouts(packet, {}, "SPX").get("SPY") == "ended") == (day > "2027-03-18")  # its own dates end there
+
+
+def test_a_fall_of_qqq_that_an_unknown_payout_could_be_is_not_judged_and_says_so():
+    note = P.payout_note({"QQQ": "unknown"}, ["whether the index itself rose or fell (QQQ)"])
+    assert note == ("we hold no payout dates for QQQ from its issuer, and a payout is due late in this month, so one "
+                    "this session is possible. Not judged here for that reason: whether the index itself rose or fell "
+                    "(QQQ).")
+    assert P._over(-0.30, P.direction, "QQQ" in P.payouts(on("2027-03-22"), {}, "NDX")) is None
+    assert P._over(-0.30, P.direction, "QQQ" in P.payouts(on("2027-02-22"), {}, "NDX")) == "down"
+
+
+def test_the_rule_says_which_dates_are_held():
+    assert "dates are held for SPY and QQQ" not in P.RULE_TEXT
+    assert "For QQQ none are held" in P.RULE_TEXT and "March, June, September and December" in P.RULE_TEXT
+
+
+def test_a_listed_date_comes_before_what_is_not_known(listed, monkeypatch):
+    listed("QQQ", status="unconfirmed")
+    assert P.payouts(PACKET, {}, "NDX") == {"QQQ": "listed"}

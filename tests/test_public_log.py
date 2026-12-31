@@ -75,6 +75,24 @@ def test_a_rejected_opening_never_prints_what_the_analyst_wrote(day, capsys):
     assert "planted" not in day.page("OPEN_30M")
 
 
+def test_a_relationship_named_twice_costs_the_analysis_and_not_the_page(day, capsys):
+    """The accepted answer stopped the program after it was paid for (KeyError in `edition_state`): nothing went out."""
+    def wire(packet, full=False, context=None, on_request=None, **kwargs):
+        value = test_cadence.edition_response(test_cadence.edition_profile(packet["run"]["checkpoint"]), context)
+        value["mode"] = "LIVE"
+        for record in (context.get("prior_state") or {}).get("relationships", [])[:1]:
+            value["relationships"] = [dict(carried_id=record["id"], instruments=["SPY"], assessment="unresolved",
+                                           statement="x", reason="y", evidence_ids=["SPY-intraday"])] * 2
+        return synthesize.synthesize_openrouter(packet, api_key="k", requester=paid_response(value, day.calls),
+                                                context=context, on_request=on_request)
+    day.monkeypatch.setattr(test_cadence, "wire_synthesize", wire)
+    assert day.run(f"{TUE}T13:01:00+00:00", "PREMARKET", command="schedule", wire=True) == 0
+    assert day.run(f"{TUE}T14:01:00+00:00", "OPEN_30M", command="schedule", wire=True) == 0
+    metadata = day.metadata("OPEN_30M")
+    assert metadata["validation"] == "DEGRADED" and metadata["published"] is True
+    assert "analysis rejected: repeated carried relationship at relationships[1]; the full" in capsys.readouterr().out
+
+
 def test_a_rendering_defect_that_quotes_the_analysis_is_logged_by_its_type(day, monkeypatch, capsys):
     rejecting(day)
 

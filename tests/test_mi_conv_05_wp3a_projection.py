@@ -363,44 +363,25 @@ def test_cli_route_flag_off_record_is_unchanged(cli_route):
                          "prompt_hash", "evidence_hash"}
 
 
-def test_cli_route_records_the_layout_it_sent_and_a_usage_record(cli_route, analysis_flags):
-    analysis_flags(context_projection=True, usage_record=True)
+def test_cli_route_records_the_layout_it_sent(cli_route, analysis_flags):
+    analysis_flags(context_projection=True)
     seen, requests = [], []
-    envelope = {"usage": {"input_tokens": 100, "cache_creation_input_tokens": 20, "cache_read_input_tokens": 300,
-                          "output_tokens": 50}, "total_cost_usd": 0.0123}
     packet = fixture_packet()
     context = analyst_context(packet, edition_profile(packet["run"]["checkpoint"]))
-    _, meta = synthesize(packet, runner=cli_runner(envelope, seen), context=context,
+    _, meta = synthesize(packet, runner=cli_runner(None, seen), context=context,
                          on_request=requests.append)
     assert meta["context_projection"] == "tabular" and requests[0]["context_projection"] == "tabular"
     assert json.loads(seen[0])["context_layout"] == TABULAR_LAYOUT
-    record = meta["usage_record"]
-    assert record["route"] == "claude-cli" and record["context_projection"] == "tabular"
-    assert record["usage_status"] == "measured" and record["prompt_tokens"] == 420
-    assert record["completion_tokens"] == 50 and record["cached_tokens"] == 300 and record["cache_write_tokens"] == 20
-    assert record["cost_usd"] is None and record["cost_estimate_usd"] == 0.0123 and record["cost_basis"] == "estimate"
-    assert record["request_bytes"]["user"] == len(seen[0].encode())
 
 
-def test_cli_route_without_usage_is_explicitly_estimated_with_the_reason(cli_route, analysis_flags):
-    analysis_flags(usage_record=True)
-    _, meta = synthesize(fixture_packet(), runner=cli_runner())
-    record = meta["usage_record"]
-    assert "context_projection" not in meta and record["context_projection"] == "canonical"
-    assert record["usage_status"] == "estimated" and "no token counts" in record["usage_reason"]
-    assert record["prompt_tokens"] is None and record["prompt_tokens_estimate"] > 0
-    assert record["cost_basis"] == "unavailable"
-
-
-def test_cli_route_paid_rejection_keeps_the_layout_and_usage(cli_route, analysis_flags):
-    analysis_flags(context_projection=True, usage_record=True)
+def test_cli_route_paid_rejection_keeps_the_layout(cli_route, analysis_flags):
+    analysis_flags(context_projection=True)
     bad = narrative()
     bad["banner"] = dict(bad["banner"], evidence_ids=["no-such-id"])
     envelope = {"structured_output": bad}
     with pytest.raises(NarrativeRejected) as caught:
         synthesize(fixture_packet(), runner=cli_runner(envelope))
     assert caught.value.attempt["context_projection"] == "tabular"
-    assert caught.value.attempt["usage_record"]["usage_status"] == "estimated"
 
 
 def test_cli_route_flag_off_rejection_carries_no_attempt(cli_route):
@@ -411,17 +392,13 @@ def test_cli_route_flag_off_rejection_carries_no_attempt(cli_route):
     assert not hasattr(caught.value, "attempt")
 
 
-def test_both_routes_write_the_same_usage_fields(cli_route, analysis_flags, monkeypatch):
-    from market_brief import usage
-    analysis_flags(context_projection=True, usage_record=True)
+def test_both_routes_record_the_same_layout(cli_route, analysis_flags):
+    analysis_flags(context_projection=True)
     packet = fixture_packet()
     context = analyst_context(packet, edition_profile(packet["run"]["checkpoint"]))
     _, cli_meta = synthesize(packet, runner=cli_runner(), context=context)
     _, router_meta = synthesize_openrouter(packet, api_key="k", requester=lambda p, k: openrouter_response(),
                                            context=context)
-    assert set(cli_meta["usage_record"]) == set(router_meta["usage_record"])
-    assert usage.validate_record(cli_meta["usage_record"]) == []
-    assert usage.validate_record(router_meta["usage_record"]) == []
     assert cli_meta["context_projection"] == router_meta["context_projection"] == "tabular"
 
 

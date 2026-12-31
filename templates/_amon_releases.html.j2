@@ -1,0 +1,9 @@
+{#- Economic releases by consequence (flag economic_events): what `release_calendar.arrange` hands over, in classes the
+    accepted page already styles, so no stylesheet goes with it. -#}
+{%- macro notice(lines) -%}
+<p class="fine" id="release-notice">{% for l in lines %}{% if not loop.first %} {% endif %}<b>{{ l.title }}{% if l.period %}, {{ l.period }}{% endif %}</b> · {% if l['values'] %}{{ l.state }}: <a href="#{{ l.anchor }}">{{ l['values']|join('; ') }}</a>{% else %}<a href="#{{ l.anchor }}">{{ l.state }}</a>{% endif %}.{% endfor %}</p>
+{%- endmacro -%}
+{%- macro also(x, marker) -%}
+{% if x.folded %}<div class="fine" id="also-scheduled">Also scheduled: {% for e in x.folded %}{{ e.title }}, {{ e.scheduled_label }}{% if not loop.last %};{% else %}.{% endif %} {{ marker(e.refs) }}{% if not loop.last %} {% endif %}{% endfor %}</div>{% endif %}
+{% if x.coming %}<p class="fine" id="coming-releases">Coming up: {% for e in x.coming %}<b>{{ e.titles|join(' and ') }}</b>, {{ e.when }}{% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
+{%- endmacro -%}

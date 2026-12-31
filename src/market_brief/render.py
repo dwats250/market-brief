@@ -20,7 +20,24 @@ from zoneinfo import ZoneInfo
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from . import amon_macro, editorial, ex_dates, experiments, official_rates, payouts
+from . import (
+    amon_compact,
+    amon_drawer,
+    amon_funding,
+    amon_macro,
+    amon_measures,
+    bea_values,
+    carried_guard,
+    editorial,
+    ex_dates,
+    experiments,
+    library_link,
+    official_rates,
+    outcomes,
+    payout_coverage,
+    payouts,
+    release_calendar,
+)
 from .actuals import CHANGE as PERCENT_CHANGE
 from .actuals import (
     COMBINED,
@@ -135,7 +152,8 @@ SIGNED_METRICS = {"daily return", "premarket return", "intraday return", "distan
 MINUS = "\u2212"
 RATE_UNITS = {"% yield", "bp", SPREAD_UNIT}
 CANADIAN_PERSONS = "persons"
-RELEASE_UNITS = {JOBS, PERCENT, PERCENT_CHANGE, "million openings", "openings", CANADIAN_PERSONS}
+RELEASE_UNITS = {JOBS, PERCENT, PERCENT_CHANGE, "million openings", "openings", CANADIAN_PERSONS,
+                 bea_values.BILLIONS}
 ISSUER_UNITS = {"USD millions", "USD per share"}
 # The economic release card (Macro & rates): one line per measure in the release's own order. A change pair reads
 # `+0.1% m/m · +3.0% y/y`; payroll revisions read `Jul +21k → −10k` per month and then `Combined −60k`.
@@ -151,7 +169,8 @@ RELEASE_LINES = (("Payrolls", ("nonfarm payroll change",)), ("Unemployment", ("u
                    "PPI final demand less foods, energy and trade services, 12-month change")),
                  ("Job openings", ("job openings level",)), ("Openings rate", ("job openings rate",)),
                  ("Labor productivity", ("nonfarm business labor productivity",)),
-                 ("Unit labor costs", ("nonfarm business unit labor costs",)))
+                 ("Unit labor costs", ("nonfarm business unit labor costs",)), *bea_values.LINES)
+JOLTS_METRICS = ("job openings level", "job openings rate")
 PAIR_WORDS = {"monthly change": "m/m", "12-month change": "y/y"}
 SHORT_MONTH_NAMES = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 RATE_METRICS = {LEVEL, CHANGE, SPREAD_LEVEL, SPREAD_CHANGE, REAL_LEVEL, REAL_CHANGE, IC_LEVEL, IC_CHANGE}
@@ -678,6 +697,8 @@ def release_display(value, unit):
     if unit == CANADIAN_PERSONS:
         sign = MINUS if value < 0 else "+" if value > 0 else ""
         return f"{sign}{abs(value):,.0f} persons"
+    if unit == bea_values.BILLIONS:
+        return f"{MINUS if value < 0 else ''}${abs(value):,.1f}bn"
     tenth = round(value, 1)
     return f"{MINUS if tenth < 0 else '+' if tenth > 0 else ''}{abs(tenth):.1f}%"
 
@@ -1337,7 +1358,8 @@ def prior_line(members):
     if not rows:
         return None
     return dict(label=f"{SHORT_MONTH_NAMES[int(rows[0]['prior_period'][5:]) - 1]}, as now restated",
-                values=[f"{names[row['metric']]} {formatted(dict(row, value=row['prior_value']))} m/m" for row in rows])
+                values=[f"{names[row['metric']]} {formatted(dict(row, value=row['prior_value']))}"
+                        + ("" if row["unit"] == bea_values.BILLIONS else " m/m") for row in rows])
 
 
 def decision_lines(members):
@@ -1368,7 +1390,9 @@ def release_cards(rows, events, sources=(), unpublished=(), session=None):
         lines = decision_lines(members) if decision else []
         unread = any(source.get("status") == "DEGRADED" for source in sources
                      if source["id"] in {row["source_id"] for row in members})
-        partial = unread and title == FAMILIES["ppi"]["title"]  # each half of a pair that was not read is named
+        # Each figure (each half of a pair) that was not read is named.
+        expected = JOLTS_METRICS if title == FAMILIES["jolts"]["title"] else bea_values.METRICS.get(title, ())
+        partial = unread and (title == FAMILIES["ppi"]["title"] or bool(expected))
         for label, metrics in RELEASE_LINES:
             parts = []
             for metric in metrics:
@@ -1377,8 +1401,8 @@ def release_cards(rows, events, sources=(), unpublished=(), session=None):
                     parts.append(f"{formatted(by_metric[metric])} {word}" if word else formatted(by_metric[metric]))
                 elif metric in absent:
                     parts.append(f"{word} unavailable" if word else "unavailable")
-                elif partial and metric.startswith("PPI "):
-                    parts.append(f"{word} not read")
+                elif partial and (metric in expected if expected else metric.startswith("PPI ")):
+                    parts.append(f"{word} not read".strip())
             if parts:
                 lines.append(dict(label=label, values=[" · ".join(parts)]))
         for label, metric in (("Canadian employment change", "Canadian employment change"),
@@ -1414,11 +1438,12 @@ def release_cards(rows, events, sources=(), unpublished=(), session=None):
         happened = [event["id"] for event in events if event.get("scheduled_at") == released
                     and (title_family is not None and event_family(
                         (EVENT_TITLE.fullmatch(event.get("title") or "") or [None, None])[1]) == title_family
+                         or title in bea_values.METRICS and bea_values.card_title(event.get("title")) == title
                          or title == "Statistics Canada Labour Force Survey"
                          and event.get("title", "").startswith(title + " for "))]
         # A decision is carried into the next sessions, so its card is dated in any session but its own.
         clock = release_clock(members[0], session) if decision else pacific_time(released)
-        cards.append(dict(time=clock, title=title, period=period_name(period), lines=lines,
+        cards.append(dict(time=clock, released=released, title=title, period=period_name(period), lines=lines,
                           ids=[row["id"] for row in members], events=happened))
     return cards
 
@@ -2085,7 +2110,7 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
     mega_notes = table_notes(mega_rows, mega_change, packet, session)
     sector_notes = table_notes(sector_rows, sector_change, packet, session) + payout_notes
     metal_notes = table_notes(metal_rows, metal_change, packet, session)
-    module = rates_module(packet, treasuries, catalog)
+    module = rates_module(release_calendar.with_curve_note(packet) if native else packet, treasuries, catalog)
     panel = rates_panel(packet, catalog)
     metal_pairs = [f"{row['symbol']} vs {row['relative_label']}" for row in metal_rows if row["relative"]["id"]]
     yields = module["yields"]
@@ -2178,6 +2203,7 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
                     if c["assessment"] in VERDICTS else
                     dict(c, state="expired" if c["expired"] else c["assessment"] or "active")
                     for c in live_carried]
+    live_carried, retired_watches = (outcomes.without_read(found, packet) for found in (live_carried, retired_watches))
     # A release whose official values are admitted has happened: its card in Macro & rates is its one home, so it is no
     # longer listed among the events that matter next.
     cards = [dict(card, proof=refs(card["ids"], catalog))
@@ -2193,7 +2219,9 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
                "passed": (("scheduled time passed" if event.get("stated_time")
                            else f"scheduled time passed · values {NOT_COLLECTED}")
                           if event.get("scheduled_at") and timestamp(event["scheduled_at"]) <= target else "")}
-              for event in packet["events"] if event["id"] not in happened][:4]
+              for event in packet["events"] if event["id"] not in happened]
+    arranged = release_calendar.arrange(events, packet, cards) if native else None
+    events, release_view = arranged or (events[:4], None)
 
     # What changed: adjudication of the prior accepted state, frozen with the interpretation. Watch verdicts
     # first, then carried relationships with a verdict, then deterministic changes the analyst interpreted. A
@@ -2208,7 +2236,8 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
 
     ranked = [[dict(kind="watch", text=c["hypothesis"], assessment=c["assessment"], reason=c["reason"],
                     payout_decides=c["payout_decides"], evidence_ids=c["evidence_ids"], refs=c["refs"],
-                    check=c["check"])
+                    check=c["check"],
+                    then=outcomes.said_before_the_end(c["id"], packet, interpretation["origin"]["target_time"]))
                for c in verdicts],
               [dict(kind="relationship", text=expand(r["statement"]), assessment=r["assessment"],
                     reason=expand(r["reason"]), evidence_ids=r["evidence_ids"], refs=refs(r["evidence_ids"]))
@@ -2233,7 +2262,7 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
         # What changed leads with what was observed (the reason) and names the question or relationship it
         # judged as a labelled second line; a verdict with no stated reason keeps the question as its line.
         if entry["kind"] in ("watch", "relationship"):
-            entry["observed"] = entry["reason"] or entry["text"]
+            entry["observed"] = entry.get("then", "") + (entry["reason"] or entry["text"])
             entry["judged"] = entry["text"] if entry["reason"] else ""
             entry["role"] = "Watch" if entry["kind"] == "watch" else "Relationship"
 
@@ -2261,7 +2290,10 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
         return symbol in covered_topics or any(
             re.search(rf"\b{re.escape(name)}\b", story, re.IGNORECASE) for name in names if name)
 
-    attention_why = {item["id"]: item["why"] for item in narrative.get("attention", [])}
+    # An attention item cites no rows, so nothing can fill a figure in its reason, and its braces must never be read:
+    # such a reason is not printed and the trigger's own, which the computation wrote, stands in its place.
+    attention_why = {item["id"]: "" if re.search(r"[{}]", item["why"]) else item["why"]
+                     for item in narrative.get("attention", [])}
     attention = [{**a, "why": attention_why.get(a["id"], ""), "trigger": trigger_tag(a["reason"]),
                   # The table's naming: the name, then the ticker; Markdown keeps `Name · TICKER` in one string.
                   "label": SECTOR_LABELS.get(a["symbol"]) or INSTRUMENT_LABELS.get(a["symbol"], a["symbol"]),
@@ -2489,13 +2521,15 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
         character_ids=narrative["character"]["evidence_ids"],
         character_refs=refs(narrative["character"]["evidence_ids"]),
         summary=[paragraph(p) for p in narrative["summary"]], take=take, rates_lead=rates_lead,
-        shift=state_notice(interpretation, packet, carried, refs, catalog),
+        shift=state_notice(interpretation, packet, carried, refs, catalog), release_view=release_view,
         evidence_charts=charts_for,
         # How watches ended, as this run settled and worded it (flag `watch_outcomes`): printed as stored.
         ended=((packet.get("continuity") or {}).get("watch_outcomes") or {}).get("groups") or [],
+        results_apart=outcomes.told_apart(packet),
         since=dict(heading="What changed", label=since_label, entries=since_entries, note=since_note,
                    status=prior.get("status", "cold_start")),
-        next=dict(watches=watches, carried=live_carried, retired=retired_watches, attention=attention,
+        next=dict(watches=watches, carried=live_carried, retired=retired_watches,
+                  retired_groups=outcomes.retired_groups(retired_watches, packet), attention=attention,
                   events=events, withheld=beside,
                   paragraphs=[paragraph(p) for key in ("attention", "events") for p in narrative["sections"][key]]),
         equities=dict(paragraphs=[paragraph(p) for p in narrative["sections"]["equities"]],
@@ -2542,10 +2576,12 @@ def presentation(packet, narrative=None, context=None, interpretation=None, glan
         view["opening_comparison"] = lead
         take_ids = (view["take"] or {}).get("evidence_ids") or []
         view["since_analysis"] = since_analysis(take_ids, frozen, catalog) if view["carried"] else None
+        view["carried_guard"] = carried_guard.view(interpretation, packet, catalog) if view["carried"] else None
         support = [r["id"] for r in ((view["take"] or {}).get("refs") or []) if r["display"]][:3]
         view["prominence"] = macro_prominence(view, frozen, support)
         view["macro_view"] = macro_composition(view, frozen, catalog, packet)
         view["library"] = library_links()
+        view["library_link"] = library_link.shown(packet)
         # the take leans on rates when its supporting observation shows a Treasury or funding row
         view["support_rates"] = any(i.startswith(("treasury-", "nyfed-")) for i in support)
     return view
@@ -2605,7 +2641,8 @@ def data_only_view(packet, data_only, view, prices, upcoming):
         interpretation_clock="not applicable",
         clock_times=dict(view.get("clock_times") or {}, analysis=None, next=upcoming["at"]),
         since=dict(view["since"], label="", entries=[], note=""),
-        next=dict(view["next"], watches=[], carried=[], retired=[], attention=[], paragraphs=[]),
+        next=dict(view["next"], watches=[], carried=[], retired=[], retired_groups=[], attention=[],
+                  paragraphs=[]),
         equities=dict(view["equities"], paragraphs=[]), macro=dict(view["macro"], paragraphs=[]),
         # Cuttingboard is optional upstream commentary, not this project's verified record: a data-only page shows
         # none of it (no section, no quotation, no status line). The project's own dated rows, rates, sources and
@@ -2719,11 +2756,10 @@ def markdown(view):
         creation_refs = " ".join(f"[evidence](#{r['anchor_id']})" for r in c["refs"] if r["anchor"])
         lines.append(f"- **FROM AN EARLIER READ{status} · {esc(c['phrase'])}{passed}{pointer}** — "
                      f"{text} {creation_refs}")
-    if nxt["retired"]:
-        count = len(nxt["retired"])
-        lines.append(f"- Earlier watches · {count} ended without a verdict: "
+    for group in nxt["retired_groups"]:
+        lines.append(f"- Earlier watches · {len(group['watches'])} {group['ended']}: "
                      + " · ".join(" ".join(filter(None, (esc(c["hypothesis"]), esc(c["reason"]), esc(c["check"]))))
-                                  for c in nxt["retired"]))
+                                  for c in group["watches"]))
     for a in nxt["attention"]:
         lines.append(f"- **{esc(a['display_symbol'])}** — {esc(a['why'] or a['reason'])} "
                      f"({esc(a['trigger'])} · {esc(a['date_label'])}) {refs(a['evidence_ids'])}")
@@ -3025,7 +3061,8 @@ def define_tickers(page):
 
 
 # The views a reading desk may hand the native page (MI-CONVERGENCE-05). Each is None unless its flag is on.
-DESK_VIEWS = ("analysis_depth", "participation_view", "breadth_line", "official_background")
+DESK_VIEWS = ("analysis_depth", "participation_view", "breadth_line", "official_background", "event_day", "day",
+              "subjects")
 
 
 def render(packet, narrative=None, context=None, interpretation=None, glance=None, repairs=None, degraded=None,
@@ -3048,6 +3085,9 @@ def render(packet, narrative=None, context=None, interpretation=None, glance=Non
                         native=target == "amon_hen")
     # Off by default (config/experiments.json `session_timeline`): the key is then None and the page is unchanged.
     view = dict(view, session_timeline=timeline_view(packet))
+    # DB-15, the production page only (the native one always wraps them): off, no byte of the page changes.
+    if target == "legacy" and experiments.enabled("wrap_table_times"):
+        view = dict(view, wrap_table_times=True)
     env = Environment(loader=FileSystemLoader(ROOT / "templates"),
                       autoescape=select_autoescape(default=True))
     templates = {"legacy": "brief.html.j2", "amon_hen": "brief.html.j2"}
@@ -3061,15 +3101,28 @@ def render(packet, narrative=None, context=None, interpretation=None, glance=Non
                     native=True, native_clocks=native_clocks(view, packet, recorded),
                     edition_status=edition_status(view, packet, recorded, view["session_timeline"]),
                     review_flags=experiments.active(), **{name: (desk or {}).get(name) for name in DESK_VIEWS})
+        if view["results_apart"]:
+            view = dict(view, analysis_depth=outcomes.depth_beside(view["analysis_depth"], packet))
         # Which moves may include a payout (DB-01, `ex_dates`): off by default, never before its start date.
         if ex_dates.reader_applies(packet):
             view = dict(view, distribution_note=ex_dates.reader(packet, view),
                         guide=dict(view["guide"], entries=(*view["guide"]["entries"], (
                             ex_dates.GUIDE_ENTRY_COUNTED if payouts.companions(packet) else ex_dates.GUIDE_ENTRY))))
+        # How far the payout dates held reach (DB-01, `payout_coverage`): off by default, never before its start date.
+        if held := payout_coverage.reader(packet):
+            note = view.get("distribution_note")
+            if held["text"]:
+                note = dict(text=" ".join(filter(None, ((note or {}).get("text"), held["text"]))),
+                            sectors=held["sectors"] or bool((note or {}).get("sectors")))
+            view = dict(view, distribution_note=note,
+                        guide=dict(view["guide"], entries=(*view["guide"]["entries"], held["guide"])))
         # MI-BRIEF-COMPOSITION-01: off by default; the key is then None and the page is unchanged.
         if experiments.enabled("brief_composition"):
             from . import amon_composition
             view = dict(view, composition=amon_composition.compose(view, evidence_catalog(packet)))
+        # MI-EDITORIAL-04: dated flags, off by default; each then returns the view itself and the page is unchanged.
+        for part in (amon_funding, amon_measures, amon_drawer, amon_compact):
+            view = part.extend(view, packet)
     finish = reader_page if target == "amon_hen" else (lambda page: page)
     if view.get("composition"):  # -02-R1: an evidence mark never starts a line on its own
         finish = (lambda base: lambda page: amon_composition.keep_marks(base(page)))(finish)

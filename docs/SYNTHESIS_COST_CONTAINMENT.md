@@ -1,5 +1,7 @@
 # Production synthesis cost containment — 2026-09-10
 
+**A record. The pause below was lifted on 2026-09-11 and scheduled production has run since 2026-09-14.**
+
 ## Operational pause — state observed 2026-09-10
 
 Before investigating the urgent addendum, the four live Cron Triggers on

@@ -202,7 +202,8 @@ moves. They do not report the latest foreign sessions. No free source permits pu
 
 **Collection.** One IEX snapshot request per LIVE run, on the existing Alpaca integration (same host and keys). The
 existing freshness rules (`normalize_observation`) apply: stale, future and after-hours prints show as "—", with the
-reason in the expanded view. The snapshot's own response time is its cutoff.
+reason in the expanded view. So does a fund whose last close is older than the prior session's: a change of two
+sessions is not the day's. The snapshot's own response time is its cutoff.
 
 **Isolation.** Code lives in `src/market_brief/glance.py`. It is display only: not in the packet, so evidence,
 continuity and the analyst's context are unchanged. Any failure is a quiet "unavailable" line. Rendering falls back to
@@ -376,11 +377,13 @@ Provider fallback is disabled and parameter support is required. No second model
 repair call or paid fallback is added. Live verification requires owner authorization;
 see [the investigation and one-call criteria](SYNTHESIS_COST_CONTAINMENT.md).
 
-## Operational hold, 2026-09-10
+## Operational hold, 2026-09-10 (lifted 2026-09-11)
+
+Scheduled production has run since 2026-09-14. This paragraph is the record of the hold, not the present state.
 
 Cloudflare's live `market-brief-scheduler` cron list was set to `[]` through the
 trigger-only API; deployed code and repository source were not changed. The GitHub
 `schedule.yml` workflow was also disabled to block late wakes while Cron changes
-propagate. Both remain paused pending explicit owner authorization. A single paid
-verification does not authorize restoring recurring scheduling. The report linked
+propagate. Both stayed paused until the owner lifted the hold. A single paid
+verification did not authorize restoring recurring scheduling. The report linked
 above records deployment identity, pause evidence, and the one-manual-call procedure.

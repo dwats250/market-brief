@@ -45,10 +45,10 @@ const worker = (await import(process.env.WORKER_MODULE)).default;
 const realTimeout = AbortSignal.timeout.bind(AbortSignal);
 const realSetTimeout = globalThis.setTimeout;
 
-function respond(status, json, text) {
+function respond(status, json, text, headers) {
   if (status === 204) return new Response(null, { status });
   const body = text !== undefined ? text : JSON.stringify(json === undefined ? {} : json);
-  return new Response(body, { status, headers: { "content-type": "application/json" } });
+  return new Response(body, { status, headers: { "content-type": "application/json", ...headers } });
 }
 
 function hang(signal) {
@@ -148,7 +148,7 @@ async function invoke(scenario) {
       if (override.times !== undefined && override.seen - (override.skip || 0) > override.times) continue;
       if (override.hang) return hang(init.signal);
       if (override.delay) await new Promise((resolve) => realSetTimeout(resolve, override.delay));
-      return respond(override.status || 200, override.json, override.text);
+      return respond(override.status || 200, override.json, override.text, override.headers);
     }
     const answer = serve(state, method, path, query, body, init.signal);
     if (answer) return answer;

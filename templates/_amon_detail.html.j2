@@ -1,0 +1,67 @@
+{#- The page behind one subject (MI-CHRISTMAS-04, page base): editions/<edition>/<slug>/index.html, drawn with its
+    edition. Everything comes from amon_subject_detail.view; `base_style` is the Brief's own first stylesheet, read from its
+    template, so this page can never drift from the Brief's palette. Once published it is a frame that never moves: the
+    publisher puts later lines (`amon_subject_detail.addition`) into the part "added" and may fill the links anew. So the
+    style of those lines and the heading above them are here from the start. A line is never hidden; the heading and the
+    way down to it are, until there is one. -#}
+{%- import "_amon_subjects.html.j2" as sb -%}{%- from "_amon_publication.html.j2" import footer -%}
+{%- macro tags(s) -%}
+{%- if s.basis or s.horizon or s.note %}<p class="sec-tags">{% if s.basis %}<span class="basis-tag{% if s.basis == 'estimated' %} est{% endif %}">{{ 'Our estimate' if s.basis == 'estimated' else 'Measured' }}</span>{% endif %}{% if s.horizon %}{{ sb.hz(s.horizon.kind, s.horizon.words) }}{% endif %}{% if s.note %}<span>{{ s.note }}</span>{% endif %}</p>{% endif -%}
+{%- endmacro -%}
+{%- macro way(r) -%}
+<li><svg viewBox="0 0 151 42" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">
+{%- if r.draw == 'size' -%}<rect class="hi" x="0" y="2" width="38" height="38"/><rect class="hi" x="41" y="8" width="26" height="26"/><rect class="sq" x="70" y="12.5" width="17" height="17"/><rect class="sq" x="90" y="15" width="12" height="12"/><rect class="sq" x="105" y="16.5" width="9" height="9"/><rect class="sq" x="117" y="17.5" width="7" height="7"/><rect class="sq" x="127" y="18.5" width="5" height="5"/><rect class="sq" x="135" y="19" width="4" height="4"/><rect class="sq" x="142" y="19.5" width="3" height="3"/>
+{%- elif r.draw == 'count' -%}{% for i in range(21) %}<rect class="sq" x="{{ '%.1f'|format(i * 7.2) }}" y="14" width="5" height="14"/>{% endfor %}
+{%- elif r.draw == 'middle' -%}{% for i in range(21) %}<rect class="{{ 'hi' if i == 10 else 'sq' }}" x="{{ '%.1f'|format(i * 7.2) }}" y="{{ 11 if i == 10 else 16 }}" width="5" height="{{ 20 if i == 10 else 10 }}"/>{% endfor %}
+{%- else -%}<rect class="u" x="0" y="14" width="{{ '%.1f'|format(1.5 * r.value) }}" height="14"/><rect class="d" x="{{ '%.1f'|format(1.5 * r.value + 2) }}" y="14" width="{{ '%.1f'|format([149 - 1.5 * r.value, 0]|max) }}" height="14"/>
+{%- endif -%}</svg><p><b>{{ r.label }}</b>{{ r.text }}</p><strong>{{ r.display }}</strong></li>
+{%- endmacro -%}
+{%- macro drawing(f) -%}
+{%- if f.type == 'ways' -%}<ul class="ways">{% for r in f.rows %}{{ way(r) }}{% endfor %}</ul>
+{%- elif f.type == 'shares' -%}<figure class="signed shares"><div class="signed-rows" role="img" aria-label="{{ f.alt }}">{% for r in f.rows %}<div class="signed-row"><span class="who">{{ r.label }}</span><span class="track" aria-hidden="true"><i class="half"></i><i class="bar" style="left:0;width:{{ r.value }}%"></i></span><span class="value">{{ r.display }}</span></div>{% endfor %}</div></figure>
+{%- else -%}{{ sb.figure(f) }}
+{%- endif -%}
+{%- endmacro -%}
+<!doctype html>
+<html lang="en" data-session-date="{{ page.session }}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>{{ page.title }} · {{ page.date }} · Amon Hen</title>
+<style>{{ base_style }}</style><style>{% include "amon-foundation.css" %}</style><style>{% include "_amon_brief.css" %}</style><style>{% include "_amon_publication.css" %}</style><style>{% include "_amon_brief_subjects.css" %}</style><style>
+[data-end],[data-seal]{display:none}main [data-now],main [data-part]{margin:0;padding:0;border:0}[data-near]:empty{display:none}
+.sda-more,.sda-jump{display:none}
+main:has([data-part=added] article) :is(.sda-more,.sda-jump){display:block}
+.sda-jump{padding:12px 0;margin:-6px 0;font:600 13px/20px var(--sans)}
+.sd [data-part=added] h2{margin-top:26px}
+.sda-line{max-width:var(--measure);margin:12px 0 0;padding:0 0 0 12px;border-left:3px solid var(--amber)}
+.sda-line p{margin:2px 0 0;font:400 16px/1.5 var(--sans)}.sda-line .sda-when{margin:0;font:600 13px/1.45 var(--sans);color:var(--amber)}.sda-line b{font-variant-numeric:tabular-nums}
+</style></head><body><main>
+<a class="skip" href="#detail">Skip to the page</a>{% set current = "brief" %}{% include "_amon_masthead.html.j2" %}
+<p class="ah-status"><span class="ah-date">Detail page · <time datetime="{{ page.session }}">{{ page.date }}</time></span> <span class="ah-status-basis">observed that day; written for the {{ page.edition }} edition</span></p>
+<div class="sd"><p class="back">{% if day %}<a href="{{ site_root }}/{{ day.href }}">← The whole of {{ day.name }}</a>{% else %}<a href="../index.html">← Back to the {{ page.edition }} edition</a>{% endif %}</p>
+<h1 id="detail" tabindex="-1">{{ page.title }}</h1>
+<div class="dek">{{ page.dek }}</div>
+<div class="ah-clocks"><dl class="ah-clock-group" aria-label="Clocks, Vancouver time"><div class="ah-clock"><dt>Observed</dt><dd><b>{{ page.observed }}</b><span>{{ page.observed_note }}</span></dd></div></dl></div>
+<a class="sda-jump" href="#added">Added ↓</a>
+{% if page.one_number %}<p class="fine">{{ page.one_number }}</p>
+{% endif %}{% for s in page.sections %}{% if s.kind == 'limits' %}
+<div data-part="added" id="added"><h2 class="sda-more">Added later</h2><p class="fine sda-more">Nothing above was changed.</p><i data-end="added"></i></div>{% endif %}
+<section id="{{ s.kind }}"><h2>{{ s.heading }}</h2>{{ tags(s) }}
+{% if s.intro %}<p>{{ s.intro }}</p>
+{% endif %}{% for f in s.figures %}{% if f.caption %}<h3 class="ah-label">{{ f.caption }}</h3>
+{% endif %}{{ drawing(f) }}
+{% endfor %}{% if s['items'] %}<dl class="readings">{% for i in s['items'] %}<div><dt>{{ i.text }}</dt><dd>{{ i.weakens }}</dd></div>{% endfor %}</dl>
+{% endif %}{% for t in s.text %}<p>{{ t }}</p>
+{% endfor %}{% if s.trust %}<p class="est-note"><b>How far to trust this.</b> {{ s.trust }}</p>
+{% endif %}{% for t in s.fine %}<p class="fine">{{ t }}</p>
+{% endfor %}</section>
+{% endfor %}<section data-now="links">{% if page.library %}<p class="look"><span>How it works <a href="{{ page.library.href }}">{{ page.library.text }}</a></span></p>{% endif %}</section>
+<nav data-near aria-label="Other days"></nav></div></main>{{ footer(site_root, page.sources) }}
+<script>
+(() => {
+  // the theme chosen on the Brief holds here too
+  let saved = '';
+  try { saved = localStorage.getItem('market-brief-theme') || ''; } catch (error) {}
+  if (saved === 'light' || saved === 'dark') document.documentElement.dataset.theme = saved;
+})();
+</script>
+</body></html>

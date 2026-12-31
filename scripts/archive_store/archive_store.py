@@ -18,6 +18,7 @@ path recorded twice must name the same bytes, or `verify` fails.
                                 [--github-run-id ID] [--github-run-attempt N] [--require-eligible]
     archive_store.py verify --store S [--history]
     archive_store.py compare --store S --inventory F.jsonl ...
+    archive_store.py custody --store S (--source-repository OWNER/NAME | --inventory F.jsonl)
     archive_store.py restore --store S --out DIR [--prefix P]
     archive_store.py status --store S [--recent N]
     archive_store.py push --store S --remote URL --workdir DIR [--message M] [--token-env NAME] [--git-timeout N]
@@ -49,7 +50,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 FORMAT = "mb-archive-store/1"
@@ -96,6 +97,12 @@ MAX_LISTING_PAGES = 50
 SWEEP_RESULT_SCHEMA = "mb-archive-push-result/1"
 SWEEP_RESULT_FILE = "archive-push-result.json"
 PAGE_OUTCOMES = {"published", "published_degraded", "published_data_only"}
+# GitHub names the end of an expiring token on every answer to it (docs/credentials.md). This step's log and receipt are
+# public, so the day itself is noted only when it is this near.
+EXPIRY_HEADER = "github-authentication-token-expiration"
+CREDENTIAL_NEAR_DAYS = 30
+# How long an artifact may be missing from the archive before `custody` calls it overdue.
+CUSTODY_GRACE = timedelta(hours=24)
 # MB_RUN_CUSTODY "on": the public artifact of a run is a copy without the vendor's daily bars. The notice in it names
 # every file of the run by sha256, so the copy and the archive can always be matched.
 NOTICE, PUBLIC_SCHEMA = "WITHHELD.json", "mb-public-run/1"
@@ -997,6 +1004,66 @@ def compare(store, inventories):
                 problems=problems)
 
 
+def artifact_listing(repository, gh_json=None, pages=MAX_LISTING_PAGES, seconds=None, clock=time.monotonic):
+    """Every artifact GitHub lists for `repository`, whole or not at all: a list that moved while it was read, or one
+    longer than `pages` pages or `seconds`, is an error, never a shorter list."""
+    if not REPOSITORY.match(repository or ""):
+        raise SystemExit("custody: source repository must be OWNER/NAME")
+    gh_json, found, totals, started = gh_json or (lambda request: gh_api(request, timeout=15)), [], set(), clock()
+    for page in range(1, pages + 1):
+        if seconds is not None and clock() - started > seconds:
+            raise SystemExit("custody: the artifact list took too long")
+        listing = gh_json([f"repos/{repository}/actions/artifacts?per_page=100&page={page}"])
+        if not isinstance(listing, dict) or not isinstance(listing.get("artifacts"), list):
+            raise SystemExit("custody: artifact listing malformed")
+        totals.add(listing.get("total_count"))
+        found += listing["artifacts"]
+        if len(listing["artifacts"]) < 100:
+            if len(totals) != 1:
+                raise SystemExit("custody: the artifact list changed while it was read; ask again")
+            return found
+    raise SystemExit(f"custody: the artifact list is longer than {pages} pages")
+
+
+def custody(archive_rows, listing, now, grace=CUSTODY_GRACE):
+    """What GitHub still holds and the archive does not. `listing` is GitHub's own list, `archive_rows` the manifest
+    rows.
+
+    Counted: unexpired artifacts of the kinds the sweep takes, from this repository's own `main` runs. Held: the archive
+    has the artifact itself, or the run's own files (`HELD_AS`). One that is not held is `waiting` for `grace` (a day
+    has eight or more pushes, each of which takes what is left) and then `overdue`, also when the sweep gave it up:
+    `names` has the first ones to be deleted, `first_expiry` the day GitHub deletes the first."""
+    known = {str(row.get("artifact_id")) for row in archive_rows if row.get("artifact_id")}
+    pushed = {(row.get("kind"), str(row.get("run_id"))) for row in archive_rows if row.get("kind") in HELD_AS.values()}
+    listed, held, waiting, overdue = 0, 0, 0, []
+    for entry in listing:
+        run = entry.get("workflow_run") if isinstance(entry, dict) else None
+        if (not isinstance(run, dict) or entry.get("expired") or run.get("head_branch") != "main"
+                or run.get("repository_id") != run.get("head_repository_id")):
+            continue
+        name, kind = str(entry.get("name")), artifact_kind(str(entry.get("name")))
+        if kind not in SWEEP_KINDS:
+            continue
+        listed += 1
+        if str(entry.get("id")) in known or (HELD_AS.get(kind), str(run.get("id"))) in pushed:
+            held += 1
+        elif now - _moment(entry.get("created_at")) <= grace:
+            waiting += 1
+        else:
+            overdue.append((str(entry.get("expires_at"))[:10], f"{name} (artifact {entry.get('id')})"))
+    overdue.sort()
+    return dict(listed=listed, held=held, waiting=waiting, overdue=len(overdue),
+                first_expiry=overdue[0][0] if overdue else None, names=[name for _, name in overdue[:5]])
+
+
+def _moment(value):
+    """A time from GitHub's list; an unreadable one is long ago, so that it is reported and not excused."""
+    try:
+        return datetime.strptime(str(value), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
 def restore(store, out, prefix=""):
     """Materialise every logical path (under `prefix`) from its object into an empty `out`, re-checking each sha256."""
     out = Path(out)
@@ -1254,9 +1321,22 @@ def push(store, remote, workdir, message, attempts=3, token=None, before_copy=No
         shutil.rmtree(workdir, ignore_errors=True)
 
 
-def repository_is_private(repository, token, timeout=20):
+def token_end(header, now):
+    """What may be said in public of the day a token ends: that day when it is near, else `later`; `none` when GitHub
+    named no end, `unread` when it named one in a form this does not know."""
+    if not header:
+        return "none"
+    try:
+        day = datetime.strptime(str(header)[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return "unread"
+    return "later" if day - now > timedelta(days=CREDENTIAL_NEAR_DAYS) else day.date().isoformat()
+
+
+def repository_is_private(repository, token, timeout=20, note=None, now=None):
     """Whether GitHub reports `repository` as private to this token. Anything else (public, not found, a redirect,
-    no answer) is False: evidence is never pushed to a repository that cannot be confirmed private."""
+    no answer) is False: evidence is never pushed to a repository that cannot be confirmed private. `note`, a dict,
+    gains `expires` from the same answer (`token_end`)."""
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *args, **kwargs):
             return None
@@ -1267,6 +1347,8 @@ def repository_is_private(repository, token, timeout=20):
                  "User-Agent": "market-brief-archive"})
     try:
         with urllib.request.build_opener(NoRedirect).open(request, timeout=timeout) as response:
+            if note is not None:
+                note["expires"] = token_end(response.headers.get(EXPIRY_HEADER), now or datetime.now(timezone.utc))
             return json.loads(response.read()).get("private") is True
     except (OSError, ValueError, AttributeError):
         return False
@@ -1283,18 +1365,21 @@ def announce_failure(reason):
 
 
 def archive_run(runs, scratch, bundle=None, remote=None, source_repository=None, environment=None, sweep=True,
-                private_check=repository_is_private, gh_json=None, gh_bytes=None):
+                private_check=repository_is_private, gh_json=None, gh_bytes=None, now=None):
     """The workflow step: this run's folder and bundle (when eligible), its paid-attempt record, and the receipts and
     attempt records of earlier runs the archive lacks, in one verified push. Never raises: the result's `state` is
     `archived` (this run is in the archive), `not_eligible` (nothing of this run had to be; the sweep still ran),
     `sweep_incomplete` (this run's part is pushed; earlier receipts or attempt records are not, and the sweep is still
     retrying them) or `failed`; the last two carry `error` and are the step's failure. Artifacts the sweep gave up on
     (quarantined) and artifacts it accepted without a digest are in `sweep`, not in `state`. Reads MB_ARCHIVE_REPO
-    and MB_ARCHIVE_TOKEN unless `remote` is given (a local drill)."""
+    and MB_ARCHIVE_TOKEN unless `remote` is given (a local drill). With MB_ARCHIVE_WATCH `on`, `token` says when the
+    archive token ends (`token_end`), and the push at the close adds `custody`: GitHub's whole list against the archive
+    as this push left it."""
     environment = os.environ if environment is None else environment
     token = None if remote else (environment.get("MB_ARCHIVE_TOKEN") or None)
     scratch = Path(scratch)
-    result = dict(state="failed")
+    watching = environment.get("MB_ARCHIVE_WATCH") == "on"
+    result, seen = dict(state="failed"), []
     try:
         run_id, attempt = environment.get("GITHUB_RUN_ID"), environment.get("GITHUB_RUN_ATTEMPT")
         if not remote:
@@ -1305,7 +1390,11 @@ def archive_run(runs, scratch, bundle=None, remote=None, source_repository=None,
                 raise SystemExit("not configured: MB_ARCHIVE_REPO must be OWNER/NAME")
             if repository.lower() == (environment.get("GITHUB_REPOSITORY") or "").lower():
                 raise SystemExit("refusing to push: the archive repository is the Brief repository itself")
-            if not private_check(repository, token):
+            note = {}
+            private = private_check(repository, token, **({"note": note} if watching else {}))
+            if note:
+                result["token"] = note["expires"]
+            if not private:
                 raise SystemExit("refusing to push: the archive repository could not be confirmed private (first check "
                                  "whether the token has expired or been revoked)")
             remote = f"https://github.com/{repository}.git"
@@ -1314,8 +1403,6 @@ def archive_run(runs, scratch, bundle=None, remote=None, source_repository=None,
         store, batch = scratch / "store", f"run-{run_id or 'local'}-{attempt or 1}"
         result["run"] = ingest_run(store, batch, runs, bundle, run_id, attempt, require_eligible=True,
                                    keep_all=environment.get("MB_RUN_CUSTODY") == "on")
-
-        seen = []  # what the archive already lists, read from the push's own clone
 
         def donors(session):
             """Evidence of other runs: those of the same session, then one of each of the nearest others."""
@@ -1351,6 +1438,13 @@ def archive_run(runs, scratch, bundle=None, remote=None, source_repository=None,
                               token=token, before_copy=swept, seeded=True)
         result["push"].pop("verify", None)
         result["state"] = "archived" if result["run"]["eligible"] else "not_eligible"
+        if watching and checkpoint == "CLOSE_1M" and source_repository:
+            try:
+                result["custody"] = custody([*seen, *(row for _, _, row in rows(store))],
+                                            artifact_listing(source_repository, gh_json, seconds=40),
+                                            now or datetime.now(timezone.utc))
+            except SystemExit as exc:  # the push stands; tomorrow's close asks again
+                result["custody"] = dict(error=str(exc))
         swept_result = result.get("sweep") or {}
         # A failure still being retried is a failed sweep; one given up on (quarantined) is reported on its own.
         if swept_result.get("error") or swept_result.get("unresolved"):
@@ -1414,7 +1508,9 @@ def write_result_record(runs, result, environment=None):
     record = dict(schema=SWEEP_RESULT_SCHEMA, run_id=environment.get("GITHUB_RUN_ID"),
                   run_attempt=environment.get("GITHUB_RUN_ATTEMPT"), state=result.get("state"),
                   quarantined=len(sweep.get("quarantined") or []), unverified=len(sweep.get("unverified") or []),
-                  quarantined_artifacts=list(sweep.get("quarantined") or [])[:10])
+                  quarantined_artifacts=list(sweep.get("quarantined") or [])[:10],
+                  **({"token": result["token"]} if result.get("token") else {}),
+                  **({"custody": result["custody"]} if result.get("custody") else {}))
     try:
         Path(runs).mkdir(parents=True, exist_ok=True)
         (Path(runs) / SWEEP_RESULT_FILE).write_text(json.dumps(record, indent=1, sort_keys=True) + "\n")
@@ -1445,6 +1541,10 @@ def main(argv=None):
     c = sub.add_parser("compare")
     c.add_argument("--store", required=True)
     c.add_argument("--inventory", action="append", required=True)
+    k = sub.add_parser("custody", help="what GitHub still holds and the archive does not")
+    k.add_argument("--store", required=True)
+    k.add_argument("--source-repository", help="read GitHub's list now (gh, read-only)")
+    k.add_argument("--inventory", help="or a saved list, one artifact a line")
     s = sub.add_parser("restore")
     s.add_argument("--store", required=True)
     s.add_argument("--out", required=True)
@@ -1487,6 +1587,13 @@ def main(argv=None):
     elif args.command == "compare":
         result = compare(args.store, args.inventory)
         ok = result["ok"]
+    elif args.command == "custody":
+        if bool(args.source_repository) == bool(args.inventory):
+            parser.error("custody needs --source-repository or --inventory")
+        listing = artifact_listing(args.source_repository) if args.source_repository else [
+            json.loads(line) for line in Path(args.inventory).read_text().splitlines() if line.strip()]
+        result = custody([row for _, _, row in rows(args.store)], listing, datetime.now(timezone.utc))
+        ok = result["listed"] > 0 and not result["overdue"]
     elif args.command == "restore":
         result = restore(args.store, args.out, args.prefix)
         ok = result["ok"]

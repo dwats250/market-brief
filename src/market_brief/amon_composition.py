@@ -32,11 +32,12 @@ def _measured(participation):
         and participation.get("status") != "not_measured"
 
 
-def _participation_standouts(participation):
+def _participation_standouts(participation, subjects=None):
     """An index whose own move and breadth disagree under the participation rule (its `divergent` class). Opening
-    editions only: a carried edition keeps the opening reading as a dated reference, never as a current standout."""
+    editions only: a carried edition keeps the opening reading as a dated reference, never as a current standout. None
+    where the page draws the same fact as its subject (`subjects`, `beneath`)."""
     out = []
-    if not _measured(participation):
+    if not _measured(participation) or "beneath" in (subjects or {}).get("drawn", ()):
         return out
     for index in participation.get("indexes") or []:
         verdict = index.get("verdict") or {}
@@ -95,8 +96,11 @@ def history_preview(view):
 
 
 def standouts(view):
-    """At most MAX_STANDOUTS, breadth before rates, each `{group, key, text, detail, when}`."""
-    found = _participation_standouts(view.get("participation_view"))
+    """At most MAX_STANDOUTS, breadth before rates, each `{group, key, text, detail, when}`. First come the subjects
+    that an accepted rule found and that have no block of their own (`amon_subjects.compose`)."""
+    subjects = view.get("subjects")
+    found = [*(subjects or {}).get("lines", ())]
+    found += _participation_standouts(view.get("participation_view"), subjects)
     found += _rates_standouts(view.get("macro_view"), (view.get("macro") or {}).get("panel"))
     return found[:MAX_STANDOUTS]
 
@@ -130,9 +134,10 @@ def equity(view):
     return dict(shared=" · ".join(parts) + ".", notes=list(sectors.get("notes") or []))
 
 
-def continuity(depth):
+def continuity(depth, results=False):
     """Marks for the stored outcomes of earlier watches: one mark per ended watch, grouped by what the record
-    holds. These are counts of stored records. No hit rate, score or verdict is derived from them."""
+    holds. These are counts of stored records. No hit rate, score or verdict is derived from them. `results`: the page
+    also prints our own results (`outcomes`), so a watch without a verdict is one no read judged."""
     calls = (depth or {}).get("earlier_calls")
     sessions = (depth or {}).get("sessions") or {}
     if not calls and not (sessions.get("inherited") or sessions.get("carries_forward")):
@@ -145,7 +150,8 @@ def continuity(depth):
                  for w in calls.get("verdict_words") or [] if w["n"]]
         if not words and counts.get("with_verdict"):
             words = [dict(key="verdict", label="with a stored verdict", n=counts["with_verdict"], judged=True)]
-        groups = words + [dict(key="none", label="ended without a verdict", n=counts["without_verdict"], judged=False)]
+        groups = words + [dict(key="none", label="judged by no later read" if results else "ended without a verdict",
+                               n=counts["without_verdict"], judged=False)]
         out.update(groups=[g for g in groups if g["n"]], total=counts["ended"],
                    judged=counts["with_verdict"], awaiting=counts.get("awaiting_judgement", 0),
                    open=counts.get("still_open", 0), window=calls["window"], score=calls["score"],
@@ -301,6 +307,7 @@ def ahead(view):
         paragraphs=paragraphs if forward else [],
         past=dict(watches=[w for w in watches if w.get("expired")],
                   earlier=[c for c in earlier if not still_open(c)], retired=list(nxt.get("retired") or []),
+                  retired_groups=list(nxt.get("retired_groups") or []),
                   events=[e for e in events if e.get("passed")], paragraphs=[] if forward else paragraphs))
 
 
@@ -408,7 +415,7 @@ def compose(view, catalog=None):
     history = history_preview(view)
     return dict(standouts=found, promote=promote(found), equity=shared,
                 history_preview=history,
-                continuity=continuity(view.get("analysis_depth")),
+                continuity=continuity(view.get("analysis_depth"), view.get("results_apart", False)),
                 participation_role=("evidence" if _measured(participation) else
                                     "reference" if participation and participation.get("kind") == "carried_reference"
                                     else "none" if not participation else "not_measured"),

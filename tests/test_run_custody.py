@@ -287,6 +287,28 @@ def test_a_hand_capture_never_takes_a_public_copy_for_the_run(tmp_path):
                       str(tmp_path / name)]) == 1
 
 
+def test_the_drill_matches_an_archived_run_with_its_public_copy(tmp_path):
+    sys.path.insert(0, str(ROOT / "scripts/archive_store"))
+    try:
+        import drill
+    finally:
+        sys.path.pop(0)
+
+    class Said(list):
+        def say(self, ok, text):
+            self.append((ok, text))
+    runs = make_run(tmp_path, "PREMARKET")
+    tool.public_copy(runs, tmp_path / "public")
+    data, full, said = zipped(tmp_path / "public"), whole(runs), Said()
+    entry = dict(id=9700, digest="sha256:" + sha(data))
+    drill.against_github(said, "700", full, [(entry, data)])
+    evidence, = [name for name in full if name.endswith("/evidence.json")]
+    drill.against_github(said, "700", {**full, evidence: b"{}"}, [(entry, data)])
+    drill.against_github(said, "700", {k: v for k, v in full.items() if k != evidence}, [(entry, data)])
+    assert [ok for ok, _ in said] == [True, False, False]
+    assert "and 1 it leaves out by the sha256 it names" in said[0][1]
+
+
 # --- the workflow -------------------------------------------------------------------------------------------------
 
 COPY = "Make the copy of this run that may be public"

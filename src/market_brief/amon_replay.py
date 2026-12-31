@@ -13,7 +13,7 @@ from .amon_sections import NAVIGATION, environment, write_sections
 from .amon_special import SPECIAL_ROUTE, render_special
 from .continuity import admit_interpretation, interpretation_record
 from .evidence import digest
-from .render import EDITION_LABELS, new_york, pacific_time, presentation, render
+from .render import EDITION_LABELS, LIBRARY_ROUTES, library_links, new_york, pacific_time, presentation, render
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -133,16 +133,123 @@ def desk_views(editions, input_dir, participation_dir=None, breadth_dir=None):
         stored = [beneath.read(input_dir / e["entry"]["file"]) for e in editions]
         opened = {s["session"]: s for s in stored if s and s["checkpoint"] == "OPEN_30M"}
         for index, found in enumerate(stored):
+            failed = []  # for the session record alone: no page reads it
             if found and not editions[index]["kwargs"].get("data_only"):
                 kept = Path(breadth_dir) / f'{found["session"]}.json' if breadth_dir is not None else None
-                view = beneath.desk(found, opened.get(found["session"]), kept and breadth_line.reading(kept))
+                view = beneath.desk(found, opened.get(found["session"]), kept and breadth_line.reading(kept), failed)
                 if view:
                     views[index]["beneath"] = view
+            elif not found and (editions[index].get("meta") or {}).get("beneath", {}).get("status") == "measured":
+                failed.append("the measures kept with the run could not be read")
+            if failed:
+                views[index]["beneath_failed"] = failed[0]
+    if experiments.enabled("subject_blocks"):
+        # What the rules above found, as this page may draw it. A later page also asks what its session's opening
+        # edition printed: from that edition itself, never from the session record.
+        opening = {run["session"]["date"]: e["packet"] for e in editions
+                   if (run := e["packet"]["run"])["checkpoint"] == "OPEN_30M"}
+        for index, edition in enumerate(editions):
+            session = edition["packet"]["run"]["session"]["date"]
+            if not (found := views[index].get("beneath")) or not experiments.dated("subject_blocks", session):
+                continue
+            try:
+                from .amon_subjects import from_beneath
+                views[index]["subject_choice"] = subject_choice(
+                    edition["packet"], _headline(edition["kwargs"]), from_beneath(found),
+                    opening.get(session) if found["followed"] else None)
+            except Exception as exc:  # noqa: BLE001 - a fault costs the subject, never the edition
+                views[index]["subjects_failed"] = type(exc).__name__
+    if experiments.enabled("edition_close"):
+        # How the page ends: its hour and the way to its day, both from this edition alone.
+        from . import amon_day
+        for index, edition in enumerate(editions):
+            run = edition["packet"]["run"]
+            day = run["session"]["date"]
+            if run["session"].get("trading_day") is True and experiments.dated("edition_close", day):
+                views[index]["day"] = dict(clock=amon_day.clock(run["target_time"]), name=amon_day.day_name(day),
+                                           href=amon_day.day_page(day))
+    if experiments.enabled("event_day"):
+        # The page's own packet and those of editions before it (newest first); the view enforces that cutoff itself.
+        from . import event_day
+        for index, edition in enumerate(editions):
+            view = event_day.view(edition["packet"], [e["packet"] for e in editions[index + 1:]])
+            if view:
+                views[index]["event_day"] = view
     return [view or None for view in views]
 
 
+def _headline(kwargs):
+    return ((kwargs.get("interpretation") or {}).get("narrative") or {}).get("banner", {}).get("title", "")
+
+
+def subject_choice(packet, headline, records, opening=None):
+    """What one page draws of these records (`amon_subjects.select`), and apart from it `behind`, the records of the
+    pages behind them (`subject-detail.v1`, handed over as a record's `detail.page`): a page that is refused must not
+    cost its subject. `opening`: on a later page, the packet of the session's opening edition."""
+    from . import amon_subjects
+    given, behind = [], {}
+    for record in records:
+        detail = dict(record.get("detail") or {})
+        if (page := detail.pop("page", None)) is not None:
+            behind[record["key"]] = page
+        given.append(dict(record, detail=detail))
+    choice = amon_subjects.select(given, clock=packet["run"]["target_time"], headline=headline,
+                                  prints=amon_subjects.page_prints(packet),
+                                  opened=amon_subjects.page_prints(opening) if opening else None)
+    return dict(choice=choice, behind=behind)
+
+
+def _pages_behind(chosen, day):
+    """`{slug: html}` of the pages behind the drawn blocks. One that is refused, or fails, is none; why is noted for
+    the private record."""
+    from . import amon_subject_detail
+    library = {stable: f"../../../{library_links()[key]}" for key, (stable, _) in LIBRARY_ROUTES.items()}
+    out, why = {}, chosen["choice"]["why"]
+    for record in (r for group in chosen["choice"]["blocks"] for r in group["records"]):
+        page = chosen["behind"].get(record["key"])
+        if page is None:
+            continue
+        slug = (record.get("detail") or {}).get("slug")
+        try:
+            reasons = amon_subject_detail.validate(page)
+            if not reasons and (page["slug"] != slug or slug in out):
+                reasons = ["its address is not the subject's own"]
+            if not reasons:
+                out[slug] = amon_subject_detail.render(page, library=library, day=day)
+        except Exception as exc:  # noqa: BLE001 - the block then stands without its link
+            reasons = [f"unreadable ({type(exc).__name__})"]
+        if reasons:
+            why.append(dict(key=record["key"], rule=record["rule"], outcome="its page", reasons=reasons))
+    return out
+
+
+def with_subjects(desk, packet, folder):
+    """`(the edition's desk view, the root page's, {path: page behind a subject})`. `folder` is where the edition
+    stands. The same subject is drawn on both pages, and each names the page behind it from where it stands itself."""
+    chosen = (desk or {}).get("subject_choice")
+    if not chosen:
+        return desk, desk, {}
+    from . import amon_subjects
+    try:
+        behind = _pages_behind(chosen, desk.get("day"))
+        blocks = [dict(group, records=[dict(r, detail=dict(r["detail"], exists=r["detail"].get("slug") in behind))
+                                       for r in group["records"]]) for group in chosen["choice"]["blocks"]]
+
+        def seen_from(root, near):
+            return dict(desk, subjects=amon_subjects.compose(
+                dict(chosen["choice"], blocks=blocks), clock=packet["run"]["target_time"], hrefs=dict(
+                    detail={slug: f"{near}{slug}/index.html" for slug in behind},
+                    library={stable: f"{root}/{library_links()[key]}"
+                             for key, (stable, _) in LIBRARY_ROUTES.items()})))
+        return seen_from("../..", ""), seen_from(".", folder), {
+            f"{folder}{slug}/index.html": html for slug, html in behind.items()}
+    except Exception as exc:  # noqa: BLE001 - a fault costs the subject, never the edition
+        bare = {key: value for key, value in desk.items() if key != "subject_choice"}
+        return *[dict(bare, subjects_failed=type(exc).__name__)] * 2, {}
+
+
 def build(input_dir, output, manifest, letters=None, flags=None, private=None, release=False, special=None,
-          records=None, participation=None, breadth=None):
+          records=None, participation=None, breadth=None, facts=None):
     """Write the served reading desk to `output` and the private record to `private` (AH-BRIEF-06).
 
     The served tree holds reader pages only. The byte-exact original pages and the internal manifest (run ids,
@@ -152,13 +259,18 @@ def build(input_dir, output, manifest, letters=None, flags=None, private=None, r
 
     `manifest` is the hand-written edition list or a generated edition ledger (`amon_ledger`, MI-CONVERGENCE-03 WP2);
     `records` are the interpretation records production stored that day, keyed by content hash. An origin edition
-    renders its stored record, so the refreshes that carried it find it under the unchanged strict check."""
+    renders its stored record, so the refreshes that carried it find it under the unchanged strict check.
+
+    `facts` is a folder outside the served tree for what each page was drawn with (`session_facts`); nothing else
+    changes with it, and no fault there ends the build."""
     if special is not None and (release or letters is None):
         raise ValueError("the frozen special requires an owner preview with letters")
     holds = json.loads(HOLDS.read_text())["holds"] if release else []
     private = Path(private) if private is not None else output.parent / f"{output.name}-private"
     if private.resolve() == output.resolve() or output.resolve() in private.resolve().parents:
         raise ValueError("the private record must sit outside the served directory")
+    if facts is not None and output.resolve() in (facts.resolve(), *facts.resolve().parents):
+        raise ValueError("the facts are private: they must sit outside the served directory")
     # A build never reuses an earlier one's files: a page an earlier (review) build wrote, such as a held issue,
     # must not survive into this one (Codex review of f647d98). Remove the old tree first.
     for target in (output, private):
@@ -186,6 +298,7 @@ def build(input_dir, output, manifest, letters=None, flags=None, private=None, r
     originals = {}
     records = []
     listing = []
+    drawn = []
     for edition in editions:  # every edition is admitted and bound before any page is rendered
         packet, meta, kwargs = (edition[k] for k in ("packet", "meta", "kwargs"))
         carried = meta.get("interpretation")
@@ -206,15 +319,20 @@ def build(input_dir, output, manifest, letters=None, flags=None, private=None, r
         prefix = f"editions/{slug}/"
         if prefix + "index.html" in pages:
             raise ValueError("duplicate edition")
+        desk, at_root, behind = with_subjects(desk, packet, prefix)
+        desks[index] = desk
+        pages.update(behind)
         pages[prefix + "index.html"] = render(packet, target="amon_hen", site_root="../..", recorded=True, route=slug,
                                               desk=desk, **kwargs)[1]
         if edition["legacy"] is not None:  # a data-only ledger edition had no page that day
             originals[prefix + "legacy.html"] = edition["legacy"]
         if index == 0:
             pages["index.html"] = render(packet, target="amon_hen", site_root=".", recorded=True, route=slug,
-                                         desk=desk, **kwargs)[1]
+                                         desk=at_root, **kwargs)[1]
         origin = kwargs.get("interpretation", {}).get("origin", {})
-        view = presentation(packet, **kwargs)
+        view = presentation(packet, native=facts is not None, **kwargs)  # the listing reads the same words of either
+        if facts is not None:
+            drawn.append(view)
         carried_from = EDITION_LABELS.get(origin.get("checkpoint"), "an earlier edition")
         listing.append(dict(native=prefix + "index.html",
                             reconstructed=(kwargs.get("data_only") or {}).get("published_that_day") is False,
@@ -270,6 +388,9 @@ def build(input_dir, output, manifest, letters=None, flags=None, private=None, r
     (private / "manifest.json").write_text(json.dumps(dict(audience="release" if release else "review",
                                                            holds=[h["id"] for h in holds], editions=records,
                                                            served=assets), indent=2) + "\n")
+    if facts is not None:
+        from . import session_facts
+        session_facts.write(editions, drawn, desks, facts)
     return records
 
 
@@ -292,6 +413,8 @@ if __name__ == "__main__":
     parser.add_argument("--participation", type=Path,
                         help="folder of retained participation digests, <session>-OPEN30.json")
     parser.add_argument("--breadth", type=Path, help="folder of kept breadth figures, <session>.json (`breadth_line`)")
+    parser.add_argument("--facts", type=Path,
+                        help="a private folder for the facts each page was drawn with (`session_facts`)")
     args = parser.parse_args()
     if args.desk_flags is not None:
         from . import amon_ledger
@@ -304,4 +427,4 @@ if __name__ == "__main__":
     else:
         records = json.loads(args.records.read_text())["records"]
     build(args.inputs, args.output, args.manifest, args.letters, args.flags, args.private, args.release, args.special,
-          records, args.participation, args.breadth)
+          records, args.participation, args.breadth, args.facts)

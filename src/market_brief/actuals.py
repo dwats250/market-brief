@@ -533,14 +533,14 @@ def read_release(family, page, with_prior=False):
         return release
     if family == "productivity":
         title = re.fullmatch(
-            rf"({'|'.join(QUARTERS)}) Quarter (\d{{4}}), (Preliminary|Revised)(?: - \d{{4}} Q0[1-4] Results)?",
-            parts["title"], re.I)
-        if not title or parts["heading"] != f"{title[1]} Quarter {title[2]}, {title[3]}":
+            rf"({'|'.join(QUARTERS)}) (Quarter(?:(?<=Fourth Quarter) and Annual Averages)?) (\d{{4}}), "
+            r"(Preliminary|Revised)(?: - \d{4} Q0[1-5] Results)?", parts["title"], re.I)  # Q05 is BLS's annual average
+        if not title or parts["heading"] != f"{title[1]} {title[2]} {title[3]}, {title[4]}":
             raise ReleaseError("not the Productivity and Costs current-edition release page")
         release = productivity_release(plain(parts["text"]))
-        if release["period"] != f"{title[2]}-Q{QUARTERS.index(title[1].title()) + 1}":
+        if release["period"] != f"{title[3]}-Q{QUARTERS.index(title[1].title()) + 1}":
             raise ReleaseError("the productivity page title and release text name different quarters")
-        release["edition"] = title[3].lower()
+        release["edition"] = title[4].lower()
         return release
     if family == "ppi":
         title = re.fullmatch(rf"{spec['page_title']} - (\d{{4}}) M(0[1-9]|1[0-2]) Results", parts["title"], re.I)
@@ -574,27 +574,41 @@ JOLTS_OPENINGS = re.compile(
     rf"The number and rate of job openings were [^.]*? at (\d+(?:\.\d+)?) million and "
     rf"(\d+(?:\.\d+)?) percent, respectively, in {MONTH}\."
 )
+# A month in which openings moved has no joint sentence: the level alone ("increased to 7.6 million in April"), then the
+# rate ("The rate increased to 4.6 percent."). The rate is taken from its own words or straight after the level only,
+# so another series' rate can never stand in for it.
+JOLTS_LEVEL = re.compile(
+    rf"The number of job openings (?:was [a-z ,]{{3,40}}? at|(?:increased|rose|decreased|declined|fell|edged up|"
+    rf"edged down|continued to (?:trend|edge) (?:up|down)) to) (\d{{1,2}}\.\d) million in {MONTH}\."
+    rf"(?: The rate(?:, at| [a-z ]{{3,40}}? (?:at|to)) (\d{{1,2}}\.\d) percent)?"
+)
+JOLTS_RATE = re.compile(r"The job openings rate(?:, at| [a-z ]{3,40}? (?:at|to)) (\d{1,2}\.\d) percent")
+UNREAD_JOLTS_RATE = "not read cleanly: job openings rate"
 JOLTS_OPENING_REVISION = re.compile(
     rf"The number of job openings for {MONTH} was revised (up|down) by ([\d,]+) to "
     rf"([\d.]+) million\."
 )
 PRODUCTIVITY_EMBARGO = EMBARGO
 PRODUCTIVITY_HEADING = re.compile(
-    rf"Productivity and Costs\s+({'|'.join(QUARTERS)}) Quarter (\d{{4}}), (Preliminary|Revised)\b", re.I
+    rf"Productivity and Costs\s+({'|'.join(QUARTERS)}) Quarter(?:(?<=Fourth Quarter) and Annual Averages)? "
+    rf"(\d{{4}}), (Preliminary|Revised)\b", re.I
 )
 PRODUCTIVITY_VALUE = re.compile(
-    rf"Nonfarm business sector labor productivity (increased|decreased|was unchanged) ([\d.]+) percent "
+    rf"Nonfarm business sector labor productivity (?:(increased|decreased) ([\d.]+) percent|(was unchanged)) "
     rf"in the ({'|'.join(QUARTERS)}) quarter of (\d{{4}})", re.I
 )
 UNIT_COST_VALUE = re.compile(
-    rf"Unit labor costs in the nonfarm business sector (increased|decreased|were unchanged) ([\d.]+) percent "
+    rf"Unit labor costs in the nonfarm business sector (?:(increased|decreased) ([\d.]+) percent|(were unchanged)) "
     rf"in the ({'|'.join(QUARTERS)}) quarter of (\d{{4}})", re.I
 )
 UNIT_COST_REVISION = re.compile(
-    rf"Unit labor costs in the nonfarm business sector increased ([\d.]+) percent in the "
-    rf"({'|'.join(QUARTERS)}) quarter of (\d{{4}}) rather than increasing ([\d.]+) percent as previously reported",
-    re.I
+    rf"Unit labor costs in the nonfarm business sector (increased|decreased) ([\d.]+) percent in the "
+    rf"({'|'.join(QUARTERS)}) quarter of (\d{{4}}) rather than (increasing|decreasing) ([\d.]+) percent as previously "
+    rf"reported", re.I
 )
+UNIT_COST_REVISION_MENTION = re.compile(
+    r"Unit labor costs in the nonfarm business sector [^.]*(?:\.\d[^.]*)*? rather than ", re.I)
+UNREAD_UNIT_COST_REVISION = "unit labor cost revision not read cleanly"
 
 
 # The PPI's standard sentences. BLS varies its verbs more here than in the Employment Situation; one outside these lists
@@ -688,14 +702,19 @@ def jolts_release(text):
         raise ReleaseError("the JOLTS page lacks one verifiable release time and reference month")
     released = release_clock(release_times[0], "JOLTS")
     period = f"{headings[0][1]}-{MONTHS.index(headings[0][0].title()) + 1:02d}"
-    statements = JOLTS_OPENINGS.findall(text)
-    if len(statements) != 1 or statements[0][2] != MONTHS[int(period[5:]) - 1]:
-        raise ReleaseError("the JOLTS page lacks one job-openings level and rate for its reference month")
-    values = dict(openings=float(statements[0][0]), openings_rate=float(statements[0][1]))
+    both, alone = JOLTS_OPENINGS.findall(text), JOLTS_LEVEL.findall(text)
+    levels = {(float(level), month) for level, _, month in both} | {(float(level), month) for level, month, _ in alone}
+    if len(both) > 1 or len(levels) != 1 or {month for _, month in levels} != {MONTHS[int(period[5:]) - 1]}:
+        raise ReleaseError("the JOLTS page does not state one job-openings level for its reference month")
+    rates = {float(rate) for rate in [*(rate for _, rate, _ in both), *(rate for _, _, rate in alone if rate),
+                                      *JOLTS_RATE.findall(text)]}
+    if len(rates) > 1:
+        raise ReleaseError("the JOLTS page states more than one job-openings rate")
+    values = dict(openings=levels.pop()[0], **(dict(openings_rate=rates.pop()) if rates else {}))
     revisions = []
     for month, direction, amount, revised in JOLTS_OPENING_REVISION.findall(text):
-        revised_month = f"{headings[0][1]}-{MONTHS.index(month.title()) + 1:02d}"
-        if revised_month != shifted(period, -1):
+        revised_month = shifted(period, -1)  # its own year: January's release revises December
+        if month != MONTHS[int(revised_month[5:]) - 1]:
             raise ReleaseError("the JOLTS revision does not name the previous reference month")
         change = int(amount.replace(",", "")) * (1 if direction == "up" else -1)
         if abs(change) > 2_000_000 or float(revised) <= 0:
@@ -706,7 +725,8 @@ def jolts_release(text):
     if len(revisions) > 1:
         raise ReleaseError("the JOLTS page repeats its job-openings revision")
     return dict(family="jolts", title=FAMILIES["jolts"]["title"], period=period, released_at=released,
-                values=values, revisions=revisions, combined=None, note="")
+                values=values, revisions=revisions, combined=None,
+                note="" if "openings_rate" in values else UNREAD_JOLTS_RATE)
 
 
 def productivity_release(text):
@@ -720,28 +740,28 @@ def productivity_release(text):
     productivity = PRODUCTIVITY_VALUE.findall(text)
     unit_costs = UNIT_COST_VALUE.findall(text)
     if (len(productivity) != 1 or len(unit_costs) != 1
-            or productivity[0][2].title() != quarter.title() or productivity[0][3] != year
-            or unit_costs[0][2].title() != quarter.title() or unit_costs[0][3] != year):
+            or productivity[0][3].title() != quarter.title() or productivity[0][4] != year
+            or unit_costs[0][3].title() != quarter.title() or unit_costs[0][4] != year):
         raise ReleaseError("the productivity page lacks matching nonfarm productivity and unit-cost values")
     def signed_value(match):
-        if match[0] in {"was unchanged", "were unchanged"}:
-            return 0.0
-        return float(match[1]) * (-1 if match[0] == "decreased" else 1)
+        return 0.0 if match[2] else float(match[1]) * (-1 if match[0].lower() == "decreased" else 1)
     values = dict(productivity=signed_value(productivity[0]), unit_labor_costs=signed_value(unit_costs[0]))
     revisions = []
-    for current, qtr, revision_year, previous in UNIT_COST_REVISION.findall(text):
+    for moved, now, qtr, revision_year, before, then in UNIT_COST_REVISION.findall(text):
+        current = float(now) * (-1 if moved.lower() == "decreased" else 1)
+        previous = float(then) * (-1 if before.lower() == "decreasing" else 1)
         revised_period = f"{revision_year}-Q{QUARTERS.index(qtr.title()) + 1}"
-        if revised_period != period or float(current) != values["unit_labor_costs"]:
+        if revised_period != period or current != values["unit_labor_costs"]:
             raise ReleaseError("the productivity revision conflicts with the reported unit-cost value")
         revisions.append(dict(period=period, metric=PRODUCTIVITY_REVISION,
-                              value=round(values["unit_labor_costs"] - float(previous), 1),
-                              previous=float(previous), revised=float(current), unit=CHANGE,
+                              value=round(values["unit_labor_costs"] - previous, 1),
+                              previous=previous, revised=current, unit=CHANGE,
                               baseline="BLS revised quarterly unit labor costs"))
     if len(revisions) > 1:
         raise ReleaseError("the productivity page repeats its unit-cost revision")
     return dict(family="productivity", title=FAMILIES["productivity"]["title"], period=period,
-                released_at=released, edition=edition.lower(), values=values, revisions=revisions,
-                combined=None, note="")
+                released_at=released, edition=edition.lower(), values=values, revisions=revisions, combined=None,
+                note=UNREAD_UNIT_COST_REVISION if not revisions and UNIT_COST_REVISION_MENTION.search(text) else "")
 
 
 def due_releases(events, now, enabled=None):

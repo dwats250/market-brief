@@ -74,9 +74,9 @@ def feed(title="Federal Reserve issues FOMC statement", link=STATEMENT, at="Wed,
 
 # --- Switches -------------------------------------------------------------------------------------------------------
 
-def test_everything_ships_off_and_only_an_explicit_true_turns_a_switch_on(tmp_path):
+def test_only_the_fed_decision_ships_on_and_only_an_explicit_true_turns_a_switch_on(tmp_path):
     config = read_json(SOURCES_CONFIG)
-    assert [config[name] for name in NEW_SWITCHES] == [False] * 3
+    assert [config[name] for name in NEW_SWITCHES] == [False, False, True]
     assert "ppi" not in read_json(ROOT / "config/economic_actuals.json")["enabled_families"]
     file = tmp_path / "sources.json"
     for text, on in (('{"x": true}', True), ('{"x": 1}', False), ('{"x": "true"}', False), ("{}", False), ("[]", False),

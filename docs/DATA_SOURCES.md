@@ -70,6 +70,20 @@ unavailable. Optional failures are visible and do not invite invented facts.
   SIP endpoints have different subscription requirements. Verify the actual
   account and never silently change the feed.
   [Market Data FAQ](https://docs.alpaca.markets/us/docs/market-data-faq)
+  **Which close the pages use (MI-CHRISTMAS-04).** Daily bars are asked for with `feed=iex`, so a "previous regular
+  close" is the last trade on IEX before 4:00 PM, not the closing auction. Against the consolidated close the daily
+  change of a fund differed by a median 0.02 points and at most 0.20 (November 3 to December 21, 2026), of a large
+  company by 0.04 and at most 0.41; the gaps gather on days of large closing auctions (November 20 and 30). Built and
+  off: `analysis.official_prior_close` in `config/experiments.json` asks for the same bars with `feed=sip`, ending
+  sixteen minutes before the run. The FAQ's table lets a closing trade (condition 6) set a daily bar's close. A refused
+  or short answer falls back to IEX for every symbol and marks the source degraded. The closing page's own print stays
+  the last IEX trade: the auction cannot be read until fifteen minutes after it. Turn the switch on between sessions.
+  Rows of the two feeds are never compared: each daily row and each print measured from the closes of all exchanges
+  carries `close_feed`, which is part of its identity. So on the first session after the switch, and after every
+  refused request, the lines that compare with an earlier edition are absent until both sides come from one feed again:
+  a refusal in mid-session costs the prints their "since the earlier edition" for that edition and for the next one.
+  The private records that outlive a run say it too (`own_prints`, the closing reference of `halves`: `close_feed`,
+  `iex` or `sip`), and are held to the same rule: a morning's yardstick is silent for twenty sessions after a change.
 - **[S3] Bar semantics:** the API exposes feed, adjustment, timeframe, and
   pagination. Results are ordered by symbol first, so one page is not necessarily
   all requested symbols. Fetch all pages within a bounded budget, then report
@@ -110,9 +124,14 @@ unavailable. Optional failures are visible and do not invite invented facts.
   Index page (`news.release/ppi.nr0.htm`; add `"ppi"` to `enabled_families` in
   `config/economic_actuals.json`), and in `config/sources.json`
   `release_page_encoding` (reads a BLS release page that is not valid UTF-8 as
-  Windows-1252 and says so), `cpi_prior_month` (the previous month beside the
-  CPI's monthly changes) and `fed_target_range` (the range the FOMC statement
-  sets, from the statement page the press feed names, for two days).
+  Windows-1252 and says so) and `cpi_prior_month` (the previous month beside
+  the CPI's monthly changes).
+  Built and on: `fed_target_range` in the same file (the range the FOMC
+  statement sets, from the statement page the press feed names, for two days).
+  Built and off (MI-CHRISTMAS-04): `bea_values` in `config/sources.json` reads
+  GDP, Personal Income and Outlays (with PCE prices) and International Trade
+  from the release's own page, found through BEA's list of current releases
+  (`bea.gov/news/current-releases`). Off, neither address is even allowed.
   The PPI's monthly headline is required; a 12-month change, narrower measure or
   prior month that does not read is left out and named. December's release gives
   the 12-month change as the calendar year's ("rose 3.0 percent in 2025"), read

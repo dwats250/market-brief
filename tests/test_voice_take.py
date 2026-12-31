@@ -439,11 +439,14 @@ def test_an_empty_or_missing_take_emits_nothing(empty):
 
 
 def test_the_template_css_bundle_matches_the_committed_style():
-    template = (ROOT / "templates/brief.html.j2").read_text()
-    style = re.search(r"<style>.*?</style>", template, re.S).group(0)
-    assert hashlib.sha256(style.encode()).hexdigest() == STYLE_SHA256
+    """The style a reader receives with every switch off. The template's own text also holds what a switch adds."""
     _, page = render(fixture_packet(), with_take())
-    assert re.search(r"<style>.*?</style>", page, re.S).group(0) == style
+    style = re.search(r"<style>.*?</style>", page, re.S).group(0)
+    assert hashlib.sha256(style.encode()).hexdigest() == STYLE_SHA256
+    template = (ROOT / "templates/brief.html.j2").read_text()
+    committed = re.search(r"<style>.*?</style>", template, re.S).group(0)
+    switched = r"\{% if \w+ %\}[^{}]*\{[^{}]*\}\{% endif \+?%\}"
+    assert re.sub(switched, "", committed) == style  # nothing else is conditional
 
 
 # --- continuity -----------------------------------------------------------------------------------------

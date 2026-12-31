@@ -619,10 +619,13 @@ def named_prints(watch, rows):
     """The intraday rows of `rows` (`{id: row}`) whose instrument the watch's own tests name by symbol but whose print
     the watch does not cite (MI-INTEGRITY-01, DB-05): "NVDA matches or beats QQQ" citing NVDA alone names QQQ's."""
     tests = " ".join(str(watch.get(key) or "") for key in ("confirmation", "contradiction"))
-    cited = set(watch.get("evidence_refs", []))
+    cited, read = set(watch.get("evidence_refs", [])), set()
+    if experiments.analysis_enabled("named_horizon_prints"):  # "Amazon", "staples", "the weakest sector"
+        read = verdict_check.named(verdict_check.read_for((watch.get("horizon") or {}).get("declared"),
+                                                          watch.get("confirmation"), watch.get("contradiction")) or [])
     return {ident for ident, row in rows.items()
             if row.get("frequency") == "intraday" and ident not in cited and row.get("topic")
-            and _named(row["topic"], tests)}
+            and (row["topic"] in read or _named(row["topic"], tests))}
 
 
 def _named(symbol, text):
@@ -715,10 +718,11 @@ def comparator_refs(watch, prior):
 
     They meet the same horizon rule as the watch's own prints and only widen what its verdict may cite beside them:
     they never make a watch assessable, never stand alone, and their absence never blocks one."""
-    if not horizon_refs(watch, prior):
+    own = horizon_refs(watch, prior)
+    if not own:
         return []
     named = set().union(*(named_prints(watch, rows or {}) for rows in prior.get("snapshots", {}).values()))
-    return [found[1] for ref in sorted(named) if (found := _horizon_print(ref, watch, prior))]
+    return [found[1] for ref in sorted(named) if (found := _horizon_print(ref, watch, prior)) and found[1] not in own]
 
 
 def horizon_refs(watch, prior):
@@ -731,6 +735,11 @@ def horizon_refs(watch, prior):
     stands for the session) and within `HORIZON_WINDOW` of it. The latest qualifying print per row is named. Every
     timestamped print the watch cites needs one, or none are named: a partly covered horizon stays undecided, and a
     later session's print never fills the gap. Daily rows it cites are prior-day background and need none.
+
+    A watch that cites daily rows alone has no print of its own to be judged on (DB-16): before the open no print of a
+    sector fund exists, so none could be cited. With `analysis.named_horizon_prints` on it is judged on the prints of
+    the instruments its confirmation is about, when the confirmation is a test our own reading understands
+    (`verdict_check`) and every instrument that test names has a print at the horizon.
     """
     if watch.get("lifecycle") != "expired":
         return []
@@ -746,7 +755,22 @@ def horizon_refs(watch, prior):
         best = _horizon_print(ref, watch, prior)
         if best:
             refs.append(best[1])
+    if not needed and (clauses := _daily_only_test(watch, prior)):
+        prints = {symbol: _horizon_print(f"{symbol}-intraday", watch, prior)
+                  for symbol in verdict_check.named(clauses)}
+        if all(prints.values()):
+            return [prints[symbol][1] for symbol in dict.fromkeys(name for clause in clauses for name in clause["who"])]
     return refs if refs and len(refs) == needed else []
+
+
+def _daily_only_test(watch, prior):
+    """The clauses of a readable confirmation whose watch cites daily rows alone; None otherwise, and while
+    `analysis.named_horizon_prints` is off."""
+    if not experiments.analysis_enabled("named_horizon_prints") or not all(
+            _is_daily(ref, watch, prior) for ref in watch.get("evidence_refs", [])):
+        return None
+    return verdict_check.read_for((watch.get("horizon") or {}).get("declared"), watch.get("confirmation"),
+                                  watch.get("contradiction"))
 
 
 def evaluability(watch, prior, comparisons):
@@ -755,6 +779,11 @@ def evaluability(watch, prior, comparisons):
     if horizon_refs(watch, prior):
         return "assessable"
     refs = set(watch.get("evidence_refs", []))
+    if clauses := _daily_only_test(watch, prior):
+        # The prints its test is about, when each has moved since an earlier edition: the next brief's own, for one.
+        wanted = {f"{symbol}-intraday" for symbol in verdict_check.named(clauses)}
+        if wanted <= {c["prior_ref"].split(":", 1)[1] for c in comparisons if c["status"] == "changed"}:
+            refs |= wanted
     statuses = [c["status"] for c in comparisons if c["prior_ref"].split(":", 1)[1] in refs]
     expired_session = (watch.get("horizon") or {}).get("expires_session") if watch.get("lifecycle") == "expired" \
         else None
@@ -856,7 +885,8 @@ def _citable_idents(prior, comparisons):
     for record in [*prior["watches"], *prior["relationships"], *([prior["read"]] if prior.get("read") else [])]:
         idents |= set(record.get("evidence_refs", []))
     idents |= {c["prior_ref"].split(":", 1)[1] for c in comparisons if c["status"] == "changed"}
-    idents |= {ref.split(":", 1)[1] for watch in prior["watches"] for ref in comparator_refs(watch, prior)}
+    idents |= {ref.split(":", 1)[1] for watch in prior["watches"]
+               for ref in [*horizon_refs(watch, prior), *comparator_refs(watch, prior)]}
     return idents
 
 

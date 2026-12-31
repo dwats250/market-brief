@@ -1,0 +1,89 @@
+{
+ "schema": "frozen-rule.v1",
+ "rule": "with-stocks.v1",
+ "frozen_on": "2026-12-23",
+ "frozen_before": "the close of December 23 2026, 16:00 New York",
+ "newest_close_when_frozen": "2026-12-22: SPY -0.40%, 0.24 times its usual day, not a large day",
+ "statement_tested": "A day on which SPY moves at least 1.5 times its usual day is rare enough to deserve a block: at most one session in five.",
+ "what_it_does_not_test": [
+  "Whether the other markets' figures are right, or useful to a reader.",
+  "Anything about the days after a large day. The rule says nothing about them.",
+  "The words, on any day for which the other funds are not collected. Today only gold is; the reading then says so."
+ ],
+ "code": {
+  "commit": "6ad01e72edb4b147bde8df521ea6323a618db176",
+  "files": {
+   "src/market_brief/with_stocks.py": "69f77f70f68c23fa6868f9faf326c05abea4da0bd0edaad4c58b51d8a33b2439",
+   "tools/with_stocks_trial.py": "32801b66e4f399a44aab9c86e534327884af801b56ecec1cd1d44c1a4c34f728",
+   "src/market_brief/yardstick.py": "737bddbd96b821302ac90f5bd19eac7c257b1e1ad6c651d9dae451504a056e94",
+   "src/market_brief/payout_guard.py": "f21ebdf24c816de074e7aba436b823f80e8d44bf7f72e6a04ba8371d7d1d1316",
+   "src/market_brief/own_prints.py": "723c5d0a1d4abf025502bb3896667e9b11d4f53acb4a83134c30f5a6670d9ea6",
+   "tests/test_with_stocks.py": "346194b736cc7e1f197787b04ef2838d49bd5bb87ca6b3f0faa5d155caa89fda",
+   "tests/test_with_stocks_trial.py": "451065abf5fede150a25540db4db102e81dc19e94b0d012250014fc531509f49"
+  }
+ },
+ "definitions": {
+  "whole_move": "SPY's percent move from the close before to a print at most five minutes before the bell, never after it",
+  "usual_day": "the sample standard deviation of its last 20 completed daily moves, payouts counted, days with a payout that cannot be counted left out",
+  "size": "the whole move over the usual day, rounded to two decimals",
+  "large": "size of 1.5 or more, up or down",
+  "others": "TLT, HYG, UUP, GLD, USO: no limit is applied to them; at least 3 need a figure",
+  "unknown": "a market without a usable print, history or payout date. It is named in the sentence that says which moved most, and the sentence counts only the markets with a figure",
+  "dollar_fund": "its payout date is not held: unknown on every session from December 10 to 31, until the issuer's own date is entered"
+ },
+ "wording": {
+  "all_five": "The index {rose|fell} {move}, {size} times its usual day. Largest of five by that measure: {fund} {move} ({size} times), {fund} {move} ({size} times).",
+  "one_missing": "The index {rose|fell} {move}, {size} times its usual day. Largest of four by that measure: {fund} {move} ({size} times); unknown: {market} ({reason}).",
+  "always": "This says nothing about tomorrow.",
+  "never": [
+   "alone",
+   "normal",
+   "safe",
+   "calm"
+  ]
+ },
+ "limits": {
+  "large": 1.5,
+  "fewest": 3,
+  "chosen": "Looking back, over November 18 2025 to December 18 2026, the same record as below. The stop of one in five came with the task and not from this record, but the count of this autumn was known when this statement was written."
+ },
+ "looking_back": {
+  "stored_closes": "44 large days in 273 sessions, November 18 2025 to December 18 2026",
+  "since_october": "11 in 56 sessions, October 1 to December 18 2026 (19.6%)",
+  "closing_pages": "7 in the 33 sessions with a figure, of 35 from November 3 to December 22 2026 (21%): over one in five",
+  "hindsight": "The stored closes already carry their payouts, and the closing pages were read with payout dates entered on December 22 2026. With the dates held at the time, SPY has no figure on any of the 11 large days since October 1, and the rule would have been silent on all of them.",
+  "not_counted": "None of these days counts in the trial. Beginning to count anew helps the rule, and is said here for that reason."
+ },
+ "trial": {
+  "private": "No page, reader or analyst request sees it. It switches nothing on.",
+  "judged_by": "The Brief's own closing runs (LIVE, CLOSE_1M), each run's evidence.json as retained, the first closing run of a session with a figure for SPY, read with the payout dates held when it ran.",
+  "first": "2026-12-23",
+  "sessions": 60,
+  "most_large_days": 12,
+  "last": "2027-04-30",
+  "expected_end": "March 24 2027, if only December 31 and March 19, on which SPY may or does pay, have no figure",
+  "results": {
+   "dropped": "13 large days among the first 60 sessions with a figure: over one in five. It ends on the day the 13th comes.",
+   "stands": "12 or fewer after 60. The rule has passed this one test; switching it on is a separate decision.",
+   "undecided": "fewer than 60 sessions with a figure by 2027-04-30. The rule stays off.",
+   "running": "until then nothing is concluded"
+  },
+  "counted_as_large": "every large day of SPY, also when the rule stays silent because too few other markets have a figure",
+  "unknown_sessions": "named with their reason and counted neither way",
+  "also_dropped": "at the first sentence with a wrong direction, order, count or missing market",
+  "chance": "If large days were independent and truly came on 16% of sessions, the trial would still drop the rule about 15 times in 100; at 25% it would let it stand about 23 times in 100. Large days come in groups, so the real uncertainty is greater.",
+  "read_with": "python tools/with_stocks_trial.py <the evidence.json of every closing run since December 23 2026>"
+ },
+ "what_is_a_change": {
+  "not_a_change": [
+   "Entering a payout date from an issuer's document.",
+   "Collecting the other funds, which only adds sentences.",
+   "A change of code that leaves every definition, limit, wording and mark here as it is."
+  ],
+  "noted_beside": "If SPY's prices or closes begin to come from another feed during the trial, the day is written beside the result, and each session is read as its own run holds it.",
+  "a_change": "Any other limit, definition, wording or mark. It is a new version with a new date and a new count from zero; the result of this one is still read."
+ },
+ "time_of_freezing": "The date is that of the computer on which this was written, and proves nothing to anyone else. Only a time set by someone else, for a record that holds the SHA-256 of this file, can show that it is older than the closes it is judged by. Without one, say 'written down beforehand by our own record'.",
+ "sha256": "c3f49fece9880ffc81c35db13959564e085b9fd8a0703f1f1e2735a24702a949",
+ "sha256_of": "this file without sha256 and sha256_of, as JSON with sorted keys, no spaces, ASCII escapes"
+}

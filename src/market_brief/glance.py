@@ -18,6 +18,7 @@ from . import experiments
 from .collect import _alpaca_intraday, _alpaca_request, _snapshot_prior_close, alpaca_distributions
 from .distribution_gate import describe
 from .evidence import ET, ROOT, USABLE, normalize_observation, timestamp
+from .schedule import prior_session_date
 
 MARKETS = (("EWY", "Korea"), ("EWJ", "Japan"), ("EWT", "Taiwan"), ("EWH", "Hong Kong"), ("EWG", "Germany"))
 CODES = tuple(code for code, _ in MARKETS)
@@ -82,7 +83,7 @@ def resolve(now, session, checkpoint, fetch=alpaca_snapshots, clock=utc_now):
                 checked = dict(distributions=f"not checked: {type(exc).__name__}")
         rows = {row["topic"]: row for row in _alpaca_intraday(
             payload, [{"symbol": code} for code in CODES], now, retrieved, "alpaca-iex", missing,
-            adjustments={c: a for c, a in adjustments.items() if c in paid})}
+            prior_session=prior_session_date(now), adjustments={c: a for c, a in adjustments.items() if c in paid})}
         close = timestamp(session["close"])
         markets = {}
         for code in CODES:

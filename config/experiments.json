@@ -24,15 +24,27 @@
     "nyfed_notice": false,
     "absent_credit_liquidity": false,
     "official_background": false,
+    "policy_funding_scale": false,
+    "opening_measures": false,
+    "figures_drawer": false,
+    "library_link": false,
     "beneath_prices": false,
     "beneath_participation": false,
     "beneath_contribution": false,
     "beneath_markets": false,
-    "beneath_records": false
+    "beneath_records": false,
+    "event_day": false,
+    "payout_coverage": false,
+    "cause_notes": false,
+    "wrap_table_times": false,
+    "edition_close": false,
+    "subject_blocks": false,
+    "carried_guard": false,
+    "economic_events": false,
+    "compact_reading": false
   },
   "analysis": {
     "context_projection": false,
-    "usage_record": false,
     "session_basis_labels": false,
     "depth_fields": false,
     "payout_companion": false,
@@ -41,7 +53,13 @@
     "raised_input_limit": true,
     "horizon_row_names": false,
     "carry_past_premarket": false,
-    "carry_past_close": false
+    "carry_past_close": false,
+    "payout_coverage": false,
+    "named_horizon_prints": false,
+    "measurable_watches": false,
+    "validator_wording": false,
+    "cause_discipline": false,
+    "official_prior_close": false
   },
   "session_timeline": {},
   "distribution_note": {
@@ -56,14 +74,47 @@
   "nyfed_notice": {
     "from_session": null
   },
+  "library_link": {
+    "from_session": null
+  },
   "absent_credit_liquidity": {
     "from_session": null
   },
   "official_background": {
     "from_session": null
   },
+  "policy_funding_scale": {
+    "from_session": null
+  },
+  "opening_measures": {
+    "from_session": null
+  },
+  "figures_drawer": {
+    "from_session": null
+  },
   "beneath": {
     "from_session": null,
     "rights": "private"
+  },
+  "event_day": {
+    "from_session": null
+  },
+  "payout_coverage": {
+    "from_session": null
+  },
+  "edition_close": {
+    "from_session": null
+  },
+  "subject_blocks": {
+    "from_session": null
+  },
+  "carried_guard": {
+    "from_session": null
+  },
+  "economic_events": {
+    "from_session": null
+  },
+  "compact_reading": {
+    "from_session": null
   }
 }

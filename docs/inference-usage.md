@@ -9,8 +9,8 @@ summed without reading prose. Code: `src/market_brief/usage.py` (`usage_record`,
 The schema name is `mi-inference-usage/1`. A field is added, removed, renamed or given a new meaning only under a new
 number (`/2`), with this document updated in the same change; `validate_record` rejects a field it does not know, so a
 writer cannot drift silently. The fields `context_projection`, `usage_status`, `usage_reason` and
-`prompt_tokens_estimate` were added by MI-CONVERGENCE-05 before any record had been stored outside a test (the
-`analysis.usage_record` flag has always been off in production), so they belong to `/1`.
+`prompt_tokens_estimate` were added by MI-CONVERGENCE-05 before any record had been stored outside a test, so they
+belong to `/1`.
 
 ## Fields
 
@@ -53,7 +53,7 @@ Every field is present in every record; a value that is not known is `null`, nev
 - `billed`: `cost_usd` present. `estimate`: `cost_estimate_usd` present and `cost_usd` null. `unavailable`: neither.
 - Counts are non-negative integers (not booleans, not fractions); costs are finite non-negative numbers.
 
-## What each route writes
+## What each route gives
 
 | Route | `usage_status` | Notes |
 |---|---|---|
@@ -61,8 +61,10 @@ Every field is present in every record; a value that is not known is `null`, nev
 | Claude CLI (fallback when no OpenRouter key is configured) | `measured` from the CLI envelope's `usage` (input, cache-creation and cache-read tokens make the prompt), else `estimated`/`unavailable` | The CLI's `total_cost_usd` is its own figure, not a bill: it is recorded as `cost_estimate_usd` and `cost_basis` is `estimate`. |
 | Published receipt | `measured` when the receipt holds token counts, else `unavailable` | The only record of 2026-10-19 to 2026-11-02; no request bytes, route or layout. |
 
-With the `analysis.usage_record` flag on, a synthesis attempt stores its record as `usage_record` beside the attempt it
-describes, on every route, including a paid rejection. With the flag off nothing is stored.
+A run does not store this record. On the OpenRouter route, the one production uses, the run's own `model` record holds
+the tokens, cost, cache and reasoning counts of every attempt, a paid rejection included, and `usage_record` works the
+shared form out from it. A run over the Claude CLI keeps no token counts. The switch that stored this record beside
+both (`analysis.usage_record`) was never on in production and was retired by MI-FOUNDATION-03 on December 30, 2026.
 
 ## Market Review
 

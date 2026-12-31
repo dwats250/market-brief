@@ -17,7 +17,7 @@ from market_brief import ex_dates, experiments, payouts, verdict_check
 from market_brief.continuity import interpretation_record
 from market_brief.evidence import SECTOR_ETFS
 from market_brief.render import render
-from market_brief.verdict_check import findings, judge, read_test
+from market_brief.verdict_check import findings, judge, read_for, read_test
 
 DAY = "2026-12-15"
 RETURNS = {**{s: -1.5 for s in SECTOR_ETFS}, "XLRE": -0.1, "XLU": -0.6, "SPY": -1.2, "QQQ": 0.9, "SLV": 0.5,
@@ -25,6 +25,9 @@ RETURNS = {**{s: -1.5 for s in SECTOR_ETFS}, "XLRE": -0.1, "XLU": -0.6, "SPY": -
 
 
 TABLE = json.loads(ex_dates.CONFIG.read_text())
+# The periods as first entered, on December 22, 2026: a later entry must not break what is tested on these.
+FIRST = [span for span in TABLE["covered"] if span["admitted_at"] < "2026-12-23"]
+GDX_2027 = [span for span in TABLE["covered"] if span["symbols"] == ["GDX"]]
 FUNDS = ["SPY", "GDX", *sorted(SECTOR_ETFS)]
 SHARES = ["AAPL", "GOOG", "META", "MSFT", "NVDA"]
 
@@ -144,8 +147,13 @@ def test_no_answer_where_the_prices_do_not_give_one():
         assert status(test, values=wrote(test)) == "met", test
     # "In the session" can be proved by the close, never refuted by it: an earlier hour may have met it.
     for test in ("SPY turns positive in the session", "SPY reclaims its prior close in the session",
-                 "SPY beats QQQ in the session", "SPY closes higher with QQQ in the session"):
+                 "SPY beats QQQ in the session"):
         assert status(test) == "undecided"
+    # "Closes" is one moment of it, and "stays" the whole of it: neither is a matter of any hour.
+    assert status("SPY closes higher with QQQ in the session") == "not_met"
+    assert status("SLV closes higher in the session") == "met"
+    assert status("SLV stays higher in the session", values=wrote("stays")) == "undecided"
+    assert status("SPY stays higher in the session", values=wrote("stays")) == "not_met"
     assert status("SLV turns positive in the session", values=wrote(" turn")) == "met"
 
 
@@ -287,15 +295,12 @@ def on_day(day, target="2027-12-31T14:00:00+00:00"):
 
 @pytest.mark.parametrize("text", ["XLU closes ahead of SPY", "XLU closes higher", "NVDA closes higher",
                                   "XLI closes below its 50DMA while XLU closes lower"])
-@pytest.mark.parametrize("day", ["2026-08-19", "2028-01-03"])
+@pytest.mark.parametrize("day", ["2026-08-19", "2027-03-19", "2027-06-22"])
 def test_nothing_is_said_outside_every_period_of_the_payout_table(monkeypatch, tmp_path, text, day):
     """A payout the table does not list must never decide a line. A test of an average is read by price alone."""
-    use_table(monkeypatch, tmp_path)
-    assert min(span["from"] for span in TABLE["covered"]) == "2026-08-20"
-    ends = {symbol: max(span["through"] for span in TABLE["covered"] if symbol in span["symbols"])
-            for symbol in ("SPY", "GDX", "MSFT", "NVDA", *SECTOR_ETFS)}
-    assert ends == dict(SPY="2027-03-18", GDX="2027-12-31", MSFT="2027-02-18", NVDA="2026-12-31",
-                        **{symbol: "2026-12-31" for symbol in SECTOR_ETFS})
+    use_table(monkeypatch, tmp_path, covered=FIRST)
+    assert min(span["from"] for span in FIRST) == "2026-08-20"
+    assert max(span["through"] for span in FIRST) == "2027-03-18"
     assert status(text, **on_day(day)) == "uncovered"
     context = dict(prior_state=dict(watches=[watch(text, horizon=on_day(day)["horizon"])], snapshots=[]))
     for verdict in ("strengthened", "weakened"):
@@ -306,7 +311,7 @@ def test_nothing_is_said_outside_every_period_of_the_payout_table(monkeypatch, t
 @pytest.mark.parametrize("day", ["2027-03-19", "2027-06-22"])
 def test_the_year_kept_for_one_fund_settles_nothing_for_the_others(monkeypatch, tmp_path, day):
     """GDX's period runs to December 2027. After SPY's own end a fall of SPY, a sector fund or a share stays open."""
-    use_table(monkeypatch, tmp_path)
+    use_table(monkeypatch, tmp_path, covered=[*FIRST, *GDX_2027])
     for symbol in ("SPY", "XLU", "NVDA", "QQQ"):
         run = packet(RETURNS | {symbol: -1.0}, day=day, target="2027-12-31T14:00:00+00:00")
         on = dict(run=run, horizon=dict(declared="SESSION", expires_session=day))
@@ -393,8 +398,8 @@ def test_one_instruments_period_says_nothing_of_another(monkeypatch, tmp_path):
     ("SLV closes higher", "2027-01-05", "not_met"),
 ])
 def test_january_does_not_fall_silent(monkeypatch, tmp_path, text, day, answer):
-    """State Street's 2027 schedule is not out, VanEck's is. What the issuers' documents settle goes on being said."""
-    use_table(monkeypatch, tmp_path)
+    """Before State Street's 2027 schedule is entered, what the issuers' own documents settle goes on being said."""
+    use_table(monkeypatch, tmp_path, covered=[*FIRST, *GDX_2027])
     returns = {**{s: -1.0 for s in RETURNS}, "XLU": -3.0}
     run = packet(returns, day=day, target="2027-12-31T14:00:00+00:00")
     assert status(text, run, horizon=dict(declared="SESSION", expires_session=day)) == answer
@@ -887,9 +892,72 @@ def test_nothing_is_said_of_a_running_watch_whose_words_need_more_than_the_price
     assert running(confirmation, now, earlier) == []
 
 
-def test_a_running_watch_that_stayed_where_it_was_is_still_said_to_be_true():
-    found, = running("GLD and SLV stay lower", dict(GLD=-0.6, SLV=-0.8), dict(GLD=-0.5, SLV=-0.7))
+@pytest.mark.parametrize("confirmation, declared", [
+    # The close, or the end of the hour, has not come at 8:01.
+    ("NVDA closes higher", "SESSION"), ("NVDA finishes the day higher", "NEXT_CLOSE"),
+    ("NVDA is higher by the close", "SESSION"), ("NVDA closes higher in the session", "SESSION"),
+    ("NVDA trades higher at the end of the opening hour", "OPENING_HOUR"),
+    ("NVDA trades higher", "SESSION"),  # at its horizon, the close
+    # The whole way to it has not passed.
+    ("NVDA stays higher into the close", "SESSION"), ("NVDA stays higher", "SESSION"),
+    ("NVDA holds above its prior close through the session", "SESSION"),
+    ("NVDA stays higher through the opening hour", "OPENING_HOUR"),
+    ("NVDA stays higher in the session", "SESSION"), ("NVDA trades higher for the session", "SESSION"),
+    ("NVDA trades higher in the end of the opening hour", "OPENING_HOUR"),
+    ("NVDA trades higher after the release", "EVENT(bls-event-0)"),  # it has not come
+    # One part may be true at any moment, the other not.
+    ("NVDA trades higher in the session while AAPL closes higher", "SESSION"),
+])
+@pytest.mark.parametrize("earlier", [dict(NVDA=0.4, AAPL=0.4), dict(NVDA=-0.9, AAPL=-0.9)])  # at 7:31: either side
+def test_a_test_whose_time_has_not_come_is_never_said_to_be_true(confirmation, declared, earlier):
+    """Step 5 of December 26, 2026, was held for this: "At 8:01 AM this watch's stated confirmation, "NVDA closes
+    higher", was true"."""
+    assert read_for(declared, confirmation), "it must be the words that keep this silent, not the grammar"
+    for verdict in ("weakened", "reversed"):
+        assert running(confirmation, dict(NVDA=0.5, AAPL=0.6), earlier, verdict, declared) == []
+
+
+@pytest.mark.parametrize("text", ["NVDA falls further in the session", "NVDA keeps falling in the session",
+                                  # The time at the end is meant for both parts.
+                                  "NVDA trades lower while XLRE trades lower in the session"])
+def test_a_close_does_not_refute_what_an_earlier_hour_may_have_met(text):
+    """Independent check, December 26: "further" was taken for a word of staying, and the close alone was said to have
+    failed the test."""
+    prices = packet(RETURNS | dict(NVDA=0.4, XLRE=-1.0))
+    values = {"NVDA-intraday": dict(topic="NVDA", value=-0.5)}
+    assert found_for("strengthened", watch(text, values=values), prices) == []
+    assert found_for("reversed", watch("XLRE closes higher", contradiction=text, values=values), prices) == []
+
+
+@pytest.mark.parametrize("text, marks", [
+    ("GLD trades lower while SLV trades higher in the session", ["during", "during"]),
+    ("GLD stays lower while SLV stays higher through the session", ["path", "path"]),
+    ("GLD stays lower while SLV trades higher in the session", ["path", "during"]),  # each by its own verb
+    ("GLD falls below its prior close as SLV trades lower in the opening hour", ["during", "during"]),
+    ("GLD trades lower while SLV trades lower alongside GDX in the session", ["during"] * 3),
+    # A close, an opening and a race keep the time they have; so does a part with a time of its own.
+    ("SPY closes higher while GLD stays higher through the session", ["", "path"]),
+    ("GLD opens lower while SLV trades lower in the opening hour", ["", "during"]),
+    ("GDX outpaces GLD and SLV holds gains through the session", ["", "path"]),
+    ("GLD stays lower into the close while SLV trades higher in the session", ["path", "during"]),
+    ("SPY stays positive into the close as NVDA stays lower", ["path", ""]),  # only a time at the end is shared
+])
+def test_a_time_at_the_end_is_meant_for_the_parts_before_it_too(text, marks):
+    assert [next((mark for mark in ("path", "during") if clause[mark]), "") for clause in read_test(text)] == marks
+
+
+def test_the_opening_half_hour_is_not_read():
+    """Our first price is a minute into it and the next from after its end: neither settles what is said of it."""
+    text = "NVDA trades higher in the opening half hour"
+    assert read_test(text) and not any(read_for(declared, text) for declared in verdict_check.MOMENTS)
+
+
+@pytest.mark.parametrize("words", ["in the session", "in the opening hour", "within the first hour"])
+def test_words_that_one_moment_makes_true_are_still_said_to_be(words):
+    declared = "SESSION" if "session" in words else "OPENING_HOUR"
+    found, = running(f"NVDA trades higher {words}", dict(NVDA=0.5), dict(NVDA=0.4), declared=declared)
     assert found["status"] == "true_so_far"
+    assert f"“NVDA trades higher {words}”, was true (NVDA +0.50%)." in found["text"]
 
 
 def test_a_change_that_happened_in_part_is_not_said_not_to_have_happened():

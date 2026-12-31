@@ -4,6 +4,8 @@ Market Brief is an evidence-first market briefing desk: deterministic market dat
 
 It produces one rich premarket brief, one interpretive update after the open, then keeps the market state fresh through deterministic intraday updates without repeatedly spending model compute or rewriting the accepted analysis.
 
+It runs by itself on every NYSE trading day and publishes to GitHub Pages. What is live, switched on and under way today is in [Project state](PROJECT_STATE.md), section "Now"; the switches are in [Activation dependencies](docs/activation-dependencies.md).
+
 ## Daily cadence
 
 | Checkpoint | Market timing | Role | Analyst calls |
@@ -78,4 +80,6 @@ Rendered fictional examples live in `examples/editions/`. They are replays of th
 - [Data sources](docs/DATA_SOURCES.md)
 - [Cuttingboard boundary](docs/CUTTINGBOARD_BOUNDARY.md)
 - [Project state](PROJECT_STATE.md)
+- [Activation dependencies](docs/activation-dependencies.md)
+- [Run archives](docs/run-archive-v2.md) and the [daily audit](docs/receipt-audit-punctual-trigger.md)
 - [Decisions](DECISIONS.md)

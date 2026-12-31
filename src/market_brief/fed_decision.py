@@ -3,7 +3,8 @@
 The press feed names the statement; its page gives the release time and one sentence with the target range for the
 federal funds rate. That sentence is the only thing read: the range, and the change it states, which gives the range
 before the decision. A page that is another release, another time, or states no single range shows no value.
-Switch: `fed_target_range` in config/sources.json, off.
+Switch: `fed_target_range` in config/sources.json, on. Without a statement in the last two days nothing is requested
+and nothing is added.
 """
 
 import re

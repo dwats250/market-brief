@@ -1,7 +1,8 @@
 """The rule `horizon-daily-row.v1` and the flag `verdict_check` belong together: the rule lets a verdict on an average
 in, the check prints a line where the closing prices contradict it. Listed alone, the rule would publish a wrong verdict
 with nothing beside it. No code prevents that state, so these tests read the committed files. `horizon-daily-row.v2`
-asks the same judge before it accepts, so it may be listed alone. All values are invented.
+asks the same judge before it accepts, so it needs no flag. Both, the two corrections of a name and the rule that
+accepts an unchecked sentence are held by the owner. All values are invented.
 """
 
 import json
@@ -13,8 +14,9 @@ from market_brief import continuity, experiments, synthesize, verdict_check
 from market_brief.evidence import ROOT
 
 ROW, HELD, FLAG = synthesize.HORIZON_DAILY_ROW, continuity.UNTESTABLE_RELATIONSHIP, verdict_check.FLAG
-KNOWN = {synthesize.COMPARISON_ALIAS, synthesize.EVIDENCE_ID_ORDER, synthesize.ATTENTION_ROW_NAME, ROW,
-         synthesize.HORIZON_DAILY_ROW_CHECKED, HELD, *synthesize.WITHHOLDING_RULES}
+RELEASED = {synthesize.COMPARISON_ALIAS, *synthesize.WITHHOLDING_RULES}
+KNOWN = {synthesize.EVIDENCE_ID_ORDER, synthesize.ATTENTION_ROW_NAME, ROW, synthesize.HORIZON_DAILY_ROW_CHECKED,
+         HELD, *RELEASED}
 
 
 def faults(config, flags):
@@ -29,6 +31,11 @@ def test_the_committed_files_never_list_the_rule_without_the_check():
     config = json.loads((ROOT / "config/editions.json").read_text())
     assert faults(config, json.loads(experiments.CONFIG.read_text())["flags"]) == []
     assert HELD not in synthesize.enabled_repairs()
+
+
+def test_the_committed_list_holds_only_the_rules_that_leave_something_out():
+    """Beside the first repair. The held rules correct a name or admit a row: listing one is the owner's decision."""
+    assert synthesize.enabled_repairs() == RELEASED
 
 
 @pytest.mark.parametrize("rules, check, said", [

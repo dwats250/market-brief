@@ -1,6 +1,6 @@
 """Paid analyses refused for a name written almost right, or by a rule that refused a sound answer (MI-CHRISTMAS-04).
 
-Each rule acts only when listed in `analyst.repairs`; the first two are, since MI-FOUNDATION-03.
+Each rule acts only when listed in `analyst.repairs`. None is: the owner holds them (December 23, 2026).
 2026-11-09: one evidence id with its parts in another order.
 2026-11-25: an attention trigger called by the name of its one row. 2026-12-04: with no prices supplied, a carried
 relationship left unresolved. The tests pin what each rule may touch, and that everything else stays refused. A fourth
@@ -58,8 +58,8 @@ def with_macro(refs, text="Rates frame the tape."):
     return value
 
 
-def test_the_two_corrections_are_listed_and_the_rule_that_accepts_an_unchecked_sentence_is_not():
-    assert enabled_repairs() & NEW == {EVIDENCE_ID_ORDER, ATTENTION_ROW_NAME}
+def test_none_of_the_rules_is_listed():
+    assert not enabled_repairs() & NEW
 
 
 def test_the_rules_leave_no_trace_on_an_analysis_that_needs_none(setup):

@@ -200,16 +200,16 @@ know the key ignores it and shows the verdict alone.
 in full, and no second request is made. An unlisted rule changes nothing.
 
 - `comparison-alias.v1` (enabled) rewrites a comparison id cited as evidence to the two observations it compares.
-- `evidence-id-order.v1` (enabled) corrects an evidence id in the citation list of the banner, character,
+- `evidence-id-order.v1` (**off**, not listed: held by the owner) corrects an evidence id in the citation list of the banner, character,
   take, summary or a section when it names nothing supplied and its hyphenated parts are exactly those of one supplied
   id and no other. An id with two parts that each name a maturity or a rate (`5s-30y`, `effr-sofr`) is left refused:
   there the order is part of the meaning. No word is touched, and nothing a watch, verdict, relationship or change cites. It corrects a name;
   it does not show that the sentence, or anything else in the analysis, is true.
-- `attention-row-name.v1` (enabled) corrects an attention id that is `attention-` and the id of the one row
+- `attention-row-name.v1` (**off**, not listed: held by the owner) corrects an attention id that is `attention-` and the id of the one row
   a supplied trigger rests on (`attention-SLV-spread20` for `attention-SLV-spread`). Only triggers resting on one row
   count: a row that two of them rest on, a row only a two-row trigger (a cross) rests on and a trigger already chosen
   are left refused, while a two-row trigger that shares the row does not stand in the way.
-- `untestable-relationship.v1` (**off**, not listed) is an acceptance rule, not a rewrite: a carried relationship left
+- `untestable-relationship.v1` (**off**, not listed: held by the owner) is an acceptance rule, not a rewrite: a carried relationship left
   `unresolved` may name the carried record's own instruments when this edition has no row for them. Any other verdict
   still needs the rows. What the sentence says is not checked, so it must stay unshown: no page or Markdown prints an
   unresolved relationship, and continuity keeps the carried statement. An analysis
@@ -247,7 +247,7 @@ in full, and no second request is made. An unlisted rule changes nothing.
   that session's official one; the row must carry a date and no time, and that exact date. A horizon print is still
   required beside it. It does not judge whether the verdict is right, so **it is not to be listed while the flag
   `verdict_check` is off**: alone it would have published "weakened" on 2026-12-22 for a test that was met.
-- `horizon-daily-row.v2` (enabled) admits the same row under the same conditions, and refuses a verdict that cites it
+- `horizon-daily-row.v2` (**off**, not listed: the owner's hold on v1 covers it) admits the same row under the same conditions, and refuses a verdict that cites it
   when the closing prices say the opposite, by the judge of `verdict_check` (`synthesize.refuse_contradicted`). It
   needs no flag. Where that judge cannot decide it is silent, so an admitted verdict is not proved right.
 
